@@ -1,0 +1,34 @@
+{
+  "name": "corridorqa",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CorridorQA — Autonomous Geo-QA & Local-Currency Settlement Agent on Celo (Textile FX + Altana Smart Wallets)",
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "wallet:init": "tsx scripts/wallet-init.ts",
+    "fx:preview": "tsx scripts/fx-preview.ts",
+    "verify:tag": "tsx scripts/verify-tag.ts"
+  },
+  "dependencies": {
+    "@altananetwork/sdk": "^1.2.0",
+    "@celo/attribution-tags": "^0.7.0",
+    "@google/genai": "^3.6.1",
+    "next": "^16.4.6",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "viem": "^2.58.8",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2"
+  }
+}

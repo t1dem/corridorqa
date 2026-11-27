@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Next.js / build
+.next/
+out/
+dist/
+build/
+.vercel/
+
+# Secrets & local env (NEVER commit)
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+wallets/
+secrets/
+
+# Local SQLite DB & uploads
+data/*.db
+data/*.sqlite
+data/*.sqlite-wal
+data/*.sqlite-shm
+uploads/
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db
