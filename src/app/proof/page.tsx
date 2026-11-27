@@ -60,7 +60,10 @@ export default async function ProofPage() {
           </div>
         </div>
         <div className="intro-actions">
-          <Link href="/#arena" className="btn btn-ghost">
+          <Link href="/app" className="btn btn-ghost">
+            Mission Control
+          </Link>
+          <Link href="/app#arena" className="btn btn-primary">
             Run an attack
           </Link>
         </div>
@@ -280,7 +283,7 @@ export default async function ProofPage() {
 
         {subs.length === 0 ? (
           <div className="empty">
-            No submissions yet. Run a scenario in <Link href="/#arena" className="link">Mission Control</Link>.
+            No submissions yet. Run a scenario in <Link href="/app#arena" className="link">Mission Control</Link>.
           </div>
         ) : (
           <div className="table-wrap">

@@ -32,9 +32,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               CorridorQA
             </Link>
             <nav className="topnav" aria-label="Primary">
-              <Link href="/">
-                Mission <span className="hide-sm">Control</span>
-              </Link>
+              <Link href="/">Overview</Link>
+              <Link href="/app">App</Link>
               <Link href="/proof">Audit</Link>
               <a href={`https://github.com/${REPO_SLUG}`} target="_blank" rel="noreferrer">
                 GitHub
