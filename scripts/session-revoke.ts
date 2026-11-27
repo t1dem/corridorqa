@@ -9,6 +9,7 @@ import {
 import type { Hex } from "viem";
 import { createCorridorAltanaClient } from "../src/lib/altana-policy";
 import { CELO_CONTRACTS, celoscanTxUrl } from "../src/lib/celo-config";
+import { readMainnetLedger, writeMainnetLedger } from "../src/lib/mainnet-ledger";
 
 /**
  * 1-Click Altana Session Key Revocation on Celo Mainnet (with --quote dry-run mode).
@@ -64,6 +65,10 @@ async function main() {
   if (res.transactionHash) {
     console.log(`  TxHash:   ${res.transactionHash}`);
     console.log(`  CeloScan: ${celoscanTxUrl(res.transactionHash)}`);
+    const ledger = readMainnetLedger();
+    ledger.sessionRevokeTxHash = res.transactionHash;
+    writeMainnetLedger(ledger);
+    console.log("  Recorded revoke tx hash in data/mainnet-ledger.json.");
   }
 }
 

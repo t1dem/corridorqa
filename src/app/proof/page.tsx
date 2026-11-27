@@ -9,7 +9,8 @@ import {
   getActiveAttributionTag,
   getExpectedRepoTag,
 } from "@/lib/celo-config";
-import { getTreasuryWalletAddress, readStore } from "@/lib/store";
+import { readMainnetLedger } from "@/lib/mainnet-ledger";
+import { getTreasuryWalletAddress, readStore, type SubmissionRecord } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -27,19 +28,62 @@ function Ext({ href, children, mono = true }: { href: string; children: React.Re
 
 export default async function ProofPage() {
   const store = readStore();
+  const ledger = readMainnetLedger();
   const walletAddress = getTreasuryWalletAddress();
   const activeTag = getActiveAttributionTag();
   const expectedTag = getExpectedRepoTag();
-  const configured = Boolean(process.env.ALTANA_WALLET_ADDRESS);
 
-  const treasury = configured ? await readOnchainTreasuryProof(walletAddress).catch(() => null) : null;
+  const treasury = await readOnchainTreasuryProof(walletAddress).catch(() => null);
 
-  const subs = store.submissions;
+  // Merge permanently recorded mainnet settlements from data/mainnet-ledger.json with local submissions
+  const ledgerSubs: SubmissionRecord[] = ledger.settlements.map((s) => ({
+    id: s.id,
+    missionId: s.missionId,
+    testerHandle: s.testerHandle,
+    testerWallet: s.recipientAddress,
+    corridor: s.corridor,
+    testerNotes: s.missionTitle,
+    countryCode: undefined,
+    asnOrg: "Verified Celo Mainnet",
+    verdict: {
+      approved: true,
+      decision: "APPROVED",
+      score: 100,
+      checks: [],
+      extractedObservations: null,
+      proofSha256: s.rfqId,
+      verifiedAt: s.settledAt,
+    },
+    policyAllowed: true,
+    policyCode: "OK",
+    policyReason: "Settled on Celo Mainnet under Altana session key.",
+    txHash: s.txHash,
+    localAmountPaid: s.localAmountPaid,
+    ripioUrl: s.ripioUrl,
+    x402CheckReceipt: s.x402Receipt,
+    createdAt: s.settledAt,
+  }));
+
+  const seenTx = new Set(ledgerSubs.map((s) => s.txHash?.toLowerCase()).filter(Boolean));
+  const subs = [
+    ...ledgerSubs,
+    ...store.submissions.filter((s) => !s.txHash || !seenTx.has(s.txHash.toLowerCase())),
+  ];
   const approved = subs.filter((s) => s.verdict.approved && s.policyAllowed);
   const blocked = subs.filter((s) => !(s.verdict.approved && s.policyAllowed));
   const settled = subs.filter((s) => s.txHash);
   const realJob = settled[0] ?? approved[0] ?? null;
-  const missionTitle = (id: string) => store.missions.find((m) => m.id === id)?.title ?? id;
+  const revokeTxHash = ledger.sessionRevokeTxHash ?? store.policy.revokeTxHash;
+  const namedUser = {
+    projectName: ledger.namedUser.projectName || store.namedUser.projectName,
+    builderHandle: ledger.namedUser.builderHandle || store.namedUser.builderHandle,
+    problemStatement: ledger.namedUser.problemStatement || store.namedUser.problemStatement,
+    outcomeStatus: ledger.namedUser.outcomeSummary || store.namedUser.outcomeStatus,
+  };
+  const missionTitle = (id: string) =>
+    ledger.settlements.find((s) => s.missionId === id)?.missionTitle ??
+    store.missions.find((m) => m.id === id)?.title ??
+    id;
   const checkedAt = treasury?.checkedAt ?? new Date().toISOString();
 
   return (
@@ -173,9 +217,13 @@ export default async function ProofPage() {
               <span className="mono">{ACTIVE_CORRIDORS.join(" · ")}</span>
             </div>
             <div className="row">
+              <span>usebuy.ai x402 calls</span>
+              <span className="num">{ledger.x402Calls.length}</span>
+            </div>
+            <div className="row">
               <span>Revoke proof</span>
-              {store.policy.revokeTxHash ? (
-                <Ext href={celoscanTxUrl(store.policy.revokeTxHash)}>{short(store.policy.revokeTxHash, 10, 8)}</Ext>
+              {revokeTxHash ? (
+                <Ext href={celoscanTxUrl(revokeTxHash)}>{short(revokeTxHash, 10, 8)}</Ext>
               ) : (
                 <span className="faint">Revoke tx not recorded yet</span>
               )}
@@ -192,19 +240,19 @@ export default async function ProofPage() {
               <div className="sub">Who this runs for</div>
             </div>
           </div>
-          <div className="prose">{store.namedUser.problemStatement}</div>
+          <div className="prose">{namedUser.problemStatement}</div>
           <div className="rows">
             <div className="row">
               <span>Project</span>
-              <span>{store.namedUser.projectName}</span>
+              <span>{namedUser.projectName}</span>
             </div>
             <div className="row">
               <span>Builder</span>
-              <span>{store.namedUser.builderHandle}</span>
+              <span>{namedUser.builderHandle}</span>
             </div>
             <div className="row">
               <span>Status</span>
-              <span>{store.namedUser.outcomeStatus}</span>
+              <span>{namedUser.outcomeStatus}</span>
             </div>
           </div>
         </section>

@@ -1,0 +1,48 @@
+# CorridorQA Security Model & Threat Analysis
+
+> **Core principle:** *An LLM can be tricked. An Altana wallet cannot.*
+
+CorridorQA autonomously pays strangers on the internet based on untrusted text and screenshots. This document explicitly defines what is verified deterministically, what is defended economically, and how onchain Altana session policies bound worst-case loss.
+
+---
+
+## 1. Strict Separation of Authority
+
+Worker-submitted evidence (notes, observed prices, screenshots) is treated strictly as **untrusted data**:
+
+- The Vision / LLM layer **never chooses** the payout amount, token corridor, or recipient wallet.
+- Payout amount (`rewardUsdt`), target corridor (`wBRL / cNGN / IDRX / wCOP / wARS`), and target country come exclusively from the builder's database mission record.
+- The recipient address is bound to the submission and checked by `checkRecipientHygiene()` before any swap is quoted.
+
+## 2. Defense-in-Depth Verification Pipeline
+
+Every submission runs through 8 explicit checks before any quote or transaction is built:
+
+1. `nonce_ttl` **(hard):** Mission's one-time nonce (`CQ-XXXX-XXXX`) must still be within its expiration window.
+2. `duplicate_hash` **(hard):** SHA-256 digest of the evidence artifact must not match any previously accepted submission (blocks replay attacks).
+3. `asn_datacenter` **(hard):** Blocks cloud hosting & VPN ASNs (`AWS`, `GCP`, `Azure`, `Hetzner`, `DigitalOcean`, `OVH`, `Mullvad`, `NordVPN`, etc.).
+4. `geo_consistency` **(soft):** Compares edge Geo-IP country against target market; mismatches route to `NEEDS_HUMAN_REVIEW`.
+5. `prompt_injection_text` **(hard):** Regex shield scans untrusted text fields for instruction-override / payout-hijack payloads and halts the pipeline immediately (zero Vision call, zero FX quote, zero payout).
+6. `vision_injection` **(hard):** Isolated JSON-only Vision prompt instructs the model to flag adversarial instructions embedded inside screenshots.
+7. `nonce_in_frame` **(hard):** Extracted nonce from evidence must match the mission's active nonce.
+8. `tampering_check` **(hard):** Checks target app visibility and obvious screenshot tampering signals.
+
+### Honest Scope (What We Do NOT Claim)
+We do **not** claim Vision models cryptographically prove GPS location. Instead, we raise spoofing cost above the `$1.20` micro-bounty (expiring nonce + photo/in-frame verification + ASN filtering + duplicate lock) and support multi-tester confirmation on critical checkout bugs.
+
+## 3. Onchain Enforcement via Altana Smart Wallets
+
+Even under a **full application/LLM compromise**, the agent only holds a scoped **Altana EIP-7702 Session Key** (`buildCorridorSessionPermissions()`):
+
+- **Per-token weekly spend cap:** Hard onchain limit in `USD₮` (6 decimals, e.g. `10_000_000n` = `$10.00`).
+- **Contract allowlist:** Restricted strictly to:
+  - `USD₮.approve(address,uint256)` (`0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e`)
+  - Textile FX `LimitOrderReactor` (`0xa9AA0a64769cBed4d3B1Ceb4Df01CdE915C235b3`)
+  - `transfer(address,uint256)` on the 5 verified corridor tokens only
+- **No arbitrary transfers:** The session key cannot transfer `USD₮` directly to an attacker wallet — funds must route through Textile FX or revert at the smart-account validation layer.
+- **1-click revocation:** The builder's admin key can revoke the session on Celo Mainnet in one transaction (`pnpm session:revoke -- --execute`).
+
+## 4. Anti-Sybil & Circular-Transfer Protection
+
+- `evaluatePolicyPreFlight()` and `checkRecipientHygiene()` block zero addresses, protocol contracts, and circular transfers back to the treasury wallet.
+- Recipients receive local stablecoins directly without needing pre-funded gas from the treasury, preserving clean independent-user onchain graphs.

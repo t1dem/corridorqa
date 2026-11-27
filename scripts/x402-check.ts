@@ -8,6 +8,7 @@ import {
 } from "@altananetwork/sdk";
 import type { Hex } from "viem";
 import { createCorridorAltanaClient } from "../src/lib/altana-policy";
+import { recordMainnetX402Call } from "../src/lib/mainnet-ledger";
 
 export const USEBUY_ENDPOINTS = {
   X_SEARCH: "https://gateway.usebuy.ai/v1/social/x/posts/search",
@@ -82,6 +83,18 @@ async function main() {
   const receipt = paidRes.headers.get("payment-response") || paidRes.headers.get("x-payment-response");
   if (receipt) console.log(`  x402 Receipt: ${receipt}`);
   console.log(`  Body: ${await paidRes.text()}`);
+
+  if (paidRes.ok) {
+    recordMainnetX402Call({
+      id: `x402-${Date.now()}`,
+      endpoint: targetUrl,
+      capability: "chainstack.celo.rpc",
+      amountUsdt: "0.01",
+      txOrReceipt: receipt ?? `http-${paidRes.status}`,
+      executedAt: new Date().toISOString(),
+    });
+    console.log("  Recorded paid usebuy.ai x402 call in data/mainnet-ledger.json.");
+  }
 }
 
 main().catch((err) => {

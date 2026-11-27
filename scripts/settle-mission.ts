@@ -38,6 +38,8 @@ import {
   requestFirmQuote,
   submitFirmQuoteTx,
 } from "../src/lib/textile-fx";
+import { recordMainnetSettlement } from "../src/lib/mainnet-ledger";
+import { checkRecipientHygiene } from "../src/lib/sybil-check";
 
 /**
  * Atomic 1-tx Settlement via Altana Session Key + Textile FX RFQ v2 on Celo Mainnet.
@@ -68,6 +70,18 @@ async function main() {
   const walletAddress = process.env.ALTANA_WALLET_ADDRESS as Address | undefined;
   if (!walletAddress || !isAddress(walletAddress)) {
     throw new Error("ALTANA_WALLET_ADDRESS not found in .env.local. Run `pnpm wallet:init` first.");
+  }
+
+  const hygiene = await checkRecipientHygiene({
+    recipient,
+    treasuryAddress: walletAddress,
+    skipRpc: !execute,
+  });
+  if (!hygiene.valid) {
+    throw new Error(`Recipient hygiene REJECTED: ${hygiene.blockedReason}`);
+  }
+  for (const w of hygiene.warnings) {
+    console.warn(`  [WARN] ${w}`);
   }
 
   // 1. Pre-flight Altana spend cap & allowlist check
@@ -184,6 +198,26 @@ async function main() {
 
   const ripio = buildRipioOffRampUrl({ corridor, humanAmount: humanLocal, recipientAddress: recipient });
   if (ripio) console.log(`  Ripio Off-Ramp: ${ripio}`);
+
+  const tagJson = JSON.stringify(tagVerification);
+  const expectedTag = getActiveAttributionTag();
+  recordMainnetSettlement({
+    id: `stl-${Date.now()}`,
+    missionId: getArg("--mission", "msn-manual")!,
+    missionTitle: getArg("--title", `Geo-QA ${corridor} payout`)!,
+    testerHandle: getArg("--tester", "@independent_tester")!,
+    recipientAddress: recipient,
+    corridor,
+    usdtSpent: amountUsdt,
+    localAmountPaid: `${humanLocal} ${corridor}`,
+    txHash,
+    rfqId: quote.rfqId,
+    attributionTagVerified: tagJson.includes(expectedTag),
+    attributionCodes: tagJson.includes(expectedTag) ? ["altana", "corridorqa", expectedTag] : [],
+    ripioUrl: ripio,
+    settledAt: new Date().toISOString(),
+  });
+  console.log("  Recorded verified proof in data/mainnet-ledger.json.");
 }
 
 main().catch((err) => {

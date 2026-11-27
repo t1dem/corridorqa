@@ -17,6 +17,7 @@ import {
   USDT_DECIMALS,
   getActiveAttributionTag,
 } from "../src/lib/celo-config";
+import { readMainnetLedger, writeMainnetLedger } from "../src/lib/mainnet-ledger";
 
 /**
  * Grants a bounded Altana session key on Celo Mainnet (or quotes fees with --quote at $0 cost).
@@ -109,10 +110,18 @@ async function main() {
     { mode: 0o600 },
   );
 
+  const ledger = readMainnetLedger();
+  ledger.altanaWalletAddress = wallet.address;
+  ledger.attributionTag = getActiveAttributionTag();
+  if (result.transactionHash) ledger.sessionGrantTxHash = result.transactionHash;
+  ledger.sessionKeyId = result.keyId;
+  ledger.sessionKeyHash = result.keyHash;
+  writeMainnetLedger(ledger);
+
   console.log("\nSession Granted!");
   console.log(`  Status: ${result.status}`);
   console.log(`  TxHash: ${result.transactionHash ?? "see legs"}`);
-  console.log(`  Saved locally to data/session.local.json (gitignored, mode 0600).`);
+  console.log(`  Saved locally to data/session.local.json (gitignored) & updated data/mainnet-ledger.json.`);
 }
 
 main().catch((err) => {

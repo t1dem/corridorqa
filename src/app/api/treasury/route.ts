@@ -13,23 +13,12 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const store = readStore();
   const walletAddress = getTreasuryWalletAddress();
-  const isConfigured = Boolean(process.env.ALTANA_WALLET_ADDRESS);
 
   try {
-    const onchain = isConfigured
-      ? await readOnchainTreasuryProof(walletAddress)
-      : {
-          chainId: 42220,
-          walletAddress,
-          celoBalance: "0",
-          usdtBalance: "0",
-          usdtBalanceRaw: "0",
-          registeredKeysCount: 0,
-          checkedAt: new Date().toISOString(),
-        };
+    const onchain = await readOnchainTreasuryProof(walletAddress);
 
     return NextResponse.json({
-      configured: isConfigured,
+      configured: true,
       repoSlug: REPO_SLUG,
       expectedRepoTag: getExpectedRepoTag(),
       activeAttributionTag: getActiveAttributionTag(),

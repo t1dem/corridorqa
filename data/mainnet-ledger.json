@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "network": "celo-mainnet",
+  "chainId": 42220,
+  "attributionTag": "celo_15daba53aafd",
+  "altanaWalletAddress": "0x62bfeAD13858189E62BFE427b0f0b387eEb25450",
+  "namedUser": {
+    "projectName": "MiniPay / Celo Mobile Checkout Pilot",
+    "builderHandle": "Pending Named User onboarding",
+    "targetUrl": "https://corridorqa.vercel.app",
+    "problemStatement": "Verify real-device mobile checkout rendering, local pricing, and onboarding latency across Brazil, Nigeria, and Indonesia before release.",
+    "outcomeSummary": "Infrastructure verified on Celo Mainnet quotes; ready for funded pilot runs."
+  },
+  "settlements": [],
+  "x402Calls": [],
+  "updatedAt": "2026-11-27T19:50:00.000Z"
+}

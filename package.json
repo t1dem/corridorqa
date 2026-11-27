@@ -16,7 +16,8 @@
     "session:grant": "tsx --env-file=.env.local scripts/session-grant.ts",
     "session:revoke": "tsx --env-file=.env.local scripts/session-revoke.ts",
     "settle": "tsx --env-file=.env.local scripts/settle-mission.ts",
-    "x402:check": "tsx --env-file=.env.local scripts/x402-check.ts"
+    "x402:check": "tsx --env-file=.env.local scripts/x402-check.ts",
+    "redteam": "tsx scripts/redteam-demo.ts"
   },
   "dependencies": {
     "@altananetwork/sdk": "^1.2.0",

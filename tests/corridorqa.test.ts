@@ -20,7 +20,10 @@ import {
   generateMissionNonce,
   verifyGeoQaSubmission,
 } from "../src/lib/fraud-verifier";
+import { createDefaultLedger } from "../src/lib/mainnet-ledger";
+import { checkRecipientHygiene } from "../src/lib/sybil-check";
 import { formatCorridorAmount, usdtToRaw } from "../src/lib/textile-fx";
+import { runDatacenterBaselineProbe } from "../src/lib/x402-client";
 
 const TREASURY: Address = "0x1111111111111111111111111111111111111111";
 const TESTER: Address = "0x2222222222222222222222222222222222222222";
@@ -240,5 +243,97 @@ describe("Fraud Checklist & Prompt-Injection Shield", () => {
     });
     assert.equal(datacenterBlocked.approved, false);
     assert.equal(datacenterBlocked.decision, "REJECTED_FRAUD");
+  });
+
+  it("rejects expired mission nonce TTL", async () => {
+    const nonce = generateMissionNonce();
+    const expired = await verifyGeoQaSubmission({
+      missionNonce: nonce,
+      missionExpiresAt: new Date(Date.now() - 60_000).toISOString(),
+      expectedCountryCode: "BR",
+      targetUrl: "https://example.app",
+      checklistPrompt: "Check BR checkout",
+      corridor: "wBRL",
+      testerNotes: `Tested on mobile in Brazil with nonce ${nonce}.`,
+      existingProofHashes: new Set(),
+      networkTelemetry: { countryCode: "BR", asnOrg: "Claro Brasil" },
+    });
+    assert.equal(expired.approved, false);
+    assert.equal(expired.decision, "REJECTED_FRAUD");
+    assert.equal(expired.checks.find((c) => c.id === "nonce_ttl")?.passed, false);
+  });
+});
+
+describe("Anti-Sybil Hygiene, SSRF Guard & Mainnet Ledger", () => {
+  it("blocks self-transfers and protocol contract addresses in checkRecipientHygiene", async () => {
+    const selfRes = await checkRecipientHygiene({
+      recipient: TREASURY,
+      treasuryAddress: TREASURY,
+      skipRpc: true,
+    });
+    assert.equal(selfRes.valid, false);
+
+    const reactorRes = await checkRecipientHygiene({
+      recipient: CELO_CONTRACTS.TEXTILE_REACTOR,
+      treasuryAddress: TREASURY,
+      skipRpc: true,
+    });
+    assert.equal(reactorRes.valid, false);
+
+    const cleanRes = await checkRecipientHygiene({
+      recipient: TESTER,
+      treasuryAddress: TREASURY,
+      skipRpc: true,
+    });
+    assert.equal(cleanRes.valid, true);
+  });
+
+  it("blocks private/localhost SSRF targets in datacenter baseline probe", async () => {
+    const local = await runDatacenterBaselineProbe("http://127.0.0.1:3000/secret");
+    assert.equal(local.reachable, false);
+    assert.match(local.error || "", /SSRF/i);
+
+    const metadata = await runDatacenterBaselineProbe("http://169.254.169.254/latest/meta-data");
+    assert.equal(metadata.reachable, false);
+    assert.match(metadata.error || "", /SSRF/i);
+  });
+
+  it("skips USDT 0-reset when current allowance is already zero", () => {
+    const calls = buildAtomicSettlementCalls({
+      reactor: CELO_CONTRACTS.TEXTILE_REACTOR,
+      currentUsdtAllowance: 0n,
+      takerPaysRaw: 1_200_000n,
+      swapCall: { to: CELO_CONTRACTS.TEXTILE_REACTOR, data: "0xdeadbeef" as Hex },
+      corridor: "wBRL",
+      recipient: TESTER,
+      buyAmountRaw: 6_649_480_137_352_198_126n,
+    });
+    // [approve(1.2M), swap, wBRL.transfer]
+    assert.equal(calls.length, 3);
+  });
+
+  it("blocks weekly cap overflow even when individual mission is under per-mission cap", () => {
+    const res = evaluatePolicyPreFlight({
+      amountUsdtRaw: 1_500_000n,
+      recipient: TESTER,
+      corridor: "wBRL",
+      policy: {
+        maxPerMissionUsdtRaw: 2_000_000n,
+        weeklyCapUsdtRaw: 10_000_000n,
+        spentThisWeekUsdtRaw: 9_000_000n,
+        allowedCorridors: ["wBRL", "cNGN"],
+        treasuryAddress: TREASURY,
+        revoked: false,
+      },
+    });
+    assert.equal(res.allowed, false);
+    assert.equal(res.code, "EXCEEDS_WEEKLY_CAP");
+  });
+
+  it("initializes mainnet ledger with official Loops House tag and Altana wallet", () => {
+    const ledger = createDefaultLedger();
+    assert.equal(ledger.chainId, 42220);
+    assert.equal(ledger.attributionTag, OFFICIAL_LOOPS_ATTRIBUTION_TAG);
+    assert.match(ledger.altanaWalletAddress, /^0x[a-fA-F0-9]{40}$/);
   });
 });

@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Address } from "viem";
-import { CELO_CONTRACTS, type CorridorSymbol } from "./celo-config";
+import { type CorridorSymbol } from "./celo-config";
 import { generateMissionNonce, type VerificationVerdict } from "./fraud-verifier";
+import { readMainnetLedger } from "./mainnet-ledger";
 
 export interface GeoQaMission {
   id: string;
@@ -159,7 +160,9 @@ export function saveStore(state: StoreState): void {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
-    fs.writeFileSync(STORE_PATH, JSON.stringify(state, null, 2), "utf8");
+    const tmpPath = `${STORE_PATH}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), "utf8");
+    fs.renameSync(tmpPath, STORE_PATH);
   } catch {
     // On read-only serverless environments (e.g. Vercel), retain in-memory state cleanly
   }
@@ -170,5 +173,5 @@ export function getTreasuryWalletAddress(): Address {
   if (configured && configured.startsWith("0x") && configured.length === 42) {
     return configured as Address;
   }
-  return CELO_CONTRACTS.ALTANA_KEYSTORE;
+  return readMainnetLedger().altanaWalletAddress;
 }

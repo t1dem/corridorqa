@@ -64,10 +64,11 @@ pnpm install
 cp .env.example .env.local
 ```
 
-### 1. Run unit & red-team security tests
+### 1. Run unit tests & reproducible 5-scenario red-team demo ($0 cost)
 ```bash
 pnpm typecheck
 pnpm test
+pnpm redteam
 ```
 
 ### 2. Verify ERC-8021 attribution tag & live Celo Mainnet Textile FX quotes
@@ -83,6 +84,15 @@ pnpm dev
 # Open http://localhost:3000/app    -> Mission Control + "Try to trick CorridorQA" Arena
 # Open http://localhost:3000/proof  -> 30-second Judge Onchain Audit Sheet
 ```
+
+Public judge verification APIs:
+- `GET /api/corridors?amount=1.20` — live Textile FX liquidity radar across 5 corridors
+- `GET /api/treasury` — live Celo Mainnet RPC Pre-Work Budget Proof (USD₮, CELO, KeyStore keys)
+- `GET /api/verify-tx?hash=0x...` — live `@celo/attribution-tags` ERC-8021 onchain verification
+- `POST /api/precheck` — datacenter baseline probe + live `usebuy.ai` x402 quote
+- `GET /api/ledger` — committed mainnet proof ledger (`data/mainnet-ledger.json`)
+
+Full threat model & defense-in-depth breakdown: [docs/SECURITY.md](./docs/SECURITY.md).
 
 ### 4. Mainnet Altana Session Lifecycle & Settlement CLI (Dry-Run `$0` by default)
 ```bash

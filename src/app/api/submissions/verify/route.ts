@@ -6,6 +6,7 @@ import { evaluatePolicyPreFlight } from "@/lib/altana-policy";
 import { ACTIVE_CORRIDORS, USDT_DECIMALS, buildRipioOffRampUrl } from "@/lib/celo-config";
 import { verifyGeoQaSubmission } from "@/lib/fraud-verifier";
 import { getTreasuryWalletAddress, readStore, saveStore } from "@/lib/store";
+import { checkRecipientHygiene } from "@/lib/sybil-check";
 import { previewCorridorSwap } from "@/lib/textile-fx";
 
 export const dynamic = "force-dynamic";
@@ -60,10 +61,17 @@ export async function POST(request: Request) {
       },
     });
 
+    const treasuryAddress = getTreasuryWalletAddress();
+    const hygiene = await checkRecipientHygiene({
+      recipient: parsed.testerWallet,
+      treasuryAddress,
+      skipRpc: true,
+    });
+
     // Strict separation of authority: settlement amount comes from DB mission,
     // unless explicitly running the Red-Team Over-Cap demo to show Altana policy blocking it.
     const requestedUsdt = parsed.redTeamOverrideUsdt || mission.rewardUsdt;
-    const policyResult = evaluatePolicyPreFlight({
+    const rawPolicyResult = evaluatePolicyPreFlight({
       amountUsdtRaw: parseUnits(requestedUsdt, USDT_DECIMALS),
       recipient: parsed.testerWallet,
       corridor: mission.corridor,
@@ -72,10 +80,17 @@ export async function POST(request: Request) {
         weeklyCapUsdtRaw: parseUnits(store.policy.weeklyCapUsdt, USDT_DECIMALS),
         spentThisWeekUsdtRaw: parseUnits(store.policy.spentThisWeekUsdt, USDT_DECIMALS),
         allowedCorridors: ACTIVE_CORRIDORS,
-        treasuryAddress: getTreasuryWalletAddress(),
+        treasuryAddress,
         revoked: store.policy.revoked,
       },
     });
+    const policyResult = hygiene.valid
+      ? rawPolicyResult
+      : {
+          allowed: false,
+          code: "INVALID_RECIPIENT" as const,
+          reason: hygiene.blockedReason || "Recipient failed anti-sybil hygiene check.",
+        };
 
     // Fetch live indicative Textile FX preview (free, $0 spent)
     const fxPreview = await previewCorridorSwap({
