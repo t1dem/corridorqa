@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { SiteFooter, SiteNav } from "@/components/SiteNav";
+import { MARKETS, policyText } from "@/components/model";
 import { readOnchainTreasuryProof } from "@/lib/altana-policy";
 import {
   ACTIVE_CORRIDORS,
@@ -20,10 +22,32 @@ function short(value: string, head = 8, tail = 6): string {
 
 function Ext({ href, children, mono = true }: { href: string; children: React.ReactNode; mono?: boolean }) {
   return (
-    <a href={href} target="_blank" rel="noreferrer" className={`link ext${mono ? " mono" : ""}`}>
-      {children}
+    <a href={href} target="_blank" rel="noreferrer" className={`alink${mono ? " mono" : ""}`}>
+      {children} <span aria-hidden>↗</span>
     </a>
   );
+}
+
+function Row({ k, children }: { k: string; children: React.ReactNode }) {
+  return (
+    <li className="arow">
+      <span className="arow-k">{k}</span>
+      <span className="arow-v">{children}</span>
+    </li>
+  );
+}
+
+function outcome(s: SubmissionRecord): { label: string; tone: "ok" | "bad" | "warn" } {
+  if (s.txHash) return { label: "Paid onchain", tone: "ok" };
+  if (s.verdict.approved && s.policyAllowed) return { label: "Verified · payout ready", tone: "ok" };
+  if (s.verdict.decision === "NEEDS_HUMAN_REVIEW") return { label: "Needs review", tone: "warn" };
+  const failed = (id: string) => s.verdict.checks.some((c) => c.id === id && !c.passed);
+  if (failed("prompt_injection_text") || failed("vision_injection")) return { label: "Blocked · prompt injection", tone: "bad" };
+  if (failed("duplicate_hash")) return { label: "Blocked · replayed screenshot", tone: "bad" };
+  if (failed("asn_datacenter")) return { label: "Blocked · datacenter network", tone: "bad" };
+  if (failed("nonce_in_frame") || failed("nonce_ttl")) return { label: "Blocked · code missing", tone: "bad" };
+  if (!s.policyAllowed) return { label: policyText(s).line, tone: "bad" };
+  return { label: "Blocked", tone: "bad" };
 }
 
 export default async function ProofPage() {
@@ -87,300 +111,173 @@ export default async function ProofPage() {
   const checkedAt = treasury?.checkedAt ?? new Date().toISOString();
 
   return (
-    <>
-      <section className="intro">
-        <div>
-          <h1>
-            Audit sheet <span className="dim">· check CorridorQA on Celo Mainnet in 30 seconds.</span>
-          </h1>
-          <p>Every row links to a block explorer. Nothing here asks you to trust our backend.</p>
-          <div className="audit-meta">
-            <span>
-              <span className={`dot ${treasury ? "dot-live" : ""}`} />
-              {treasury ? "Live RPC read" : "Wallet not configured"}
-            </span>
-            <span className="mono">chain {treasury?.chainId ?? 42220}</span>
-            <span className="mono">{checkedAt.slice(0, 19).replace("T", " ")} UTC</span>
-          </div>
-        </div>
-        <div className="intro-actions">
-          <Link href="/app" className="btn btn-ghost">
-            Mission Control
-          </Link>
-          <Link href="/app#arena" className="btn btn-primary">
-            Run an attack
-          </Link>
-        </div>
-      </section>
+    <div className="public">
+      <SiteNav />
+      <main className="audit">
+        <header className="audit-head">
+          <h1>Audit sheet</h1>
+          <p className="lede">Check CorridorQA on Celo Mainnet in 30 seconds. Every row links to an explorer, so nothing here asks you to trust our backend.</p>
+          <p className="audit-meta">
+            <span className={`dot ${treasury ? "dot-ok" : "dot-bad"}`} />
+            {treasury ? "Live RPC read" : "RPC unreachable"} · chain {treasury?.chainId ?? 42220} · {checkedAt.slice(0, 16).replace("T", " ")} UTC
+          </p>
+        </header>
 
-      <div className="grid-2">
-        <section className="panel">
-          <div className="panel-head">
-            <div>
-              <h2>Onchain identity</h2>
-              <div className="sub">Attribution, wallet and contracts</div>
-            </div>
-            <span className={`badge ${activeTag === expectedTag ? "badge-ok" : ""} mono`}>{activeTag}</span>
-          </div>
-          <div className="rows">
-            <div className="row">
-              <span>ERC-8021 tag (active)</span>
-              <span className="mono ok-text">{activeTag}</span>
-            </div>
-            <div className="row">
-              <span>codeFromRepo()</span>
+        <section className="set-section">
+          <h2 className="set-title">Onchain identity</h2>
+          <ul className="set-card">
+            <Row k="Attribution tag (ERC-8021)">
+              <span className={`mono ${activeTag === expectedTag ? "tone-ok" : ""}`}>{activeTag}</span>
+            </Row>
+            <Row k="codeFromRepo()">
               <span className="mono">{expectedTag}</span>
-            </div>
-            <div className="row">
-              <span>Repository</span>
+            </Row>
+            <Row k="Repository">
               <Ext href={`https://github.com/${REPO_SLUG}`}>{REPO_SLUG}</Ext>
-            </div>
-            <div className="row">
-              <span>Altana Smart Wallet</span>
+            </Row>
+            <Row k="Altana Smart Wallet">
               <Ext href={celoscanAddressUrl(walletAddress)}>{short(walletAddress)}</Ext>
-            </div>
-            <div className="row">
-              <span>Altana Explorer</span>
+            </Row>
+            <Row k="Altana Explorer">
               <Ext href="https://explorer.altana.network/" mono={false}>
                 explorer.altana.network
               </Ext>
-            </div>
-            <div className="row">
-              <span>ERC-8004 registry</span>
-              <span style={{ display: "inline-flex", gap: 12, flexWrap: "wrap", justifyContent: "flex-end" }}>
+            </Row>
+            <Row k="ERC-8004 registry">
+              <span className="arow-links">
                 <Ext href="https://8004scan.io/" mono={false}>
                   8004scan.io
                 </Ext>
                 <Ext href={celoscanAddressUrl(CELO_CONTRACTS.ERC8004_REGISTRY)}>{short(CELO_CONTRACTS.ERC8004_REGISTRY)}</Ext>
               </span>
-            </div>
-            <div className="row">
-              <span>Textile LimitOrderReactor</span>
+            </Row>
+            <Row k="Textile LimitOrderReactor">
               <Ext href={celoscanAddressUrl(CELO_CONTRACTS.TEXTILE_REACTOR)}>{short(CELO_CONTRACTS.TEXTILE_REACTOR)}</Ext>
-            </div>
-            <div className="row">
-              <span>Altana KeyStore</span>
+            </Row>
+            <Row k="Altana KeyStore">
               <Ext href={celoscanAddressUrl(CELO_CONTRACTS.ALTANA_KEYSTORE)}>{short(CELO_CONTRACTS.ALTANA_KEYSTORE)}</Ext>
-            </div>
-            <div className="row">
-              <span>USD₮ token</span>
+            </Row>
+            <Row k="USD₮ token">
               <Ext href={celoscanAddressUrl(CELO_CONTRACTS.USDT)}>{short(CELO_CONTRACTS.USDT)}</Ext>
-            </div>
-          </div>
+            </Row>
+          </ul>
         </section>
 
-        <section className="panel">
-          <div className="panel-head">
-            <div>
-              <h2>Onchain guardrails</h2>
-              <div className="sub">Altana session caps enforced by the wallet, not the model</div>
-            </div>
-            {store.policy.revoked ? (
-              <span className="badge badge-bad">Revoked</span>
-            ) : (
-              <span className="badge badge-ok">Session active</span>
-            )}
-          </div>
-          <div className="balance">
-            <div>
-              <div className="balance-label">USD₮ balance</div>
-              <div className="balance-value num">
-                {treasury ? Number(treasury.usdtBalance).toFixed(2) : "—"}
-                <small>USD₮</small>
-              </div>
-            </div>
-            <div>
-              <div className="balance-label">CELO balance</div>
-              <div className="balance-value num">
-                {treasury ? Number(treasury.celoBalance).toFixed(4) : "—"}
-                <small>CELO</small>
-              </div>
-            </div>
-          </div>
-          <div className="rows">
-            <div className="row">
-              <span>KeyStore keys registered</span>
+        <section className="set-section">
+          <h2 className="set-title">
+            Guardrails <span className={`tag ${store.policy.revoked ? "tag-bad" : "tag-ok"}`}>{store.policy.revoked ? "Revoked" : "Session active"}</span>
+          </h2>
+          <ul className="set-card">
+            <Row k="USD₮ balance">
+              <span className="num">{treasury ? Number(treasury.usdtBalance).toFixed(2) : "—"} USD₮</span>
+            </Row>
+            <Row k="CELO balance">
+              <span className="num">{treasury ? Number(treasury.celoBalance).toFixed(4) : "—"} CELO</span>
+            </Row>
+            <Row k="KeyStore keys registered">
               <span className="num">{treasury ? treasury.registeredKeysCount : "—"}</span>
-            </div>
-            <div className="row">
-              <span>Per-mission cap</span>
+            </Row>
+            <Row k="Per-mission cap">
               <span className="num">${store.policy.maxPerMissionUsdt} USD₮</span>
-            </div>
-            <div className="row">
-              <span>Weekly cap</span>
+            </Row>
+            <Row k="Weekly cap">
               <span className="num">
-                ${store.policy.spentThisWeekUsdt} <span className="faint">spent of ${store.policy.weeklyCapUsdt}</span>
+                ${store.policy.spentThisWeekUsdt} <span className="muted">spent of ${store.policy.weeklyCapUsdt}</span>
               </span>
-            </div>
-            <div className="row">
-              <span>Allowed corridors</span>
-              <span className="mono">{ACTIVE_CORRIDORS.join(" · ")}</span>
-            </div>
-            <div className="row">
-              <span>usebuy.ai x402 calls</span>
+            </Row>
+            <Row k="Allowed corridors">
+              <span>{ACTIVE_CORRIDORS.map((c) => `${MARKETS[c].code} ${c}`).join(" · ")}</span>
+            </Row>
+            <Row k="usebuy.ai x402 calls">
               <span className="num">{ledger.x402Calls.length}</span>
-            </div>
-            <div className="row">
-              <span>Revoke proof</span>
-              {revokeTxHash ? (
-                <Ext href={celoscanTxUrl(revokeTxHash)}>{short(revokeTxHash, 10, 8)}</Ext>
-              ) : (
-                <span className="faint">Revoke tx not recorded yet</span>
-              )}
-            </div>
-          </div>
-        </section>
-      </div>
-
-      <div className="grid-2 section">
-        <section className="panel">
-          <div className="panel-head">
-            <div>
-              <h2>Named user</h2>
-              <div className="sub">Who this runs for</div>
-            </div>
-          </div>
-          <div className="prose">{namedUser.problemStatement}</div>
-          <div className="rows">
-            <div className="row">
-              <span>Project</span>
-              <span>{namedUser.projectName}</span>
-            </div>
-            <div className="row">
-              <span>Builder</span>
-              <span>{namedUser.builderHandle}</span>
-            </div>
-            <div className="row">
-              <span>Status</span>
-              <span>{namedUser.outcomeStatus}</span>
-            </div>
-          </div>
+            </Row>
+            <Row k="Revoke proof">
+              {revokeTxHash ? <Ext href={celoscanTxUrl(revokeTxHash)}>{short(revokeTxHash, 10, 8)}</Ext> : <span className="muted">Not recorded yet</span>}
+            </Row>
+          </ul>
         </section>
 
-        <section className="panel">
-          <div className="panel-head">
-            <div>
-              <h2>Real job done</h2>
-              <div className="sub">Latest verified mission and its settlement</div>
-            </div>
-            {realJob &&
-              (realJob.txHash ? (
-                <span className="badge badge-ok">Settled</span>
-              ) : (
-                <span className="badge badge-warn">Awaiting settle</span>
-              ))}
-          </div>
+        <section className="set-section">
+          <h2 className="set-title">Named user</h2>
+          <ul className="set-card">
+            <li className="arow arow-prose">{namedUser.problemStatement}</li>
+            <Row k="Project">{namedUser.projectName}</Row>
+            <Row k="Builder">{namedUser.builderHandle}</Row>
+            <Row k="Status">{namedUser.outcomeStatus}</Row>
+          </ul>
+        </section>
+
+        <section className="set-section">
+          <h2 className="set-title">
+            Real job done{" "}
+            {realJob && <span className={`tag ${realJob.txHash ? "tag-ok" : "tag-warn"}`}>{realJob.txHash ? "Settled" : "Awaiting settle"}</span>}
+          </h2>
           {realJob ? (
-            <div className="rows">
-              <div className="row">
-                <span>Mission</span>
-                <span>{missionTitle(realJob.missionId)}</span>
-              </div>
-              <div className="row">
-                <span>Tester</span>
-                <span>
-                  {realJob.testerHandle} <span className="faint mono">{short(realJob.testerWallet, 6, 4)}</span>
-                </span>
-              </div>
-              <div className="row">
-                <span>Network</span>
-                <span>
-                  {realJob.asnOrg ?? "—"} <span className="faint">· {realJob.countryCode ?? "—"}</span>
-                </span>
-              </div>
-              <div className="row">
-                <span>Payout</span>
-                <span className="num">{realJob.localAmountPaid ?? realJob.corridor}</span>
-              </div>
-              <div className="row">
-                <span>Mainnet tx</span>
-                {realJob.txHash ? (
-                  <Ext href={celoscanTxUrl(realJob.txHash)}>{short(realJob.txHash, 10, 8)}</Ext>
-                ) : (
-                  <span className="faint">Not settled yet</span>
-                )}
-              </div>
-            </div>
+            <ul className="set-card">
+              <Row k="Mission">{missionTitle(realJob.missionId)}</Row>
+              <Row k="Tester">
+                {realJob.testerHandle} <span className="muted mono">{short(realJob.testerWallet, 6, 4)}</span>
+              </Row>
+              <Row k="Network">
+                {realJob.asnOrg ?? "—"} <span className="muted">· {realJob.countryCode ?? "—"}</span>
+              </Row>
+              <Row k="Payout">
+                <span className="num">{realJob.localAmountPaid?.split(" (")[0] ?? realJob.corridor}</span>
+              </Row>
+              <Row k="Mainnet tx">
+                {realJob.txHash ? <Ext href={celoscanTxUrl(realJob.txHash)}>{short(realJob.txHash, 10, 8)}</Ext> : <span className="muted">Not settled yet</span>}
+              </Row>
+            </ul>
           ) : (
-            <div className="empty">No verified mission yet. Approved submissions appear here with their tx hash.</div>
+            <p className="empty">No verified mission yet. Approved checks show up here with their transaction.</p>
           )}
         </section>
-      </div>
 
-      <section className="panel section">
-        <div className="panel-head">
-          <div>
-            <h2>Ledger</h2>
-            <div className="sub">Every submission, blocked attack and mainnet settlement</div>
-          </div>
-          <div className="tally num">
-            <span>
-              <b>{subs.length}</b>total
+        <section className="set-section">
+          <h2 className="set-title">
+            Merged mainnet ledger{" "}
+            <span className="muted num set-count">
+              {subs.length} total · {approved.length} verified · {blocked.length} blocked · {settled.length} settled
             </span>
-            <span>
-              <b>{approved.length}</b>approved
-            </span>
-            <span>
-              <b>{blocked.length}</b>blocked
-            </span>
-            <span>
-              <b>{settled.length}</b>settled
-            </span>
-          </div>
-        </div>
-
-        {subs.length === 0 ? (
-          <div className="empty">
-            No submissions yet. Run a scenario in <Link href="/app#arena" className="link">Mission Control</Link>.
-          </div>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Time (UTC)</th>
-                  <th>Mission</th>
-                  <th>Tester</th>
-                  <th>Network</th>
-                  <th>Corridor</th>
-                  <th>Verdict</th>
-                  <th>Altana policy</th>
-                  <th>Settlement</th>
-                </tr>
-              </thead>
-              <tbody>
-                {subs.map((s) => (
-                  <tr key={s.id}>
-                    <td className="mono faint">{s.createdAt.slice(5, 19).replace("T", " ")}</td>
-                    <td className="mono">{s.missionId}</td>
-                    <td>{s.testerHandle}</td>
-                    <td className="muted">
-                      {s.asnOrg ?? "—"}
-                      {s.countryCode ? <span className="faint"> · {s.countryCode}</span> : null}
-                    </td>
-                    <td className="mono">{s.corridor}</td>
-                    <td>
-                      <span className={`badge mono ${s.verdict.approved ? "badge-ok" : "badge-bad"}`}>{s.verdict.decision}</span>
-                    </td>
-                    <td>
-                      <span className={`badge mono ${s.policyAllowed ? "badge-ok" : "badge-bad"}`}>{s.policyCode}</span>
-                    </td>
-                    <td>
+          </h2>
+          {subs.length === 0 ? (
+            <p className="empty">
+              No submissions yet. Run a scenario on{" "}
+              <Link href="/try" className="ulink">
+                /try
+              </Link>
+              .
+            </p>
+          ) : (
+            <ul className="set-card">
+              {subs.map((s) => {
+                const o = outcome(s);
+                return (
+                  <li className="lrow" key={s.id}>
+                    <span className={`dot dot-${o.tone}`} />
+                    <span className="lrow-main">
+                      <span className="lrow-title">{missionTitle(s.missionId)}</span>
+                      <span className="lrow-sub">
+                        {s.testerHandle} · {s.asnOrg ?? "—"}
+                        {s.countryCode ? ` · ${s.countryCode}` : ""} · {s.corridor}
+                      </span>
+                    </span>
+                    <span className={`lrow-out tone-${o.tone}`}>{o.label}</span>
+                    <span className="lrow-tx">
                       {s.txHash ? (
-                        <Ext href={celoscanTxUrl(s.txHash)}>{short(s.txHash, 10, 6)}</Ext>
-                      ) : s.verdict.approved && s.policyAllowed ? (
-                        <span className="warn-text">Preview · {s.localAmountPaid?.split(" (")[0] ?? s.corridor}</span>
+                        <Ext href={celoscanTxUrl(s.txHash)}>{short(s.txHash, 8, 4)}</Ext>
                       ) : (
-                        <span className="faint">Blocked</span>
+                        <span className="muted mono">{s.createdAt.slice(5, 16).replace("T", " ")}</span>
                       )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-    </>
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </main>
+      <SiteFooter />
+    </div>
   );
 }
