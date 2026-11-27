@@ -1,0 +1,142 @@
+import { codeFromRepo } from "@celo/attribution-tags";
+import type { Address } from "viem";
+
+export const CELO_CHAIN_ID = 42220 as const;
+export const CELO_RPC_URL = process.env.CELO_RPC_URL || "https://forno.celo.org";
+export const REPO_SLUG = "t1dem/corridorqa";
+
+/**
+ * Verified Celo Mainnet contract addresses (Loops House / Textile FX / Altana / ERC-8004).
+ */
+export const CELO_CONTRACTS = {
+  USDT: "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e" as Address,
+  TEXTILE_REACTOR: "0xa9AA0a64769cBed4d3B1Ceb4Df01CdE915C235b3" as Address,
+  ALTANA_KEYSTORE: "0x83b30935f36d6ccf9B1ec3b5E47F2866b97cd27c" as Address,
+  ALTANA_KEYSTORE_CONTROLLER: "0x47bA5fc2A5b0CcB24BA3fAC9D4B59400eE9fd1D6" as Address,
+  ERC8004_REGISTRY: "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432" as Address,
+} as const;
+
+export const USDT_DECIMALS = 6;
+
+export type CorridorSymbol = "wBRL" | "cNGN" | "IDRX" | "wCOP" | "wARS";
+
+export interface CorridorToken {
+  symbol: CorridorSymbol;
+  name: string;
+  countryCode: "BR" | "NG" | "ID" | "CO" | "AR";
+  countryName: string;
+  fiatCode: "BRL" | "NGN" | "IDR" | "COP" | "ARS";
+  address: Address;
+  decimals: number;
+  tickerId: string;
+  defaultRecommended: boolean;
+  ripioSupported: boolean;
+  ripioTokenParam?: string;
+}
+
+/**
+ * Live Celo Mainnet corridor tokens verified against Textile FX /v2/rfq/preview on 2026-11-27.
+ * Note: IDRX uses 2 decimals, cNGN uses 6 decimals, wFIAT tokens (wBRL/wCOP/wARS) use 18 decimals.
+ * wMXN is omitted from active defaults because makers are currently offline.
+ */
+export const CORRIDOR_TOKENS: Record<CorridorSymbol, CorridorToken> = {
+  wBRL: {
+    symbol: "wBRL",
+    name: "Wrapped Brazilian Real",
+    countryCode: "BR",
+    countryName: "Brazil",
+    fiatCode: "BRL",
+    address: "0xD76f5Faf6888e24D9F04Bf92a0c8B921FE4390e0",
+    decimals: 18,
+    tickerId: "USDT_WBRL",
+    defaultRecommended: true,
+    ripioSupported: true,
+    ripioTokenParam: "WBRL",
+  },
+  cNGN: {
+    symbol: "cNGN",
+    name: "Compliant Nigerian Naira",
+    countryCode: "NG",
+    countryName: "Nigeria",
+    fiatCode: "NGN",
+    address: "0xF6829D7393dAe24509eb1E52eE8e572e2E271a4f",
+    decimals: 6,
+    tickerId: "USDT_NGN",
+    defaultRecommended: true,
+    ripioSupported: false,
+  },
+  IDRX: {
+    symbol: "IDRX",
+    name: "Indonesian Rupiah Stablecoin",
+    countryCode: "ID",
+    countryName: "Indonesia",
+    fiatCode: "IDR",
+    address: "0x18Bc5bcC660cf2B9cE3cd51a404aFe1a0cBD3C22",
+    decimals: 2,
+    tickerId: "USDT_IDR",
+    defaultRecommended: true,
+    ripioSupported: false,
+  },
+  wCOP: {
+    symbol: "wCOP",
+    name: "Wrapped Colombian Peso",
+    countryCode: "CO",
+    countryName: "Colombia",
+    fiatCode: "COP",
+    address: "0x8a1D45e102e886510e891d2Ec656a708991e2D76",
+    decimals: 18,
+    tickerId: "USDT_COP",
+    defaultRecommended: true,
+    ripioSupported: true,
+    ripioTokenParam: "WCOP",
+  },
+  wARS: {
+    symbol: "wARS",
+    name: "Wrapped Argentine Peso",
+    countryCode: "AR",
+    countryName: "Argentina",
+    fiatCode: "ARS",
+    address: "0x0DC4F92879B7670e5f4e4e6e3c801D229129D90D",
+    decimals: 18,
+    tickerId: "USDT_WARS",
+    defaultRecommended: false, // Opt-in only by tester preference
+    ripioSupported: true,
+    ripioTokenParam: "WARS",
+  },
+};
+
+export const ACTIVE_CORRIDORS: CorridorSymbol[] = ["wBRL", "cNGN", "IDRX", "wCOP", "wARS"];
+
+export function getExpectedRepoTag(): string {
+  return codeFromRepo(REPO_SLUG);
+}
+
+export function getActiveAttributionTag(): string {
+  const configured = process.env.CELO_ATTRIBUTION_TAG?.trim();
+  return configured && configured.length > 0 ? configured : getExpectedRepoTag();
+}
+
+export function buildRipioOffRampUrl(params: {
+  corridor: CorridorSymbol;
+  humanAmount: string;
+  recipientAddress: Address;
+}): string | null {
+  const token = CORRIDOR_TOKENS[params.corridor];
+  if (!token.ripioSupported || !token.ripioTokenParam) return null;
+  const qs = new URLSearchParams({
+    country: token.countryCode,
+    chain: String(CELO_CHAIN_ID),
+    token: token.ripioTokenParam,
+    amount: params.humanAmount,
+    address: params.recipientAddress,
+  });
+  return `https://ramp.ripio.com/?${qs.toString()}`;
+}
+
+export function celoscanTxUrl(txHash: string): string {
+  return `https://celoscan.io/tx/${txHash}`;
+}
+
+export function celoscanAddressUrl(address: string): string {
+  return `https://celoscan.io/address/${address}`;
+}

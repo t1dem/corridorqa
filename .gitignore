@@ -18,14 +18,16 @@ build/
 wallets/
 secrets/
 
-# Local SQLite DB & uploads
+# Local SQLite / JSON DB & uploads
 data/*.db
 data/*.sqlite
 data/*.sqlite-wal
 data/*.sqlite-shm
+data/store.json
 uploads/
 
 # Logs & OS
 *.log
+*.tsbuildinfo
 .DS_Store
 Thumbs.db
