@@ -11,8 +11,9 @@ import {
 import {
   CELO_CONTRACTS,
   CORRIDOR_TOKENS,
+  OFFICIAL_LOOPS_ATTRIBUTION_TAG,
   buildRipioOffRampUrl,
-  getExpectedRepoTag,
+  getActiveAttributionTag,
 } from "../src/lib/celo-config";
 import {
   detectPromptInjection,
@@ -25,8 +26,9 @@ const TREASURY: Address = "0x1111111111111111111111111111111111111111";
 const TESTER: Address = "0x2222222222222222222222222222222222222222";
 
 describe("Celo config & ERC-8021 attribution", () => {
-  it("derives deterministic repo tag and round-trips ERC-8021 suffix", () => {
-    const tag = getExpectedRepoTag();
+  it("uses official Loops House attribution tag and round-trips ERC-8021 suffix", () => {
+    const tag = getActiveAttributionTag();
+    assert.equal(tag, OFFICIAL_LOOPS_ATTRIBUTION_TAG);
     assert.match(tag, /^celo_[0-9a-f]{12}$/);
     const suffix = toDataSuffix(["altana", "corridorqa", tag]);
     const parsed = fromDataSuffix(suffix);

@@ -4,6 +4,7 @@ import type { Address } from "viem";
 export const CELO_CHAIN_ID = 42220 as const;
 export const CELO_RPC_URL = process.env.CELO_RPC_URL || "https://forno.celo.org";
 export const REPO_SLUG = "t1dem/corridorqa";
+export const OFFICIAL_LOOPS_ATTRIBUTION_TAG = "celo_15daba53aafd";
 
 /**
  * Verified Celo Mainnet contract addresses (Loops House / Textile FX / Altana / ERC-8004).
@@ -113,7 +114,7 @@ export function getExpectedRepoTag(): string {
 
 export function getActiveAttributionTag(): string {
   const configured = process.env.CELO_ATTRIBUTION_TAG?.trim();
-  return configured && configured.length > 0 ? configured : getExpectedRepoTag();
+  return configured && configured.length > 0 ? configured : OFFICIAL_LOOPS_ATTRIBUTION_TAG;
 }
 
 export function buildRipioOffRampUrl(params: {
