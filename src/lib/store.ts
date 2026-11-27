@@ -138,15 +138,16 @@ function createInitialStore(): StoreState {
 let memoryStore: StoreState | null = null;
 
 export function readStore(): StoreState {
-  if (memoryStore) return memoryStore;
   try {
     if (fs.existsSync(STORE_PATH)) {
-      memoryStore = JSON.parse(fs.readFileSync(STORE_PATH, "utf8")) as StoreState;
-      return memoryStore;
+      const fresh = JSON.parse(fs.readFileSync(STORE_PATH, "utf8")) as StoreState;
+      memoryStore = fresh;
+      return fresh;
     }
   } catch {
-    // Fallback to fresh store on read-only serverless FS or first run
+    // Fallback to in-memory store if disk read fails
   }
+  if (memoryStore) return memoryStore;
   memoryStore = createInitialStore();
   saveStore(memoryStore);
   return memoryStore;

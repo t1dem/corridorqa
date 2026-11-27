@@ -24,6 +24,7 @@ data/*.sqlite
 data/*.sqlite-wal
 data/*.sqlite-shm
 data/store.json
+data/session.local.json
 uploads/
 
 # Logs & OS

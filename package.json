@@ -12,7 +12,11 @@
     "test": "tsx --test tests/*.test.ts",
     "wallet:init": "tsx scripts/wallet-init.ts",
     "fx:preview": "tsx scripts/fx-preview.ts",
-    "verify:tag": "tsx scripts/verify-tag.ts"
+    "verify:tag": "tsx scripts/verify-tag.ts",
+    "session:grant": "tsx --env-file=.env.local scripts/session-grant.ts",
+    "session:revoke": "tsx --env-file=.env.local scripts/session-revoke.ts",
+    "settle": "tsx --env-file=.env.local scripts/settle-mission.ts",
+    "x402:check": "tsx --env-file=.env.local scripts/x402-check.ts"
   },
   "dependencies": {
     "@altananetwork/sdk": "^1.2.0",
