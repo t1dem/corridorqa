@@ -33,8 +33,13 @@ function fixture(initial: Partial<Doc<"payouts">> = {}) {
     corridor: "wBRL", rewardUsdt: 1.5, status: "settling", attempt: 1, createdAt: now, updatedAt: now,
     ...initial,
   };
-  const task: Pick<Doc<"tasks">, "_id" | "ownerId" | "status" | "updatedAt"> = {
-    _id: taskId, ownerId, status: "in_review", updatedAt: now,
+  const task = {
+    _id: taskId, ownerId, title: "Checkout", rewardUsdt: row.rewardUsdt,
+    status: "in_review", updatedAt: now, rewardReserved: true,
+  } satisfies Partial<Doc<"tasks">>;
+  const balance: Doc<"clientBalances"> = {
+    _id: "balance" as Id<"clientBalances">, _creationTime: now,
+    ownerId, availableUnits: 0n, reservedUnits: 1_500_000n, spentUnits: 0n,
   };
   const policy: Doc<"walletPolicies"> = {
     ...defaultWalletPolicy(ownerId, now), weeklyCapUsdt: 4,
@@ -55,9 +60,13 @@ function fixture(initial: Partial<Doc<"payouts">> = {}) {
     },
     db: {
       get: async (table: string) => table === "payouts" ? row : task,
-      patch: async (table: string, _id: string, patch: object) => Object.assign(table === "payouts" ? row : task, patch),
+      patch: async (table: string, _id: string, patch: object) => {
+        Object.assign(table === "payouts" ? row : table === "clientBalances" ? balance : task, patch);
+      },
+      insert: async (table: string) => assert.equal(table, "ledgerEntries"),
       query: (table: string) => ({
         withIndex(_index: string, apply: (range: Range) => unknown) {
+          if (table === "clientBalances") return { unique: async () => balance };
           if (table !== "payouts") return { unique: async () => table === "walletPolicies" ? policy : { _id: ownerId } };
           let matching = payouts;
           const range: Range = {
@@ -84,11 +93,11 @@ function fixture(initial: Partial<Doc<"payouts">> = {}) {
       },
     },
   } as unknown as MutationCtx;
-  return { ctx, row, task, policy, payouts, jobs };
+  return { ctx, row, task, policy, payouts, jobs, balance };
 }
 
 test("only one invocation claims an attempt and crosses the send boundary", async () => {
-  const { ctx, row, task } = fixture();
+  const { ctx, row, task, balance } = fixture();
   assert.equal(await callHandler(internal.payouts.startAttempt, startAttempt, ctx, attempt), true);
   assert.equal(await callHandler(internal.payouts.startAttempt, startAttempt, ctx, attempt), false);
   assert.equal(await callHandler(internal.payouts.startSend, startSend, ctx, attempt), true);
@@ -101,6 +110,8 @@ test("only one invocation claims an attempt and crosses the send boundary", asyn
   assert.equal(row.status, "paid");
   assert.equal(row.txHash, txHash);
   assert.equal(task.status, "paid");
+  assert.equal(balance.reservedUnits, 0n);
+  assert.equal(balance.spentUnits, 1_500_000n);
   assert.equal(await callHandler(internal.payouts.startSend, startSend, ctx, attempt), false);
 
   const [proof] = await callHandler(api.payouts.listPaidProofs, listPaidProofs, ctx, {});

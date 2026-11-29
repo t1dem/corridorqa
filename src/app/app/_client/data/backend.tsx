@@ -1,6 +1,7 @@
 "use client";
 
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
+import { ConvexError } from "convex/values";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { api } from "../../../../../convex/_generated/api";
@@ -12,18 +13,32 @@ export type TaskSummary = FunctionReturnType<typeof api.tasks.listMine>[number];
 export type TaskDetail = FunctionReturnType<typeof api.tasks.getMineById>;
 export type Submission = TaskDetail["submissions"][number];
 export type Policy = FunctionReturnType<typeof api.walletPolicies.getMine>;
+export type ClientBalance = FunctionReturnType<typeof api.clientLedger.balance>;
+export type LedgerEntry = FunctionReturnType<typeof api.clientLedger.history>[number];
+export type WalletLinkChallenge = FunctionReturnType<typeof api.walletLinks.requestChallenge>;
+export type WalletLinkSignature = FunctionArgs<typeof api.celoDeposits.verifyWalletLink>;
+export type WalletLinkResult = FunctionReturnType<typeof api.celoDeposits.verifyWalletLink>;
+export type DepositCheck = FunctionReturnType<typeof api.celoDeposits.checkMyDeposit>;
 export type Payout = FunctionReturnType<typeof api.payouts.listMine>[number];
 export type CreateTaskArgs = FunctionArgs<typeof api.tasks.create>;
 export type ReviewArgs = FunctionArgs<typeof api.submissions.reviewByOwner>;
 export type UpdatePolicyArgs = FunctionArgs<typeof api.walletPolicies.updateMine>;
 export type UpdateProfileArgs = FunctionArgs<typeof api.users.updateProfile>;
 
+interface ClientLedgerBackend {
+  useBalance(): ClientBalance | undefined;
+  useLedgerHistory(): LedgerEntry[] | undefined;
+  requestWalletLink(address: string): Promise<WalletLinkChallenge>;
+  linkWallet(args: WalletLinkSignature): Promise<WalletLinkResult>;
+  checkDeposit(): Promise<DepositCheck>;
+}
+
 /**
  * One interface, two implementations: real Convex queries, or the in-browser preview
  * used while Firebase/Convex keys are missing. Screens only ever talk to this.
  * The hook members never change for a mounted provider, so calling them is rule-of-hooks safe.
  */
-export interface ClientBackend {
+export interface ClientBackend extends Partial<ClientLedgerBackend> {
   mode: "live" | "preview";
   useMe(): Me | null | undefined;
   useTasks(): TaskSummary[] | undefined;
@@ -40,10 +55,23 @@ export interface ClientBackend {
   signOut(): Promise<void>;
 }
 
-const BackendContext = createContext<ClientBackend | null>(null);
+export type ActiveClientBackend = ClientBackend & ClientLedgerBackend;
+
+const BackendContext = createContext<ActiveClientBackend | null>(null);
+
+// The server and initial auth frame still use the original loading backend.
+const notReady = async () => { throw new ConvexError("Still loading. Try again in a moment."); };
+const pendingLedger: ClientLedgerBackend = {
+  useBalance: () => undefined,
+  useLedgerHistory: () => undefined,
+  requestWalletLink: notReady,
+  linkWallet: notReady,
+  checkDeposit: notReady,
+};
 
 export function BackendProvider({ value, children }: { value: ClientBackend; children: ReactNode }) {
-  return <BackendContext.Provider value={value}>{children}</BackendContext.Provider>;
+  const backend = useMemo(() => ({ ...pendingLedger, ...value }), [value]);
+  return <BackendContext.Provider value={backend}>{children}</BackendContext.Provider>;
 }
 
 export function useBackend() {
@@ -59,6 +87,8 @@ const liveQueries = {
   useTask: (taskId: string) => useQuery(api.tasks.getMineById, { taskId: taskId as Id<"tasks"> }),
   usePolicy: () => useQuery(api.walletPolicies.getMine),
   usePayouts: () => useQuery(api.payouts.listMine),
+  useBalance: () => useQuery(api.clientLedger.balance),
+  useLedgerHistory: () => useQuery(api.clientLedger.history),
 };
 
 export function LiveBackendProvider({ children }: { children: ReactNode }) {
@@ -70,8 +100,11 @@ export function LiveBackendProvider({ children }: { children: ReactNode }) {
   const retry = useMutation(api.payouts.retry);
   const updatePolicy = useMutation(api.walletPolicies.updateMine);
   const updateProfile = useMutation(api.users.updateProfile);
+  const requestWalletLink = useMutation(api.walletLinks.requestChallenge);
+  const linkWallet = useAction(api.celoDeposits.verifyWalletLink);
+  const checkDeposit = useAction(api.celoDeposits.checkMyDeposit);
 
-  const backend = useMemo<ClientBackend>(() => ({
+  const backend = useMemo<ActiveClientBackend>(() => ({
     mode: "live",
     ...liveQueries,
     createTask: (args) => create(args),
@@ -81,8 +114,11 @@ export function LiveBackendProvider({ children }: { children: ReactNode }) {
     retryPayout: async (payoutId) => { await retry({ payoutId }); },
     updatePolicy: async (args) => { await updatePolicy(args); },
     updateProfile: async (args) => { await updateProfile(args); },
+    requestWalletLink: (address) => requestWalletLink({ address }),
+    linkWallet,
+    checkDeposit: () => checkDeposit({}),
     signOut,
-  }), [cancel, create, reopen, retry, review, signOut, updatePolicy, updateProfile]);
+  }), [cancel, checkDeposit, create, linkWallet, reopen, requestWalletLink, retry, review, signOut, updatePolicy, updateProfile]);
 
   return <BackendProvider value={backend}>{children}</BackendProvider>;
 }

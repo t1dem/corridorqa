@@ -3,11 +3,13 @@ import {
   MAX_VIDEO_BYTES, MAX_VIDEO_DURATION_SEC, MIN_VIDEO_DURATION_SEC, VIDEO_MIME_TYPES,
   verifyTesterVerification,
 } from "../src/lib/tester-verification";
+import { INSUFFICIENT_BALANCE } from "../src/lib/ledger-money";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, type MutationCtx } from "./_generated/server";
 import { requireOwnedTask, requireUser, validateEvmAddress } from "./lib/auth";
 import { claimAccessArgs, requireActiveClaim } from "./lib/claims";
 import { consumeEvidenceLimit } from "./lib/evidenceLimits";
+import { finishTaskReserve, reserveTaskReward, tryReserveTaskReward } from "./lib/ledger";
 import {
   checkTaskPolicy, findWalletPolicy, fitsWeeklyCap, getTaskPayout, requireWalletPolicy, taskPolicyViolation,
 } from "./lib/policy";
@@ -174,6 +176,7 @@ export const submitForClaim = mutation({
 
     const rejected = verdictStatus === "rejected_fraud" || verdictStatus === "rejected_injection";
     const taskStatus: Doc<"tasks">["status"] = rejected ? (task.expiresAt > now ? "open" : "expired") : "in_review";
+    if (taskStatus === "expired") await finishTaskReserve(ctx, task, "release");
     await ctx.db.patch("tasks", task._id, {
       status: taskStatus,
       activeClaimId: rejected ? undefined : claim._id,
@@ -188,6 +191,11 @@ export const submitForClaim = mutation({
       ]);
       if (policy && !payout && !taskPolicyViolation(policy, task) &&
         await fitsWeeklyCap(ctx, policy, task.rewardUsdt, now)) {
+        // Keep the submitted video reviewable if a legacy task has no funds.
+        if (!await tryReserveTaskReward(ctx, task)) {
+          await ctx.db.patch("submissions", submissionId, { automaticPayoutBlockedReason: INSUFFICIENT_BALANCE });
+          return { submissionId, payoutId, taskStatus, verdictStatus };
+        }
         payoutId = await ctx.db.insert("payouts", {
           taskId: task._id,
           submissionId,
@@ -248,8 +256,10 @@ export const reviewByOwner = mutation({
     await ctx.db.patch("submissions", submissionId, {
       reviewDecision,
       reviewNote: reviewNote?.trim() || undefined,
+      automaticPayoutBlockedReason: undefined,
     });
     if (decision === "reject") {
+      if (task.expiresAt <= now) await finishTaskReserve(ctx, task, "release");
       await ctx.db.patch("tasks", task._id, {
         status: task.expiresAt > now ? "open" : "expired",
         activeClaimId: undefined,
@@ -269,6 +279,7 @@ export const reviewByOwner = mutation({
       throw new ConvexError("This payout would exceed the weekly cap.");
     }
 
+    await reserveTaskReward(ctx, task);
     const payoutId = await ctx.db.insert("payouts", {
       taskId: task._id,
       submissionId,

@@ -28,6 +28,7 @@ export const updateMine = mutation({
   handler: async (ctx, args) => {
     const user = await requireUser(ctx);
     const policy = await requireWalletPolicy(ctx, user._id);
+    // This legacy preference is separate from the signature-verified deposit wallet.
     const { linkedWalletAddress, ...settings } = args;
     if (settings.maxPerTaskUsdt !== undefined) validateAmount(settings.maxPerTaskUsdt, 1, 2, "Per-task cap");
     if (settings.weeklyCapUsdt !== undefined) validateAmount(settings.weeklyCapUsdt, 1, 10, "Weekly cap");

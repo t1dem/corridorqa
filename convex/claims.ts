@@ -3,6 +3,7 @@ import { internal } from "./_generated/api";
 import { internalMutation, mutation } from "./_generated/server";
 import { findUser, generateClaimNonce, generateLinkSecret, getCurrentIdentity } from "./lib/auth";
 import { claimAccessArgs, hashClaimAccessToken, requireActiveClaim } from "./lib/claims";
+import { finishTaskReserve } from "./lib/ledger";
 import { findWalletPolicy, getTaskPayout } from "./lib/policy";
 
 const CLAIM_DURATION_MS = 20 * 60 * 1000;
@@ -77,7 +78,7 @@ export const releaseClaim = mutation({
     const { claim, task, now } = await requireActiveClaim(ctx, args);
     await ctx.db.patch("claims", claim._id, { status: "released" });
     await ctx.db.patch("tasks", task._id, {
-      status: task.expiresAt > now ? "open" : "expired",
+      status: "open",
       activeClaimId: undefined,
       updatedAt: now,
     });
@@ -94,6 +95,7 @@ export const expireClaim = internalMutation({
     if (task?.status !== "claimed" || task.activeClaimId !== claimId) return;
 
     await ctx.db.patch("claims", claimId, { status: "expired" });
+    if (task.expiresAt <= now) await finishTaskReserve(ctx, task, "release");
     await ctx.db.patch("tasks", task._id, {
       status: task.expiresAt > now ? "open" : "expired",
       activeClaimId: undefined,

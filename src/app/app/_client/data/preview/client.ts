@@ -2,14 +2,18 @@
 
 import { ConvexError } from "convex/values";
 import { useMemo } from "react";
-import { isAddress } from "viem";
+import { isAddress, recoverMessageAddress } from "viem";
 import type { Doc, Id } from "../../../../../../convex/_generated/dataModel";
 import { generateLinkSecret, validateEvmAddress, validateHttpsUrl } from "../../../../../../convex/lib/auth";
 import { checkTaskPolicy, validateAmount, WEEK_MS } from "../../../../../../convex/lib/policy";
 import { buildRipioOffRampUrl } from "@/lib/celo-config";
-import type { ClientBackend, TaskDetail, TaskSummary } from "../backend";
+import { rewardToUnits, unitsToUsdt, walletLinkMessage } from "@/lib/ledger-money";
+import type { ActiveClientBackend, TaskDetail, TaskSummary } from "../backend";
 import type { PreviewState } from "./seed";
-import { demoRate, patchTask, requireTask, settleLater, TASK_LIFETIME_MS, useSnapshot, type Store } from "./store";
+import {
+  demoRate, patchTask, previewBalance, previewCommittedUnits, previewHistory, requirePreviewFunds,
+  requireTask, settleLater, TASK_LIFETIME_MS, useSnapshot, type PreviewWorkspace, type Store,
+} from "./store";
 
 /** The owner's view of a hold, without the guest token hash and counters (same fields as convex/tasks.ts). */
 function ownerClaim(state: PreviewState, task: Doc<"tasks">) {
@@ -52,7 +56,8 @@ function detail(state: PreviewState, taskId: string): TaskDetail | null {
 }
 
 
-export function createPreviewBackend(store: Store, onExit: () => void): ClientBackend {
+export function createPreviewBackend(store: Store, onExit: () => void): ActiveClientBackend {
+  let walletChallenge: { address: string; nonce: string; expiresAt: number; message: string } | undefined;
   return {
     mode: "preview",
     useMe: () => useSnapshot(store).me,
@@ -71,9 +76,7 @@ export function createPreviewBackend(store: Store, onExit: () => void): ClientBa
       const state = useSnapshot(store);
       return useMemo(() => {
         const weekAgo = Date.now() - WEEK_MS;
-        const spentThisWeekUsdt = state.payouts
-          .filter((payout) => payout.status === "paid" && payout.createdAt >= weekAgo)
-          .reduce((sum, payout) => sum + payout.rewardUsdt, 0);
+        const spentThisWeekUsdt = unitsToUsdt(previewCommittedUnits(state, weekAgo));
         return { ...state.policy, spentThisWeekUsdt };
       }, [state]);
     },
@@ -82,14 +85,88 @@ export function createPreviewBackend(store: Store, onExit: () => void): ClientBa
       return useMemo(() => [...state.payouts].sort((a, b) => b.createdAt - a.createdAt), [state]);
     },
 
+    useBalance() {
+      const state = useSnapshot(store);
+      return useMemo(() => previewBalance(state), [state]);
+    },
+    useLedgerHistory() {
+      const state = useSnapshot(store);
+      return useMemo(() => previewHistory(state), [state]);
+    },
+    async requestWalletLink(input) {
+      const state = store.get();
+      const address = validateEvmAddress(input).toLowerCase();
+      if (state.ledger.linkedWalletAddress && state.ledger.linkedWalletAddress !== address) {
+        throw new ConvexError("Your account already has a linked wallet.");
+      }
+      const nonce = generateLinkSecret();
+      const expiresAt = Date.now() + 5 * 60_000;
+      const message = walletLinkMessage(state.me._id, address, nonce, expiresAt);
+      walletChallenge = { address, nonce, expiresAt, message };
+      return { nonce, expiresAt, message };
+    },
+    async linkWallet({ nonce, signature }) {
+      const challenge = walletChallenge;
+      if (!challenge || challenge.nonce !== nonce || challenge.expiresAt <= Date.now()) {
+        throw new ConvexError("The wallet link request expired. Request a new message.");
+      }
+      if (signature !== "preview") {
+        const signer = await recoverMessageAddress({
+          message: challenge.message, signature: signature as `0x${string}`,
+        }).catch(() => null);
+        if (signer?.toLowerCase() !== challenge.address) {
+          throw new ConvexError("The signature does not match the wallet address.");
+        }
+      }
+      if (challenge !== walletChallenge || challenge.expiresAt <= Date.now()) {
+        throw new ConvexError("The wallet link request expired. Request a new message.");
+      }
+      walletChallenge = undefined;
+      const { address } = challenge;
+      store.set((state) => ({
+        ...state,
+        ledger: { ...state.ledger, linkedWalletAddress: address },
+        policy: { ...state.policy, linkedWalletAddress: address, updatedAt: Date.now() },
+      }));
+      return { address };
+    },
+    async checkDeposit() {
+      const state = store.get();
+      if (!state.ledger.linkedWalletAddress) throw new ConvexError("Link a wallet before checking for deposits.");
+      const now = Date.now();
+      if (state.ledger.lastDepositCheckAt !== undefined && now - state.ledger.lastDepositCheckAt < 60_000) {
+        throw new ConvexError("Wait a minute before checking for deposits again.");
+      }
+      store.set((current) => ({
+        ...current,
+        ledger: {
+          ...current.ledger,
+          lastDepositCheckAt: now,
+          deposits: [{
+            id: `demo_deposit_${now}`,
+            amountUnits: rewardToUnits(current.policy.weeklyCapUsdt),
+            recordedAt: now,
+          }, ...current.ledger.deposits],
+        },
+      }));
+      return { scannedThroughBlock: null };
+    },
+
     async createTask(args) {
-      const { policy, me } = store.get();
+      const state = store.get();
+      const { policy, me } = state;
       checkTaskPolicy(policy, args);
       const title = args.title.trim();
       const checklistPrompt = args.checklistPrompt.trim();
       if (!title || !checklistPrompt) throw new ConvexError("Enter a title and checklist.");
       const now = Date.now();
-      const taskId = `demo_task_${now}` as Id<"tasks">;
+      if (previewCommittedUnits(state, now - WEEK_MS) + rewardToUnits(args.rewardUsdt) > rewardToUnits(policy.weeklyCapUsdt)) {
+        throw new ConvexError("The task reward would exceed the remaining weekly cap.");
+      }
+      requirePreviewFunds(state, args.rewardUsdt);
+      const expiresAt = args.expiresAt ?? now + TASK_LIFETIME_MS;
+      if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) throw new ConvexError("Task expiry must be in the future.");
+      const taskId = `demo_task_${crypto.randomUUID()}` as Id<"tasks">;
       const task: Doc<"tasks"> = {
         _id: taskId,
         _creationTime: now,
@@ -105,7 +182,7 @@ export function createPreviewBackend(store: Store, onExit: () => void): ClientBa
         payoutMode: args.payoutMode ?? policy.defaultPayoutMode,
         proofRequirement: "video_required",
         status: "open",
-        expiresAt: args.expiresAt ?? now + TASK_LIFETIME_MS,
+        expiresAt,
         createdAt: now,
         updatedAt: now,
       };
@@ -133,6 +210,11 @@ export function createPreviewBackend(store: Store, onExit: () => void): ClientBa
         throw new ConvexError("Only cancelled or expired tasks can be reopened.");
       }
       checkTaskPolicy(state.policy, task);
+      if (previewCommittedUnits(state, Date.now() - WEEK_MS) + rewardToUnits(task.rewardUsdt) >
+        rewardToUnits(state.policy.weeklyCapUsdt)) {
+        throw new ConvexError("The task reward would exceed the remaining weekly cap.");
+      }
+      requirePreviewFunds(state, task.rewardUsdt);
       store.set((current) => patchTask(current, taskId, {
         status: "open",
         activeClaimId: undefined,
@@ -152,7 +234,7 @@ export function createPreviewBackend(store: Store, onExit: () => void): ClientBa
         || submission.reviewDecision) {
         throw new ConvexError("This submission is unavailable for review.");
       }
-      const reviewed = (current: PreviewState): PreviewState => ({
+      const reviewed = (current: PreviewWorkspace): PreviewWorkspace => ({
         ...current,
         submissions: current.submissions.map((entry) => entry._id === submissionId ? {
           ...entry,
@@ -171,10 +253,8 @@ export function createPreviewBackend(store: Store, onExit: () => void): ClientBa
 
       checkTaskPolicy(state.policy, task);
       const now = Date.now();
-      const reserved = state.payouts
-        .filter((payout) => payout.status !== "failed" && payout.createdAt >= now - WEEK_MS)
-        .reduce((sum, payout) => sum + payout.rewardUsdt, 0);
-      if (reserved + task.rewardUsdt > state.policy.weeklyCapUsdt) {
+      const committed = previewCommittedUnits(state, now - WEEK_MS);
+      if (committed + rewardToUnits(task.rewardUsdt) > rewardToUnits(state.policy.weeklyCapUsdt)) {
         throw new ConvexError("This payout would exceed the weekly cap.");
       }
       const payoutId = `demo_payout_${now}` as Id<"payouts">;
@@ -209,7 +289,8 @@ export function createPreviewBackend(store: Store, onExit: () => void): ClientBa
     },
 
     async retryPayout(payoutId) {
-      const { me, tasks, payouts, policy } = store.get();
+      const state = store.get();
+      const { me, tasks, payouts, policy } = state;
       const payout = payouts.find((entry) => entry._id === payoutId && entry.ownerId === me._id);
       const task = tasks.find((entry) => entry._id === payout?.taskId && entry.ownerId === me._id);
       if (!payout || !task) throw new ConvexError("Payout not found.");
@@ -221,11 +302,8 @@ export function createPreviewBackend(store: Store, onExit: () => void): ClientBa
       }
       checkTaskPolicy(policy, payout);
       const now = Date.now();
-      const committed = payouts
-        .filter((entry) => entry.ownerId === me._id &&
-          (entry.status === "settling" || (entry.status === "paid" && entry.updatedAt >= now - WEEK_MS)))
-        .reduce((sum, entry) => sum + Math.round(entry.rewardUsdt * 1e6), 0);
-      if (committed + Math.round(payout.rewardUsdt * 1e6) > Math.round(policy.weeklyCapUsdt * 1e6)) {
+      const committed = previewCommittedUnits(state, now - WEEK_MS);
+      if (committed + rewardToUnits(payout.rewardUsdt) > rewardToUnits(policy.weeklyCapUsdt)) {
         throw new ConvexError("This payout would exceed the weekly cap.");
       }
       store.set((state) => ({

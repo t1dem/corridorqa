@@ -40,6 +40,59 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index("by_owner", ["ownerId"]),
 
+  verifiedWallets: defineTable({
+    ownerId: v.id("users"),
+    address: v.string(),
+    linkedAfterBlock: v.int64(),
+    lastDepositCheckAt: v.optional(v.number()),
+  })
+    .index("by_owner", ["ownerId"])
+    .index("by_address", ["address"]),
+
+  walletLinkChallenges: defineTable({
+    ownerId: v.id("users"),
+    address: v.string(),
+    nonce: v.string(),
+    expiresAt: v.number(),
+  }).index("by_owner", ["ownerId"]),
+
+  depositCursors: defineTable({
+    treasury: v.string(),
+    nextBlock: v.int64(),
+  }).index("by_treasury", ["treasury"]),
+
+  treasuryTransfers: defineTable({
+    txHash: v.string(),
+    logIndex: v.number(),
+    blockNumber: v.int64(),
+    treasury: v.string(),
+    sender: v.string(),
+    amountUnits: v.int64(),
+    ownerId: v.optional(v.id("users")),
+    recordedAt: v.number(),
+  }).index("by_tx_log", ["txHash", "logIndex"]),
+
+  clientBalances: defineTable({
+    ownerId: v.id("users"),
+    availableUnits: v.int64(),
+    reservedUnits: v.int64(),
+    spentUnits: v.int64(),
+  }).index("by_owner", ["ownerId"]),
+
+  ledgerEntries: defineTable({
+    ownerId: v.id("users"),
+    kind: v.union(
+      v.literal("deposit"), v.literal("reserve"), v.literal("release"), v.literal("spend"), v.literal("adjustment"),
+    ),
+    amountUnits: v.int64(),
+    taskId: v.optional(v.id("tasks")),
+    taskTitle: v.optional(v.string()),
+    txHash: v.optional(v.string()),
+    recordedAt: v.number(),
+  })
+    .index("by_owner", ["ownerId"])
+    .index("by_owner_kind", ["ownerId", "kind"]),
+
   tasks: defineTable({
     ownerId: v.id("users"),
     title: v.string(),
@@ -54,6 +107,7 @@ export default defineSchema({
     proofRequirement: proofRequirementValidator,
     status: taskStatusValidator,
     activeClaimId: v.optional(v.id("claims")),
+    rewardReserved: v.optional(v.boolean()),
     expiresAt: v.number(),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -111,6 +165,7 @@ export default defineSchema({
     ripioUrl: v.optional(v.string()),
     reviewDecision: v.optional(v.union(v.literal("approved"), v.literal("rejected"))),
     reviewNote: v.optional(v.string()),
+    automaticPayoutBlockedReason: v.optional(v.string()),
     createdAt: v.number(),
   })
     .index("by_task", ["taskId"])

@@ -5,6 +5,7 @@ import { internalMutation, mutation, query, type QueryCtx } from "./_generated/s
 import {
   generateLinkSecret, requireOwnedTask, requireUser, validateHttpsUrl,
 } from "./lib/auth";
+import { finishTaskReserve, reserveTaskReward } from "./lib/ledger";
 import { checkTaskPolicy, fitsWeeklyCap, getTaskPayout, requireWalletPolicy } from "./lib/policy";
 import {
   corridorValidator, countryCodeValidator, payoutModeValidator, proofRequirementValidator,
@@ -115,7 +116,7 @@ export const create = mutation({
       throw new ConvexError("The task reward would exceed the remaining weekly cap.");
     }
     const expiresAt = taskExpiry(now, args.expiresAt);
-    const taskId = await ctx.db.insert("tasks", {
+    const task = {
       ownerId: user._id,
       title,
       targetUrl,
@@ -131,7 +132,9 @@ export const create = mutation({
       expiresAt,
       createdAt: now,
       updatedAt: now,
-    });
+    } as const;
+    const taskId = await ctx.db.insert("tasks", task);
+    await reserveTaskReward(ctx, { ...task, _id: taskId });
     await ctx.scheduler.runAt(expiresAt, internal.tasks.expireTask, { taskId, expiresAt });
     return taskId;
   },
@@ -151,6 +154,7 @@ export const cancel = mutation({
     if (claim?.status === "held") {
       await ctx.db.patch("claims", claim._id, { status: "released" });
     }
+    await finishTaskReserve(ctx, task, "release");
     await ctx.db.patch("tasks", taskId, {
       status: "cancelled",
       activeClaimId: undefined,
@@ -175,6 +179,7 @@ export const reopen = mutation({
       throw new ConvexError("The task reward would exceed the remaining weekly cap.");
     }
     const expiresAt = taskExpiry(now, args.expiresAt);
+    await reserveTaskReward(ctx, task);
     await ctx.db.patch("tasks", task._id, {
       status: "open",
       activeClaimId: undefined,
@@ -194,6 +199,7 @@ export const expireTask = internalMutation({
       (task.status !== "open" && task.status !== "claimed")) return;
     const claim = await getActiveClaim(ctx, task);
     if (claim?.status === "held") await ctx.db.patch("claims", claim._id, { status: "expired" });
+    await finishTaskReserve(ctx, task, "release");
     await ctx.db.patch("tasks", taskId, { status: "expired", activeClaimId: undefined, updatedAt: now });
   },
 });

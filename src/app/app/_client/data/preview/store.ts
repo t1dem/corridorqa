@@ -4,6 +4,8 @@ import { ConvexError } from "convex/values";
 import { useEffect, useSyncExternalStore } from "react";
 import type { Doc, Id } from "../../../../../../convex/_generated/dataModel";
 import { MARKETS } from "@/components/model";
+import { INSUFFICIENT_BALANCE, rewardToUnits, unitsToUsdt } from "@/lib/ledger-money";
+import type { ClientBalance, LedgerEntry } from "../backend";
 import { createPreviewSeed, type PreviewState } from "./seed";
 
 const STORAGE_KEY = "corridorqa.preview.v1";
@@ -12,47 +14,137 @@ export const PREVIEW_FLAG = "corridorqa.preview";
 export const TASK_LIFETIME_MS = 48 * 60 * 60 * 1000;
 export const CLAIM_MS = 20 * 60 * 1000;
 
-export function loadState(): PreviewState {
+type PreviewLedger = {
+  deposits: { amountUnits: number; id: string; recordedAt: number }[];
+  returns: { taskId: Id<"tasks">; recordedAt: number }[];
+  linkedWalletAddress?: string;
+  lastDepositCheckAt?: number;
+};
+
+export type PreviewWorkspace = PreviewState & { ledger: PreviewLedger };
+
+function isReserved(task: Doc<"tasks">) {
+  return task.status === "open" || task.status === "claimed" || task.status === "in_review";
+}
+
+export function previewCommittedUnits(state: PreviewState, since: number) {
+  return state.payouts
+    .filter((payout) => payout.status === "settling" || (payout.status === "paid" && payout.updatedAt >= since))
+    .reduce((sum, payout) => sum + rewardToUnits(payout.rewardUsdt), 0);
+}
+
+function totalSpentUnits(state: PreviewState) {
+  return state.payouts.filter((payout) => payout.status === "paid")
+    .reduce((sum, payout) => sum + rewardToUnits(payout.rewardUsdt), 0);
+}
+
+function totalReservedUnits(state: PreviewState) {
+  return state.tasks.filter(isReserved).reduce((sum, task) => sum + rewardToUnits(task.rewardUsdt), 0);
+}
+
+function withDemoLedger(state: PreviewState & { ledger?: PreviewLedger }): PreviewWorkspace {
+  return {
+    ...state,
+    ledger: state.ledger ?? {
+      deposits: [{
+        id: "demo_initial_deposit",
+        amountUnits: rewardToUnits(state.policy.weeklyCapUsdt) + totalSpentUnits(state) + totalReservedUnits(state),
+        recordedAt: state.me.createdAt,
+      }],
+      returns: [],
+    },
+  };
+}
+
+function previewBalanceUnits(state: PreviewWorkspace) {
+  const deposited = state.ledger.deposits.reduce((sum, deposit) => sum + deposit.amountUnits, 0);
+  const reserved = totalReservedUnits(state);
+  const spent = totalSpentUnits(state);
+  return { available: deposited - reserved - spent, reserved, spent };
+}
+
+export function requirePreviewFunds(state: PreviewWorkspace, rewardUsdt: number) {
+  if (previewBalanceUnits(state).available < rewardToUnits(rewardUsdt)) throw new ConvexError(INSUFFICIENT_BALANCE);
+}
+
+export function previewBalance(state: PreviewWorkspace): ClientBalance {
+  const { available, reserved, spent } = previewBalanceUnits(state);
+  return {
+    availableUsdt: unitsToUsdt(available),
+    reservedUsdt: unitsToUsdt(reserved),
+    spentUsdt: unitsToUsdt(spent),
+    linkedWalletAddress: state.ledger.linkedWalletAddress ?? null,
+    treasuryAddress: null,
+  };
+}
+
+export function previewHistory(state: PreviewWorkspace): LedgerEntry[] {
+  const entries: LedgerEntry[] = [
+    ...state.ledger.deposits.map(({ id, amountUnits, recordedAt }) => ({
+      id, kind: "deposit" as const, amountUsdt: unitsToUsdt(amountUnits), recordedAt,
+      taskId: undefined, taskTitle: undefined, txHash: undefined,
+    })),
+  ];
+  for (const [index, entry] of state.ledger.returns.entries()) {
+    const task = state.tasks.find(({ _id }) => _id === entry.taskId);
+    if (task) entries.push({
+      id: `demo_return_${index}`, kind: "return", amountUsdt: task.rewardUsdt,
+      taskId: task._id, taskTitle: task.title, txHash: undefined, recordedAt: entry.recordedAt,
+    });
+  }
+  for (const payout of state.payouts) {
+    if (payout.status !== "paid") continue;
+    entries.push({
+      id: payout._id, kind: "payout", amountUsdt: payout.rewardUsdt, taskId: payout.taskId,
+      taskTitle: state.tasks.find(({ _id }) => _id === payout.taskId)?.title,
+      txHash: payout.txHash, recordedAt: payout.updatedAt,
+    });
+  }
+  return entries.sort((a, b) => b.recordedAt - a.recordedAt).slice(0, 50);
+}
+
+export function loadState(): PreviewWorkspace {
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
     if (saved) {
       const parsed: unknown = JSON.parse(saved);
       if (parsed && typeof parsed === "object" && "version" in parsed && parsed.version === 2) {
-        return parsed as PreviewState;
+        return withDemoLedger(parsed as PreviewState & { ledger?: PreviewLedger });
       }
     }
   } catch {
     // Corrupt or blocked storage: start from the sample data.
   }
-  return createPreviewSeed(Date.now());
+  return withDemoLedger(createPreviewSeed(Date.now()));
 }
 
-/**
- * There is no scheduler in the preview, so holds that ran out are released whenever the state is read or changed,
- * the same way convex/claims.ts expireClaim does it.
- */
-export function sweepExpiredHolds(state: PreviewState, now = Date.now()): PreviewState {
+/** The preview runs task and claim expiry transitions when the local store is updated. */
+function sweepExpirations(state: PreviewWorkspace, now = Date.now()): PreviewWorkspace {
   const expired = new Set(state.claims
     .filter((claim) => claim.status === "held" && claim.expiresAt <= now)
     .map((claim) => claim._id));
-  if (!expired.size) return state;
-  return {
+  let current = expired.size ? {
     ...state,
-    claims: state.claims.map((claim) => expired.has(claim._id) ? { ...claim, status: "expired" } : claim),
-    tasks: state.tasks.map((task) => task.status === "claimed" && task.activeClaimId && expired.has(task.activeClaimId)
-      ? { ...task, status: task.expiresAt > now ? "open" : "expired", activeClaimId: undefined, updatedAt: now }
-      : task),
-  };
+    claims: state.claims.map((claim) => expired.has(claim._id) ? { ...claim, status: "expired" as const } : claim),
+  } : state;
+  for (const task of state.tasks) {
+    if ((task.status === "open" || task.status === "claimed") && task.expiresAt <= now) {
+      current = patchTask(current, task._id, { status: "expired", activeClaimId: undefined }, now);
+    } else if (task.status === "claimed" && task.activeClaimId && expired.has(task.activeClaimId)) {
+      current = patchTask(current, task._id, { status: "open", activeClaimId: undefined }, now);
+    }
+  }
+  return current;
 }
 
 export function createStore() {
-  let state = sweepExpiredHolds(loadState());
+  let state = sweepExpirations(loadState());
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((listener) => listener());
   return {
     get: () => state,
-    set(update: (current: PreviewState) => PreviewState) {
-      state = sweepExpiredHolds(update(state));
+    set(update: (current: PreviewWorkspace) => PreviewWorkspace) {
+      state = sweepExpirations(update(state));
       try {
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       } catch {
@@ -62,11 +154,11 @@ export function createStore() {
     },
     /** Another tab (client in one, tester in the other) wrote the shared state. */
     reload() {
-      state = sweepExpiredHolds(loadState());
+      state = sweepExpirations(loadState());
       notify();
     },
     sweep() {
-      const next = sweepExpiredHolds(state);
+      const next = sweepExpirations(state);
       if (next !== state) this.set(() => next);
     },
     subscribe(listener: () => void) {
@@ -98,21 +190,31 @@ export function requireTask(state: PreviewState, taskId: Id<"tasks">) {
   return task;
 }
 
-export function patchTask(state: PreviewState, taskId: Id<"tasks">, patch: Partial<Doc<"tasks">>): PreviewState {
+export function patchTask(
+  state: PreviewWorkspace, taskId: Id<"tasks">, patch: Partial<Doc<"tasks">>, now = Date.now(),
+): PreviewWorkspace {
+  const task = requireTask(state, taskId);
+  const released = isReserved(task) && (patch.status === "cancelled" || patch.status === "expired");
   return {
     ...state,
-    tasks: state.tasks.map((task) => task._id === taskId ? { ...task, ...patch, updatedAt: Date.now() } : task),
+    tasks: state.tasks.map((task) => task._id === taskId ? { ...task, ...patch, updatedAt: now } : task),
+    ledger: released
+      ? { ...state.ledger, returns: [...state.ledger.returns, { taskId, recordedAt: now }] }
+      : state.ledger,
   };
 }
 
 /** The real settlement runs on a Convex worker; the preview just lands it a moment later. */
 export function settleLater(store: Store, payoutId: Id<"payouts">, taskId: Id<"tasks">) {
   window.setTimeout(() => {
-    store.set((current) => ({
-      ...patchTask(current, taskId, { status: "paid" }),
-      payouts: current.payouts.map((payout) =>
-        payout._id === payoutId ? { ...payout, status: "paid", updatedAt: Date.now() } : payout),
-    }));
+    store.set((current) => {
+      if (!current.payouts.some((payout) => payout._id === payoutId && payout.status === "settling")) return current;
+      return {
+        ...patchTask(current, taskId, { status: "paid" }),
+        payouts: current.payouts.map((payout) =>
+          payout._id === payoutId ? { ...payout, status: "paid", updatedAt: Date.now() } : payout),
+      };
+    });
   }, 2500);
 }
 

@@ -1,0 +1,83 @@
+"use node";
+
+import { ConvexError, v } from "convex/values";
+import { createPublicClient, http, parseAbiItem, recoverMessageAddress } from "viem";
+import { celo } from "viem/chains";
+import { CELO_CHAIN_ID, CELO_CONTRACTS, CELO_RPC_OPTIONS, CELO_RPC_URL } from "../src/lib/celo-config";
+import { internal } from "./_generated/api";
+import { action, internalAction, type ActionCtx } from "./_generated/server";
+import { DEPOSIT_CONFIRMATIONS, requireTreasury } from "./lib/deposits";
+
+const TRANSFER = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
+const BLOCKS_PER_SCAN = 1_000n;
+const TRANSFERS_PER_MUTATION = 50;
+const client = createPublicClient({ chain: celo, transport: http(CELO_RPC_URL, CELO_RPC_OPTIONS) });
+
+async function getCeloHead() {
+  const [chainId, head] = await Promise.all([client.getChainId(), client.getBlockNumber({ cacheTime: 0 })]);
+  if (chainId !== CELO_CHAIN_ID) throw new Error("Deposit RPC must point to Celo mainnet.");
+  return head;
+}
+
+export const verifyWalletLink = action({
+  args: { nonce: v.string(), signature: v.string() },
+  handler: async (ctx, { nonce, signature }): Promise<{ address: string }> => {
+    if (!/^0x[a-fA-F0-9]{130}$/.test(signature)) {
+      throw new ConvexError("Enter a valid wallet signature.");
+    }
+    const { address, message } = await ctx.runQuery(internal.walletLinks.getChallenge, { nonce });
+    const signer = await recoverMessageAddress({ message, signature: signature as `0x${string}` }).catch(() => null);
+    if (signer?.toLowerCase() !== address) throw new ConvexError("The signature does not match the wallet address.");
+    const linkedAfterBlock = await getCeloHead();
+    return ctx.runMutation(internal.walletLinks.finishLink, { nonce, linkedAfterBlock });
+  },
+});
+
+type ScanResult = { scannedThroughBlock: number | null };
+
+async function scan(ctx: ActionCtx): Promise<ScanResult> {
+  const treasury = requireTreasury();
+  const head = await getCeloHead();
+  const fromBlock = await ctx.runMutation(internal.clientLedger.getNextBlock, { treasury, head });
+  const confirmedThrough = head - DEPOSIT_CONFIRMATIONS;
+  if (fromBlock > confirmedThrough) return { scannedThroughBlock: fromBlock > 0n ? Number(fromBlock - 1n) : null };
+
+  const maxBlock = fromBlock + BLOCKS_PER_SCAN - 1n;
+  const toBlock = maxBlock < confirmedThrough ? maxBlock : confirmedThrough;
+  const logs = await client.getLogs({
+    address: CELO_CONTRACTS.USDT, event: TRANSFER, args: { to: treasury }, fromBlock, toBlock, strict: true,
+  });
+  const transfers = logs.map(({ transactionHash, logIndex, blockNumber, args, removed }) => {
+    if (removed || transactionHash === null || logIndex === null || blockNumber === null ||
+      blockNumber < fromBlock || blockNumber > toBlock || args.to.toLowerCase() !== treasury) {
+      throw new Error("Celo RPC returned an invalid deposit log.");
+    }
+    return { txHash: transactionHash, logIndex, blockNumber, sender: args.from, amountUnits: args.value };
+  });
+  // The cursor advances only after every batch commits. A retry can replay committed batches safely.
+  for (let start = 0; start < transfers.length; start += TRANSFERS_PER_MUTATION) {
+    await ctx.runMutation(internal.clientLedger.recordTransfers, {
+      treasury, fromBlock, transfers: transfers.slice(start, start + TRANSFERS_PER_MUTATION),
+    });
+  }
+  const scanned = await ctx.runMutation(internal.clientLedger.advanceCursor, { treasury, fromBlock, toBlock });
+  return { scannedThroughBlock: Number(scanned) };
+}
+
+export const scanCron = internalAction({
+  args: {},
+  handler: scan,
+});
+
+export const checkMyDeposit = action({
+  args: {},
+  handler: async (ctx): Promise<ScanResult> => {
+    await ctx.runMutation(internal.clientLedger.allowDepositCheck, {});
+    try {
+      return await scan(ctx);
+    } catch (error) {
+      console.error("Celo deposit scan failed", error);
+      throw new ConvexError("Could not check for deposits. Try again in a minute.");
+    }
+  },
+});

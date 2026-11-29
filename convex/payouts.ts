@@ -1,8 +1,10 @@
 import { ConvexError, v } from "convex/values";
+import { INSUFFICIENT_BALANCE } from "../src/lib/ledger-money";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, mutation, query, type MutationCtx } from "./_generated/server";
 import { requireOwnedTask, requireUser } from "./lib/auth";
+import { finishTaskReserve, reserveTaskReward, tryReserveTaskReward } from "./lib/ledger";
 import {
   checkTaskPolicy, committedPayoutUnits, findWalletPolicy, fitsWeeklyCap, requireWalletPolicy, taskPolicyViolation,
 } from "./lib/policy";
@@ -78,6 +80,7 @@ export const retry = mutation({
       throw new ConvexError("This payout would exceed the weekly cap.");
     }
 
+    await reserveTaskReward(ctx, task);
     const attempt = (payout.attempt ?? 0) + 1;
     await ctx.db.patch("payouts", payoutId, {
       status: "settling", attempt, attemptStartedAt: undefined, failureReason: undefined, error: undefined, updatedAt: now,
@@ -100,6 +103,15 @@ export const startAttempt = internalMutation({
     const payout = await ctx.db.get("payouts", payoutId);
     if (payout?.status !== "settling" || payout.attempt !== attempt ||
         payout.attemptStartedAt !== undefined || mayHaveSent(payout)) return false;
+    const task = await ctx.db.get("tasks", payout.taskId);
+    if (!task || task.ownerId !== payout.ownerId || task.status !== "in_review" || task.rewardUsdt !== payout.rewardUsdt) {
+      await failAttempt(ctx, payout, "The task is unavailable for payout.");
+      return false;
+    }
+    if (!await tryReserveTaskReward(ctx, task)) {
+      await failAttempt(ctx, payout, INSUFFICIENT_BALANCE);
+      return false;
+    }
     await ctx.db.patch("payouts", payoutId, { attemptStartedAt: Date.now() });
     return true;
   },
@@ -118,7 +130,7 @@ export const startSend = internalMutation({
       findWalletPolicy(ctx, payout.ownerId),
       committedPayoutUnits(ctx, payout.ownerId, now),
     ]);
-    if (!task || task.ownerId !== payout.ownerId || task.status !== "in_review") {
+    if (!task || task.ownerId !== payout.ownerId || task.status !== "in_review" || task.rewardUsdt !== payout.rewardUsdt) {
       await failAttempt(ctx, payout, "The task is unavailable for payout.");
       return false;
     }
@@ -136,6 +148,11 @@ export const startSend = internalMutation({
       return false;
     }
 
+    // An attempt started before the ledger was deployed must still have funds before it can send.
+    if (!await tryReserveTaskReward(ctx, task)) {
+      await failAttempt(ctx, payout, INSUFFICIENT_BALANCE);
+      return false;
+    }
     await ctx.db.patch("payouts", payoutId, { sendStartedAt: now });
     return true;
   },
@@ -163,6 +180,10 @@ export const finishPaid = internalMutation({
   handler: async (ctx, { payoutId, attempt, ...result }) => {
     const payout = await ctx.db.get("payouts", payoutId);
     if (!payout || payout.attempt !== attempt || payout.sendStartedAt === undefined || payout.status === "paid") return;
+    const task = await ctx.db.get("tasks", payout.taskId);
+    if (!task) throw new Error("The paid payout is missing its task.");
+    // A pre-ledger attempt already sent on-chain may finish without a reservation.
+    await finishTaskReserve(ctx, task, "spend", result.txHash);
     const now = Date.now();
     await ctx.db.patch("payouts", payoutId, {
       ...result, status: "paid", failureReason: undefined, error: undefined, updatedAt: now,

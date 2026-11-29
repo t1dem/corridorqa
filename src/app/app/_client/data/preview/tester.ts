@@ -3,11 +3,12 @@ import { useMemo } from "react";
 import { isAddress } from "viem";
 import type { Doc, Id } from "../../../../../../convex/_generated/dataModel";
 import { validateEvmAddress } from "../../../../../../convex/lib/auth";
-import { WEEK_MS } from "../../../../../../convex/lib/policy";
+import { taskPolicyViolation, WEEK_MS } from "../../../../../../convex/lib/policy";
 import { buildRipioOffRampUrl } from "@/lib/celo-config";
+import { rewardToUnits } from "@/lib/ledger-money";
 import type { PreviewState, PreviewSubmission } from "./seed";
 import type { MyWork, NetworkStatus, TesterBackend, TesterTask } from "../tester-backend";
-import { CLAIM_MS, demoRate, patchTask, settleLater, useSnapshot, type Store } from "./store";
+import { CLAIM_MS, demoRate, patchTask, previewCommittedUnits, settleLater, useSnapshot, type Store } from "./store";
 
 // In the preview one browser plays both sides, so unlike Convex the tester may take the sample client's own tasks.
 
@@ -243,20 +244,17 @@ export function createPreviewTesterBackend(store: Store): TesterBackend {
       const rejected = verdictStatus === "rejected_fraud" || verdictStatus === "rejected_injection";
       const taskStatus: Doc<"tasks">["status"] = rejected ? (task.expiresAt > now ? "open" : "expired") : "in_review";
       const { policy } = state;
-      const reserved = state.payouts
-        .filter((payout) => payout.status !== "failed" && payout.createdAt >= now - WEEK_MS)
-        .reduce((sum, payout) => sum + payout.rewardUsdt, 0);
-      const autoPay = verdictStatus === "approved" && task.payoutMode === "auto" && !policy.paused
+      const committed = previewCommittedUnits(state, now - WEEK_MS);
+      const autoPay = verdictStatus === "approved" && task.payoutMode === "auto" && !taskPolicyViolation(policy, task)
         && !state.payouts.some((payout) => payout.taskId === task._id)
-        && task.rewardUsdt <= policy.maxPerTaskUsdt && policy.allowedCorridors.includes(task.corridor)
-        && reserved + task.rewardUsdt <= policy.weeklyCapUsdt;
+        && committed + rewardToUnits(task.rewardUsdt) <= rewardToUnits(policy.weeklyCapUsdt);
       const payoutId = autoPay ? `demo_payout_${now}` as Id<"payouts"> : null;
       const localAmount = args.localAmount ?? Math.round(task.rewardUsdt * demoRate(task.corridor) * 100) / 100;
 
       store.set((current) => ({
         ...patchTask(current, task._id, { status: taskStatus, activeClaimId: rejected ? undefined : claim._id }),
         claims: current.claims.map((entry) => entry._id === claim._id ? { ...entry, status: "submitted" } : entry),
-        submissions: [submission, ...current.submissions],
+        submissions: [autoPay ? { ...submission, reviewDecision: "approved" } : submission, ...current.submissions],
         payouts: payoutId ? [{
           _id: payoutId,
           _creationTime: now,

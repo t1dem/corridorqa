@@ -1,0 +1,531 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { getFunctionName, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "convex/server";
+import { encodeEventTopics, numberToHex, parseAbiItem } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { api, internal } from "../convex/_generated/api";
+import type { Doc, Id, TableNames } from "../convex/_generated/dataModel";
+import type { ActionCtx, MutationCtx } from "../convex/_generated/server";
+import { claimTask, expireClaim, releaseClaim } from "../convex/claims";
+import { checkMyDeposit, scanCron, verifyWalletLink } from "../convex/celoDeposits";
+import {
+  advanceCursor, allowDepositCheck, balance, checkConsistency, getNextBlock, history, recordTransfers,
+} from "../convex/clientLedger";
+import { recordEntry } from "../convex/lib/ledger";
+import { defaultWalletPolicy } from "../convex/lib/policy";
+import { finishFailed, finishPaid, retry, startAttempt, startSend } from "../convex/payouts";
+import { reviewByOwner, submitForClaim } from "../convex/submissions";
+import { cancel, create, expireTask, reopen } from "../convex/tasks";
+import { finishLink, getChallenge, requestChallenge } from "../convex/walletLinks";
+import { updateMine } from "../convex/walletPolicies";
+import { createPreviewBackend } from "../src/app/app/_client/data/preview/client";
+import { createStore, previewBalance, previewHistory } from "../src/app/app/_client/data/preview/store";
+import { CELO_CONTRACTS } from "../src/lib/celo-config";
+import { signTesterVerification } from "../src/lib/tester-verification";
+
+const treasury = "0x8888888888888888888888888888888888888888";
+const owner = "owner" as Id<"users">;
+const other = "other" as Id<"users">;
+const signer = privateKeyToAccount(`0x${"1".repeat(64)}`);
+const stranger = privateKeyToAccount(`0x${"2".repeat(64)}`);
+const txHash = `0x${"a".repeat(64)}` as const;
+const testSecret = "test-verification-key";
+const now = Date.now();
+
+type Ref = FunctionReference<"query" | "mutation" | "action", "public" | "internal">;
+
+const handlers = {
+  "walletLinks:getChallenge": getChallenge,
+  "walletLinks:finishLink": finishLink,
+  "clientLedger:allowDepositCheck": allowDepositCheck,
+  "clientLedger:getNextBlock": getNextBlock,
+  "clientLedger:recordTransfers": recordTransfers,
+  "clientLedger:advanceCursor": advanceCursor,
+};
+
+function configure(t: TestContext) {
+  for (const [key, value] of Object.entries({
+    ALTANA_WALLET_ADDRESS: treasury,
+    FIREBASE_PROJECT_ID: "ledger-test",
+    CELO_DEPOSIT_START_BLOCK: "50",
+    TESTER_VERIFICATION_SECRET: testSecret,
+  })) {
+    const previous = process.env[key];
+    process.env[key] = value;
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+}
+
+function fixture(t: TestContext) {
+  configure(t);
+  type Row = { _id: string; _creationTime: number } & Record<string, unknown>;
+  type Filter = (row: Row) => boolean;
+  const jobs: { name: string; args: unknown }[] = [];
+  let rows = new Map<string, Row[]>();
+  let count = 0;
+  let viewer: Id<"users"> | undefined = owner;
+  const stored = (table: string) => rows.get(table) ?? [];
+  const db = {
+    get: async (table: string, id: string) => stored(table).find((entry) => entry._id === id) ?? null,
+    system: { get: async (_table: string, id: string) => stored("_storage").find((entry) => entry._id === id) ?? null },
+    insert: (table: string, args: object, id = `${table}-${++count}`) => {
+      rows.set(table, [...stored(table), { ...args, _id: id, _creationTime: Date.now() + count }]);
+      return id;
+    },
+    patch: async (table: string, id: string, patch: object) => {
+      assert.ok(stored(table).some((entry) => entry._id === id), `Missing ${id}`);
+      rows.set(table, stored(table).map((entry) => entry._id === id ? { ...entry, ...patch } : entry));
+    },
+    delete: async (table: string, id: string) => rows.set(table, stored(table).filter((entry) => entry._id !== id)),
+    query(table: string) {
+      const filters: Filter[] = [];
+      const range = {
+        eq(field: string, value: unknown) { filters.push((entry) => entry[field] === value); return range; },
+        gte(field: string, value: number) { filters.push((entry) => Number(entry[field]) >= value); return range; },
+        gt(field: string, value: number) { filters.push((entry) => Number(entry[field]) > value); return range; },
+      };
+      const query = {
+        withIndex(_name: string, apply: (input: typeof range) => unknown) { apply(range); return query; },
+        filter(apply: (input: typeof builder) => Filter) { filters.push(apply(builder)); return query; },
+        order(direction: string) { if (direction === "desc") ascending = false; return query; },
+        collect: async () => matches(),
+        take: async (limit: number) => matches().slice(0, limit),
+        first: async () => matches()[0] ?? null,
+        unique: async () => {
+          const result = matches();
+          assert.ok(result.length <= 1, `Duplicate result in ${table}`);
+          return result[0] ?? null;
+        },
+        async *[Symbol.asyncIterator]() { yield* matches(); },
+      };
+      const builder = {
+        field: (name: string) => name,
+        eq: (field: string, value: unknown): Filter => (entry) => entry[field] === value,
+        and: (...predicates: Filter[]): Filter => (entry) => predicates.every((filter) => filter(entry)),
+        or: (...predicates: Filter[]): Filter => (entry) => predicates.some((filter) => filter(entry)),
+      };
+      let ascending = true;
+      const matches = () => {
+        const matching = stored(table).filter((entry) => filters.every((filter) => filter(entry)));
+        return ascending ? matching : matching.reverse();
+      };
+      return query;
+    },
+  };
+  const ctx = {
+    db,
+    auth: {
+      getUserIdentity: async () => viewer ? {
+        issuer: "https://securetoken.google.com/ledger-test", tokenIdentifier: viewer,
+      } : null,
+    },
+    scheduler: {
+      runAt: async (_time: number, ref: Ref, args: unknown) => jobs.push({ name: getFunctionName(ref), args }),
+      runAfter: async (_delay: number, ref: Ref, args: unknown) => jobs.push({ name: getFunctionName(ref), args }),
+    },
+  } as unknown as MutationCtx;
+
+  async function call<T extends Ref>(ref: T, definition: unknown, args: FunctionArgs<T>): Promise<FunctionReturnType<T>> {
+    const registered = definition as {
+      _handler(context: MutationCtx | ActionCtx, input: FunctionArgs<T>): Promise<FunctionReturnType<T>>;
+    };
+    const name = getFunctionName(ref);
+    if (name.startsWith("celoDeposits:")) return registered._handler(actionCtx, args);
+    const previous = structuredClone(rows);
+    const jobCount = jobs.length;
+    try {
+      return await registered._handler(ctx, args);
+    } catch (error) {
+      rows = previous;
+      jobs.length = jobCount;
+      throw error;
+    }
+  }
+
+  const handleActionCall = (ref: Ref, args: FunctionArgs<Ref>) => {
+    const name = getFunctionName(ref) as keyof typeof handlers;
+    assert.ok(handlers[name], `No handler for ${name}`);
+    return call(ref, handlers[name], args);
+  };
+  const actionCtx = { runQuery: handleActionCall, runMutation: handleActionCall } as unknown as ActionCtx;
+
+  for (const user of [owner, other]) {
+    db.insert("users", { tokenIdentifier: user }, user);
+    db.insert("walletPolicies", defaultWalletPolicy(user, now));
+  }
+
+  return {
+    call, ctx, jobs, as: (user?: Id<"users">) => { viewer = user; },
+    put<T extends TableNames>(table: T, data: Omit<Doc<T>, "_id" | "_creationTime">) {
+      return db.insert(table, data) as Id<T>;
+    },
+    storageFile: (data: object) => db.insert("_storage", data) as Id<"_storage">,
+    patch: db.patch,
+    all<T extends TableNames>(table: T) { return stored(table) as unknown as Doc<T>[]; },
+  };
+}
+
+type Fixture = ReturnType<typeof fixture>;
+
+function mockRpc(t: TestContext, head: bigint, fetchLogs: (params: unknown[]) => unknown[] = () => []) {
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const { id, method, params = [] } = await new Request(input, init).json();
+    const result = method === "eth_chainId" ? "0xa4ec" : method === "eth_blockNumber" ? numberToHex(head) : fetchLogs(params);
+    return Response.json({ jsonrpc: "2.0", id, result });
+  });
+}
+
+function assertBalance(expected: [number, number, number], actual: FunctionReturnType<typeof api.clientLedger.balance>) {
+  assert.deepEqual([actual.availableUsdt, actual.reservedUsdt, actual.spentUsdt], expected);
+}
+
+function credit(f: Fixture, amountUnits: bigint, sender = signer.address) {
+  f.put("verifiedWallets", { ownerId: owner, address: signer.address.toLowerCase(), linkedAfterBlock: 49n });
+  f.put("depositCursors", { treasury, nextBlock: 50n });
+  return f.call(internal.clientLedger.recordTransfers, recordTransfers, {
+    treasury, fromBlock: 50n, transfers: [{ txHash, logIndex: 0, blockNumber: 50n, sender, amountUnits }],
+  });
+}
+
+test("wallet linking verifies the exact signed challenge, rejects replay and enforces unique address ownership", async (t) => {
+  const f = fixture(t);
+  mockRpc(t, 100n);
+  const challenge = await f.call(api.walletLinks.requestChallenge, requestChallenge, { address: signer.address });
+  assert.match(challenge.message, /Account: owner/);
+  assert.ok(challenge.expiresAt > Date.now());
+  const wrongSignature = await stranger.signMessage({ message: challenge.message });
+  await assert.rejects(f.call(api.celoDeposits.verifyWalletLink, verifyWalletLink, {
+    nonce: challenge.nonce, signature: wrongSignature,
+  }), /does not match/);
+  assert.equal(f.all("verifiedWallets").length, 0);
+
+  f.as(other);
+  const competing = await f.call(api.walletLinks.requestChallenge, requestChallenge, { address: signer.address });
+  const competingSignature = await signer.signMessage({ message: competing.message });
+  f.as(owner);
+  await assert.rejects(f.call(api.celoDeposits.verifyWalletLink, verifyWalletLink, {
+    nonce: challenge.nonce, signature: competingSignature,
+  }), /does not match/);
+  const signature = await signer.signMessage({ message: challenge.message });
+  assert.deepEqual(await f.call(api.celoDeposits.verifyWalletLink, verifyWalletLink, {
+    nonce: challenge.nonce, signature,
+  }), { address: signer.address.toLowerCase() });
+  await assert.rejects(f.call(api.celoDeposits.verifyWalletLink, verifyWalletLink, {
+    nonce: challenge.nonce, signature,
+  }), /expired/);
+  assert.equal(f.all("verifiedWallets")[0]?.linkedAfterBlock, 100n);
+
+  f.as(other);
+  await assert.rejects(f.call(api.celoDeposits.verifyWalletLink, verifyWalletLink, {
+    nonce: competing.nonce, signature: competingSignature,
+  }), /already linked/);
+  assert.equal((await f.call(api.clientLedger.balance, balance, {})).linkedWalletAddress, null);
+});
+
+test("deposit scanning applies bounded confirmed ranges and permanently records unassigned transfers", async (t) => {
+  const f = fixture(t);
+  const transferEvent = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
+  const log = (index: number, block: number, from: `0x${string}`) => ({
+    address: CELO_CONTRACTS.USDT,
+    topics: encodeEventTopics({ abi: [transferEvent], eventName: "Transfer", args: { from, to: treasury } }),
+    data: numberToHex(1_200_001, { size: 32 }),
+    logIndex: numberToHex(index),
+    blockNumber: numberToHex(block),
+    transactionIndex: "0x0", transactionHash: txHash, blockHash: txHash, removed: false,
+  });
+  const logs = [log(0, 100, signer.address), log(1, 101, signer.address), log(2, 102, stranger.address), log(3, 2999, signer.address)];
+  const ranges: unknown[][] = [];
+  mockRpc(t, 3_000n, (params) => {
+    const [range] = params as [{ fromBlock: string; toBlock: string }];
+    ranges.push([BigInt(range.fromBlock), BigInt(range.toBlock)]);
+    return logs.filter((entry) => BigInt(entry.blockNumber) >= BigInt(range.fromBlock) &&
+      BigInt(entry.blockNumber) <= BigInt(range.toBlock));
+  });
+  f.put("verifiedWallets", { ownerId: owner, address: signer.address.toLowerCase(), linkedAfterBlock: 100n });
+  f.as(other);
+  await f.call(api.walletPolicies.updateMine, updateMine, { linkedWalletAddress: stranger.address });
+  await assert.rejects(f.call(api.celoDeposits.checkMyDeposit, checkMyDeposit, {}), /Link a wallet/);
+  f.as(owner);
+
+  const transfers = logs.slice(0, 3).map(({ logIndex, blockNumber }, index) => ({
+    txHash, logIndex: Number(logIndex), blockNumber: BigInt(blockNumber),
+    sender: index === 2 ? stranger.address : signer.address, amountUnits: 1_200_001n,
+  }));
+  // Replay a committed batch whose action stopped before advancing the cursor.
+  f.put("depositCursors", { treasury, nextBlock: 50n });
+  const batch = { treasury, fromBlock: 50n, transfers };
+  await f.call(internal.clientLedger.recordTransfers, recordTransfers, batch);
+  assert.equal(f.all("depositCursors")[0].nextBlock, 50n);
+  assert.equal((await f.call(api.celoDeposits.checkMyDeposit, checkMyDeposit, {})).scannedThroughBlock, 1049);
+  await assert.rejects(f.call(api.celoDeposits.checkMyDeposit, checkMyDeposit, {}), /Wait a minute/);
+  await f.call(internal.celoDeposits.scanCron, scanCron, {});
+  await f.call(internal.celoDeposits.scanCron, scanCron, {});
+  assert.deepEqual(ranges, [[50n, 1049n], [1050n, 2049n], [2050n, 2976n]]);
+  assert.deepEqual(f.all("treasuryTransfers").map(({ ownerId }) => ownerId), [undefined, owner, undefined]);
+  assertBalance([1.200001, 0, 0], await f.call(api.clientLedger.balance, balance, {}));
+  assert.equal((await f.call(api.clientLedger.history, history, {}))[0]?.txHash, txHash);
+  f.as(other);
+  await linkAsStranger(f);
+  await f.call(internal.clientLedger.recordTransfers, recordTransfers, {
+    ...batch, fromBlock: 2977n, transfers: [transfers[2]],
+  });
+  assertBalance([0, 0, 0], await f.call(api.clientLedger.balance, balance, {}));
+  assert.deepEqual(await f.call(api.clientLedger.history, history, {}), []);
+  await f.call(internal.clientLedger.recordTransfers, recordTransfers, {
+    ...batch, fromBlock: 2977n, transfers: [{ ...transfers[2], blockNumber: 3_001n, logIndex: 4 }],
+  });
+  assertBalance([1.200001, 0, 0], await f.call(api.clientLedger.balance, balance, {}));
+});
+
+async function linkAsStranger(f: Fixture) {
+  const challenge = await f.call(api.walletLinks.requestChallenge, requestChallenge, { address: stranger.address });
+  const signature = await stranger.signMessage({ message: challenge.message });
+  return f.call(api.celoDeposits.verifyWalletLink, verifyWalletLink, { nonce: challenge.nonce, signature });
+}
+
+const taskArgs = {
+  title: "Test checkout", targetUrl: "https://example.test", targetCountryCode: "BR",
+  corridor: "wBRL", checklistPrompt: "Open checkout", rewardUsdt: 1.5,
+  visibility: "public", payoutMode: "manual",
+} as const satisfies FunctionArgs<typeof api.tasks.create>;
+
+test("publish and reopen reserve funds, while cancel, task expiry, and claim expiry release them once", async (t) => {
+  const f = fixture(t);
+  await credit(f, 3_000_001n);
+  const getBalance = () => f.call(api.clientLedger.balance, balance, {});
+  const a = await f.call(api.tasks.create, create, taskArgs);
+  const b = await f.call(api.tasks.create, create, taskArgs);
+  assertBalance([0.000001, 3, 0], await getBalance());
+  await assert.rejects(f.call(api.tasks.create, create, taskArgs), /Add funds/);
+  assert.equal(f.all("tasks").length, 2);
+  f.as(other);
+  assertBalance([0, 0, 0], await getBalance());
+  await assert.rejects(f.call(api.tasks.create, create, taskArgs), /Add funds/);
+
+  f.as(owner);
+  await f.call(api.tasks.cancel, cancel, { taskId: a });
+  await f.call(api.tasks.cancel, cancel, { taskId: a });
+  assertBalance([1.500001, 1.5, 0], await getBalance());
+  const c = await f.call(api.tasks.create, create, taskArgs);
+  await assert.rejects(f.call(api.tasks.reopen, reopen, { taskId: a }), /Add funds/);
+  const expiredAt = now - 1;
+  await f.patch("tasks", c, { expiresAt: expiredAt });
+  await f.call(internal.tasks.expireTask, expireTask, { taskId: c, expiresAt: expiredAt });
+  await f.call(internal.tasks.expireTask, expireTask, { taskId: c, expiresAt: expiredAt });
+  await f.call(api.tasks.reopen, reopen, { taskId: a });
+  assertBalance([0.000001, 3, 0], await getBalance());
+
+  f.as(other);
+  const firstHold = await f.call(api.claims.claimTask, claimTask, { taskId: b });
+  await f.call(api.claims.releaseClaim, releaseClaim, { claimId: firstHold.claimId });
+  const secondHold = await f.call(api.claims.claimTask, claimTask, { taskId: b });
+  await f.patch("claims", secondHold.claimId, { expiresAt: expiredAt });
+  await f.call(internal.claims.expireClaim, expireClaim, { claimId: secondHold.claimId });
+  const thirdHold = await f.call(api.claims.claimTask, claimTask, { taskId: b });
+  await f.patch("tasks", b, { expiresAt: expiredAt });
+  await f.patch("claims", thirdHold.claimId, { expiresAt: expiredAt });
+  await f.call(internal.claims.expireClaim, expireClaim, { claimId: thirdHold.claimId });
+  await f.call(internal.tasks.expireTask, expireTask, { taskId: b, expiresAt: expiredAt });
+
+  f.as(owner);
+  assertBalance([1.500001, 1.5, 0], await getBalance());
+  const activity = await f.call(api.clientLedger.history, history, {});
+  assert.deepEqual(activity.map(({ kind, taskId }) => [kind, taskId]), [
+    ["return", b], ["return", c], ["return", a], ["deposit", undefined],
+  ]);
+  assert.equal((await f.call(internal.clientLedger.checkConsistency, checkConsistency, { ownerId: owner })).consistent, true);
+});
+
+async function submit(f: Fixture, taskId: Id<"tasks">, verdictStatus: "approved" | "needs_review" | "rejected_fraud") {
+  f.as(other);
+  const task = f.all("tasks").find(({ _id }) => _id === taskId);
+  assert.ok(task);
+  const claim = await f.call(api.claims.claimTask, claimTask, { taskId });
+  const videoSha256 = f.all("claims").length.toString(16).padStart(64, "0");
+  const videoMimeType = "video/mp4";
+  const videoSizeBytes = 4;
+  const args = {
+    claimId: claim.claimId,
+    testerHandle: "Tester",
+    testerWallet: stranger.address,
+    testerNotes: "Checked the checkout.",
+    videoStorageId: f.storageFile({ sha256: videoSha256, size: videoSizeBytes, contentType: videoMimeType }),
+    videoSha256, videoMimeType, videoSizeBytes, verdictStatus, verdictChecks: [],
+  };
+  const verificationToken = await signTesterVerification(testSecret, {
+    ...args,
+    missionNonce: claim.nonce,
+    missionExpiresAt: claim.expiresAt,
+    expectedCountryCode: task.targetCountryCode,
+    targetUrl: task.targetUrl,
+    checklistPrompt: task.checklistPrompt,
+    corridor: task.corridor,
+    rewardUsdt: task.rewardUsdt,
+  });
+  const result = await f.call(api.submissions.submitForClaim, submitForClaim, { ...args, verificationToken });
+  f.as(task.ownerId);
+  return result;
+}
+
+async function settle(f: Fixture, payoutId: Id<"payouts">, attempt: number) {
+  assert.equal(await f.call(internal.payouts.startAttempt, startAttempt, { payoutId, attempt }), true);
+  assert.equal(await f.call(internal.payouts.startSend, startSend, { payoutId, attempt }), true);
+  const result = { payoutId, attempt, txHash, localAmount: 7, spentUsdt: 1.51, fxRate: 5, attributionTagVerified: false };
+  await f.call(internal.payouts.finishPaid, finishPaid, result);
+  await f.call(internal.payouts.finishPaid, finishPaid, result);
+}
+
+test("rejection keeps an open task funded, final rejection returns funds, and only a paid payout consumes its reserve", async (t) => {
+  const f = fixture(t);
+  await credit(f, 5_000_000n);
+  const a = await f.call(api.tasks.create, create, taskArgs);
+  const b = await f.call(api.tasks.create, create, { ...taskArgs, payoutMode: "auto" });
+  const getBalance = () => f.call(api.clientLedger.balance, balance, {});
+  assertBalance([2, 3, 0], await getBalance());
+
+  const fraud = await submit(f, a, "rejected_fraud");
+  assert.equal(fraud.taskStatus, "open");
+  assertBalance([2, 3, 0], await getBalance());
+
+  const first = await submit(f, a, "needs_review");
+  await f.call(api.submissions.reviewByOwner, reviewByOwner, { submissionId: first.submissionId, decision: "reject" });
+  assertBalance([2, 3, 0], await getBalance());
+  const final = await submit(f, a, "needs_review");
+  await f.patch("tasks", a, { expiresAt: now - 1 });
+  await f.call(api.submissions.reviewByOwner, reviewByOwner, { submissionId: final.submissionId, decision: "reject" });
+  assertBalance([3.5, 1.5, 0], await getBalance());
+
+  const approved = await submit(f, b, "approved");
+  const payoutId = approved.payoutId;
+  assert.ok(payoutId);
+  assertBalance([3.5, 1.5, 0], await getBalance());
+  await f.call(internal.payouts.finishFailed, finishFailed, { payoutId, attempt: 1, reason: "Relay unavailable" });
+  assertBalance([3.5, 1.5, 0], await getBalance());
+  await f.call(api.payouts.retry, retry, { payoutId });
+  assertBalance([3.5, 1.5, 0], await getBalance());
+
+  await settle(f, payoutId, 2);
+  assertBalance([3.5, 0, 1.5], await getBalance());
+  assert.equal(f.all("payouts")[0].spentUsdt, 1.51);
+  assert.equal(f.all("tasks").find(({ _id }) => _id === b)?.status, "paid");
+  const entries = await f.call(api.clientLedger.history, history, {});
+  assert.deepEqual(entries.map(({ kind, amountUsdt }) => [kind, amountUsdt]), [
+    ["payout", 1.5], ["return", 1.5], ["deposit", 5],
+  ]);
+  assert.equal(entries[0].taskTitle, taskArgs.title);
+  const audit = await f.call(internal.clientLedger.checkConsistency, checkConsistency, { ownerId: owner });
+  assert.equal(audit.consistent, true);
+  assert.equal(audit.netFundingUnits, 5_000_000n);
+  assert.deepEqual(audit.computed, { availableUnits: 3_500_000n, reservedUnits: 0n, spentUnits: 1_500_000n });
+});
+
+function legacyTask(f: Fixture, settings: Partial<Doc<"tasks">> = {}) {
+  return f.put("tasks", {
+    ...taskArgs, createdAt: now, updatedAt: now, expiresAt: now + 60_000,
+    ownerId: owner, linkSecret: `secret-${f.all("tasks").length}`, proofRequirement: "video_required",
+    status: "open", ...settings,
+  });
+}
+
+test("legacy tasks reserve at approval if funded, and an unfunded auto approval remains reviewable", async (t) => {
+  const f = fixture(t);
+  const old = legacyTask(f, { payoutMode: "auto" });
+  const oldReview = await submit(f, old, "approved");
+  assert.equal(oldReview.payoutId, null);
+  assert.equal(oldReview.taskStatus, "in_review");
+  assert.match(f.all("submissions")[0].automaticPayoutBlockedReason ?? "", /Add funds/);
+  await assert.rejects(f.call(api.submissions.reviewByOwner, reviewByOwner, {
+    submissionId: oldReview.submissionId, decision: "approve",
+  }), /Add funds/);
+  assert.equal(f.all("payouts").length, 0);
+  assert.equal(f.all("submissions")[0].reviewDecision, undefined);
+
+  await credit(f, 1_500_000n);
+  const payoutId = await f.call(api.submissions.reviewByOwner, reviewByOwner, {
+    submissionId: oldReview.submissionId, decision: "approve",
+  });
+  assert.ok(payoutId);
+  assert.equal(f.all("submissions")[0].automaticPayoutBlockedReason, undefined);
+  assertBalance([0, 1.5, 0], await f.call(api.clientLedger.balance, balance, {}));
+  await settle(f, payoutId, 1);
+  assertBalance([0, 0, 1.5], await f.call(api.clientLedger.balance, balance, {}));
+});
+
+test("pre-ledger payout attempts cannot send or retry without funds and an already-sent payment can finish", async (t) => {
+  const f = fixture(t);
+  const taskId = legacyTask(f, { status: "in_review" });
+  const createLegacyPayout = (patch: Partial<Doc<"payouts">>) => f.put("payouts", {
+    taskId, ownerId: owner, submissionId: "legacy-submission" as Id<"submissions">,
+    recipientWallet: stranger.address, corridor: "wBRL", rewardUsdt: 1.5,
+    status: "settling", attempt: 1, createdAt: now, updatedAt: now, ...patch,
+  });
+  const scheduled = createLegacyPayout({});
+  const started = createLegacyPayout({ taskId: legacyTask(f, { status: "in_review" }), attemptStartedAt: now });
+  assert.equal(await f.call(internal.payouts.startAttempt, startAttempt, { payoutId: scheduled, attempt: 1 }), false);
+  assert.equal(await f.call(internal.payouts.startSend, startSend, { payoutId: started, attempt: 1 }), false);
+  for (const payout of f.all("payouts")) {
+    assert.equal(payout.status, "failed");
+    assert.match(payout.failureReason ?? "", /Add funds/);
+    assert.equal(payout.sendStartedAt, undefined);
+  }
+  await assert.rejects(f.call(api.payouts.retry, retry, { payoutId: started }), /Add funds/);
+  await credit(f, 1_500_000n);
+  await f.call(api.payouts.retry, retry, { payoutId: scheduled });
+  assertBalance([0, 1.5, 0], await f.call(api.clientLedger.balance, balance, {}));
+  await settle(f, scheduled, 2);
+  assertBalance([0, 0, 1.5], await f.call(api.clientLedger.balance, balance, {}));
+
+  const sent = createLegacyPayout({ taskId: legacyTask(f, { status: "in_review" }), sendStartedAt: now });
+  await f.call(internal.payouts.finishPaid, finishPaid, {
+    payoutId: sent, attempt: 1, txHash, localAmount: 7, spentUsdt: 1.5, fxRate: 5, attributionTagVerified: false,
+  });
+  assert.equal(f.all("payouts").find(({ _id }) => _id === sent)?.status, "paid");
+  assertBalance([0, 0, 1.5], await f.call(api.clientLedger.balance, balance, {}));
+});
+
+test("the consistency query includes signed adjustments and detects a stale balance row", async (t) => {
+  const f = fixture(t);
+  await credit(f, 3_000_000n);
+  await recordEntry(f.ctx, owner, { kind: "adjustment", amountUnits: -400_001n });
+  await f.call(api.tasks.create, create, taskArgs);
+  const audit = () => f.call(internal.clientLedger.checkConsistency, checkConsistency, { ownerId: owner });
+  assert.equal((await audit()).netFundingUnits, 2_599_999n);
+  assert.equal((await audit()).consistent, true);
+  await f.patch("clientBalances", f.all("clientBalances")[0]._id, { reservedUnits: 1n });
+  assert.equal((await audit()).consistent, false);
+});
+
+test("preview funding, reserving, and returns work with local data", async (t) => {
+  const storage = new Map<string, string>();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { localStorage: { getItem: (key: string) => storage.get(key), setItem: storage.set.bind(storage) } },
+  });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "window", previous);
+    else Reflect.deleteProperty(globalThis, "window");
+  });
+  const store = createStore();
+  const demo = createPreviewBackend(store, () => {});
+  const initial = previewBalance(store.get());
+  assert.equal(initial.treasuryAddress, null);
+  const proof = await demo.requestWalletLink(signer.address);
+  await demo.linkWallet({ nonce: proof.nonce, signature: "preview" });
+  await demo.checkDeposit();
+  await assert.rejects(demo.checkDeposit(), /Wait a minute/);
+  const funded = previewBalance(store.get());
+  assert.equal(funded.linkedWalletAddress, signer.address.toLowerCase());
+  assert.ok(funded.availableUsdt > initial.availableUsdt);
+
+  const taskId = await demo.createTask(taskArgs);
+  assertBalance([funded.availableUsdt - 1.5, funded.reservedUsdt + 1.5, funded.spentUsdt], previewBalance(store.get()));
+  await demo.cancelTask(taskId);
+  assert.deepEqual(previewBalance(store.get()), funded);
+  assert.ok(previewHistory(store.get()).some((entry) => entry.kind === "return" && entry.taskId === taskId));
+  store.reload();
+  assert.deepEqual(previewBalance(store.get()), funded);
+});

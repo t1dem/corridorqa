@@ -8,11 +8,16 @@
  * @module
  */
 
+import type * as celoDeposits from "../celoDeposits.js";
 import type * as claims from "../claims.js";
+import type * as clientLedger from "../clientLedger.js";
+import type * as crons from "../crons.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_claims from "../lib/claims.js";
+import type * as lib_deposits from "../lib/deposits.js";
 import type * as lib_evidenceLimits from "../lib/evidenceLimits.js";
 import type * as lib_firebase from "../lib/firebase.js";
+import type * as lib_ledger from "../lib/ledger.js";
 import type * as lib_policy from "../lib/policy.js";
 import type * as lib_validators from "../lib/validators.js";
 import type * as payoutSettlement from "../payoutSettlement.js";
@@ -21,6 +26,7 @@ import type * as submissions from "../submissions.js";
 import type * as tasks from "../tasks.js";
 import type * as tester from "../tester.js";
 import type * as users from "../users.js";
+import type * as walletLinks from "../walletLinks.js";
 import type * as walletPolicies from "../walletPolicies.js";
 
 import type {
@@ -30,11 +36,16 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  celoDeposits: typeof celoDeposits;
   claims: typeof claims;
+  clientLedger: typeof clientLedger;
+  crons: typeof crons;
   "lib/auth": typeof lib_auth;
   "lib/claims": typeof lib_claims;
+  "lib/deposits": typeof lib_deposits;
   "lib/evidenceLimits": typeof lib_evidenceLimits;
   "lib/firebase": typeof lib_firebase;
+  "lib/ledger": typeof lib_ledger;
   "lib/policy": typeof lib_policy;
   "lib/validators": typeof lib_validators;
   payoutSettlement: typeof payoutSettlement;
@@ -43,6 +54,7 @@ declare const fullApi: ApiFromModules<{
   tasks: typeof tasks;
   tester: typeof tester;
   users: typeof users;
+  walletLinks: typeof walletLinks;
   walletPolicies: typeof walletPolicies;
 }>;
 
