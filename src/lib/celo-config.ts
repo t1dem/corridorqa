@@ -104,7 +104,7 @@ export const CORRIDOR_TOKENS: Record<CorridorSymbol, CorridorToken> = {
     ripioSupported: false,
     cashOut: {
       provider: "IDRX",
-      url: "https://home.idrx.co/",
+      url: "https://app.idrx.co/",
       note: "Minimum redeem Rp20,000. Verified IDRX account required.",
     },
   },

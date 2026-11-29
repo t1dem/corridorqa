@@ -19,7 +19,7 @@ test("non-Ripio cash-out entries keep issuer URLs and confirmed limits", () => {
     buildRipioOffRampUrl({ corridor: "wBRL", humanAmount: "6.65", recipientAddress: TESTER }),
   );
   assert.equal(buildRipioOffRampUrl({ corridor: "cNGN", humanAmount: "1726", recipientAddress: TESTER }), null);
-  assert.equal(buildCashOutUrl({ corridor: "IDRX", humanAmount: "20000", recipientAddress: TESTER }), "https://home.idrx.co/");
+  assert.equal(buildCashOutUrl({ corridor: "IDRX", humanAmount: "20000", recipientAddress: TESTER }), "https://app.idrx.co/");
   assert.match(CORRIDOR_TOKENS.IDRX.cashOut.note ?? "", /Rp20,000/);
   assert.equal(buildCashOutUrl({ corridor: "cNGN", humanAmount: "1726", recipientAddress: TESTER }), "https://app.cngn.co/");
 });
