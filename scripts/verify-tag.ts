@@ -1,8 +1,10 @@
 import { fromDataSuffix, toDataSuffix, verifyTx } from "@celo/attribution-tags";
-import { createPublicClient, http, type Hex } from "viem";
+import { createPublicClient, http } from "viem";
 import { celo } from "viem/chains";
 import {
   CELO_RPC_URL,
+  CELO_RPC_OPTIONS,
+  isTransactionHash,
   REPO_SLUG,
   getActiveAttributionTag,
   getExpectedRepoTag,
@@ -21,9 +23,10 @@ async function main() {
   console.log(`ERC-8021 suffix:      ${suffix}`);
   console.log(`Decoded codes:        ${JSON.stringify(decoded)}`);
 
-  const txHash = process.argv[2] as Hex | undefined;
+  const txHash = process.argv[2];
   if (txHash) {
-    const client = createPublicClient({ chain: celo, transport: http(CELO_RPC_URL) });
+    if (!isTransactionHash(txHash)) throw new Error("Provide a valid Celo transaction hash.");
+    const client = createPublicClient({ chain: celo, transport: http(CELO_RPC_URL, CELO_RPC_OPTIONS) });
     const result = await verifyTx({ client, hash: txHash });
     console.log(`\nOnchain verifyTx(${txHash}):`);
     console.log(JSON.stringify(result, null, 2));

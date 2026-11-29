@@ -1,8 +1,9 @@
 import { CORRIDOR_TOKENS } from "../src/lib/celo-config";
-import { scanAllCorridors } from "../src/lib/textile-fx";
+import { scanAllCorridors, usdtToRaw } from "../src/lib/textile-fx";
 
 async function main() {
   const amount = process.argv[2] || "1.20";
+  usdtToRaw(amount);
   console.log(`\nCorridorQA — Live Textile FX Liquidity Radar on Celo Mainnet ($${amount} USD₮)\n`);
 
   const quotes = await scanAllCorridors(amount);

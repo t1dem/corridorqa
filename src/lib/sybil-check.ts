@@ -1,9 +1,10 @@
-import { createPublicClient, formatUnits, http, isAddress, zeroAddress, type Address } from "viem";
+import { createPublicClient, formatUnits, http, isAddress, type Address } from "viem";
 import { celo } from "viem/chains";
-import { CELO_CONTRACTS, CELO_RPC_URL } from "./celo-config";
+import { CELO_RPC_OPTIONS, CELO_RPC_URL, isReservedSettlementAddress } from "./celo-config";
 
 export interface RecipientHygieneReport {
   valid: boolean;
+  /** True only when independent ownership is established. Address checks alone cannot establish it. */
   independent: boolean;
   walletAddress: string;
   celoTxCount: number | null;
@@ -11,17 +12,6 @@ export interface RecipientHygieneReport {
   warnings: string[];
   blockedReason?: string;
 }
-
-const RESERVED_ADDRESSES = new Set(
-  [
-    zeroAddress,
-    CELO_CONTRACTS.USDT,
-    CELO_CONTRACTS.TEXTILE_REACTOR,
-    CELO_CONTRACTS.ALTANA_KEYSTORE,
-    CELO_CONTRACTS.ALTANA_KEYSTORE_CONTROLLER,
-    CELO_CONTRACTS.ERC8004_REGISTRY,
-  ].map((a) => a.toLowerCase()),
-);
 
 /**
  * Verifies recipient wallet hygiene against Loops House independent-user rules:
@@ -60,7 +50,7 @@ export async function checkRecipientHygiene(params: {
     };
   }
 
-  if (RESERVED_ADDRESSES.has(lower)) {
+  if (isReservedSettlementAddress(lower)) {
     return {
       valid: false,
       independent: false,
@@ -68,14 +58,14 @@ export async function checkRecipientHygiene(params: {
       celoTxCount: null,
       celoBalance: null,
       warnings: [],
-      blockedReason: "Recipient cannot be a protocol contract or zero address.",
+      blockedReason: "Recipient cannot be a settlement protocol, token contract or zero address.",
     };
   }
 
   if (skipRpc) {
     return {
       valid: true,
-      independent: true,
+      independent: false,
       walletAddress: recipient,
       celoTxCount: null,
       celoBalance: null,
@@ -85,7 +75,7 @@ export async function checkRecipientHygiene(params: {
 
   const warnings: string[] = [];
   try {
-    const publicClient = createPublicClient({ chain: celo, transport: http(CELO_RPC_URL) });
+    const publicClient = createPublicClient({ chain: celo, transport: http(CELO_RPC_URL, CELO_RPC_OPTIONS) });
     const [txCount, balanceWei] = await Promise.all([
       publicClient.getTransactionCount({ address: recipient }),
       publicClient.getBalance({ address: recipient }),
@@ -99,17 +89,17 @@ export async function checkRecipientHygiene(params: {
 
     return {
       valid: true,
-      independent: true,
+      independent: false,
       walletAddress: recipient,
       celoTxCount: txCount,
       celoBalance: formatUnits(balanceWei, 18),
       warnings,
     };
   } catch {
-    warnings.push("Could not fetch Celo RPC wallet history (network timeout); basic address checks passed.");
+    warnings.push("Could not fetch Celo RPC wallet history; basic address checks passed.");
     return {
       valid: true,
-      independent: true,
+      independent: false,
       walletAddress: recipient,
       celoTxCount: null,
       celoBalance: null,

@@ -1,8 +1,9 @@
 import { codeFromRepo } from "@celo/attribution-tags";
-import type { Address } from "viem";
+import { zeroAddress, type Address, type Hex } from "viem";
 
 export const CELO_CHAIN_ID = 42220 as const;
 export const CELO_RPC_URL = process.env.CELO_RPC_URL || "https://forno.celo.org";
+export const CELO_RPC_OPTIONS = { timeout: 5_000, retryCount: 0 } as const;
 export const REPO_SLUG = "t1dem/corridorqa";
 export const OFFICIAL_LOOPS_ATTRIBUTION_TAG = "celo_15daba53aafd";
 
@@ -11,6 +12,7 @@ export const OFFICIAL_LOOPS_ATTRIBUTION_TAG = "celo_15daba53aafd";
  */
 export const CELO_CONTRACTS = {
   USDT: "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e" as Address,
+  TEXTILE_PREFERRED_FILLER: "0x10b9eba3a175df418a35cb8329a527691ee258c5" as Address,
   TEXTILE_REACTOR: "0xa9AA0a64769cBed4d3B1Ceb4Df01CdE915C235b3" as Address,
   ALTANA_KEYSTORE: "0x83b30935f36d6ccf9B1ec3b5E47F2866b97cd27c" as Address,
   ALTANA_KEYSTORE_CONTROLLER: "0x47bA5fc2A5b0CcB24BA3fAC9D4B59400eE9fd1D6" as Address,
@@ -18,6 +20,8 @@ export const CELO_CONTRACTS = {
 } as const;
 
 export const USDT_DECIMALS = 6;
+export const MAX_PER_MISSION_USDT_RAW = 2_000_000n;
+export const DEFAULT_WEEKLY_CAP_USDT_RAW = 10_000_000n;
 
 export type CorridorSymbol = "wBRL" | "cNGN" | "IDRX" | "wCOP" | "wARS";
 
@@ -108,13 +112,39 @@ export const CORRIDOR_TOKENS: Record<CorridorSymbol, CorridorToken> = {
 
 export const ACTIVE_CORRIDORS: CorridorSymbol[] = ["wBRL", "cNGN", "IDRX", "wCOP", "wARS"];
 
+// Generous upper bounds on local units per USD, used to bound raw payout amounts.
+const MAX_LOCAL_PER_USD = { wBRL: 20n, cNGN: 10_000n, IDRX: 100_000n, wCOP: 25_000n, wARS: 20_000n };
+
+export function maxCorridorPayoutRaw(corridor: CorridorSymbol, usdtRaw: bigint): bigint {
+  const token = CORRIDOR_TOKENS[corridor];
+  return usdtRaw * MAX_LOCAL_PER_USD[corridor] * 10n ** BigInt(token.decimals) / 10n ** BigInt(USDT_DECIMALS);
+}
+
+export function isCorridorSymbol(value: string): value is CorridorSymbol {
+  return Object.hasOwn(CORRIDOR_TOKENS, value);
+}
+
+export function isTransactionHash(value: string): value is Hex {
+  return /^0x[a-fA-F0-9]{64}$/.test(value);
+}
+
+const RESERVED_SETTLEMENT_ADDRESSES = new Set([
+  zeroAddress,
+  ...Object.values(CELO_CONTRACTS),
+  ...Object.values(CORRIDOR_TOKENS).map((token) => token.address),
+].map((address) => address.toLowerCase()));
+
+export function isReservedSettlementAddress(address: string): boolean {
+  return RESERVED_SETTLEMENT_ADDRESSES.has(address.toLowerCase());
+}
+
 export function getExpectedRepoTag(): string {
   return codeFromRepo(REPO_SLUG);
 }
 
 export function getActiveAttributionTag(): string {
   const configured = process.env.CELO_ATTRIBUTION_TAG?.trim();
-  return configured && configured.length > 0 ? configured : OFFICIAL_LOOPS_ATTRIBUTION_TAG;
+  return configured && /^[a-z0-9_]{1,32}$/.test(configured) ? configured : OFFICIAL_LOOPS_ATTRIBUTION_TAG;
 }
 
 export function buildRipioOffRampUrl(params: {
