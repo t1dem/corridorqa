@@ -47,11 +47,12 @@ export const claimTask = mutation({
     if (!tester && hasRequirements(task.requirements)) throw new ConvexError(GUEST_REQUIREMENTS);
     if (tester) {
       const secret = process.env.TESTER_VERIFICATION_SECRET?.trim();
-      const network = secret && networkToken ? await verifyClaimNetwork(secret, tester.tokenIdentifier, networkToken, now) : null;
-      if (secret && !network) throw new ConvexError("Check your network before claiming this task.");
-      if (network?.vpn) throw new ConvexError(NETWORK_MISMATCH);
+      if (!secret) throw new ConvexError("Server network verification is not configured.");
+      const network = networkToken ? await verifyClaimNetwork(secret, tester.tokenIdentifier, networkToken, now) : null;
+      if (!network) throw new ConvexError("Check your network before claiming this task.");
+      if (network.vpn) throw new ConvexError(NETWORK_MISMATCH);
       const level = reputationFromStats(await readTesterStats(ctx, tester)).level;
-      const reason = taskMismatch(task, tester.testerProfile, level, network?.country ?? null);
+      const reason = taskMismatch(task, tester.testerProfile, level, network.country);
       if (reason) throw new ConvexError(reason);
       const maxHolds = LEVELS[level].maxHolds;
       const held = await ctx.db.query("claims").withIndex("by_tester_status_expiry", (q) =>

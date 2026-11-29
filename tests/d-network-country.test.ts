@@ -131,6 +131,15 @@ function setEnv(t: TestContext, key: string, value: string) {
   });
 }
 
+function clearEnv(t: TestContext, key: string) {
+  const previous = process.env[key];
+  delete process.env[key];
+  t.after(() => {
+    if (previous === undefined) delete process.env[key];
+    else process.env[key] = previous;
+  });
+}
+
 function callHandler<Ref extends FunctionReference<"mutation">>(
   reference: Ref,
   definition: unknown,
@@ -153,6 +162,18 @@ test("an unknown network country cannot claim a matching profile country task", 
   await assert.rejects(
     callHandler(api.claims.claimTask, claimTask, fixture.ctx, { taskId, networkToken }),
     /We could not confirm your network country/,
+  );
+  assert.equal(fixture.all("claims").length, 0);
+});
+
+test("a missing network verification secret fails closed", async (t) => {
+  setEnv(t, "FIREBASE_PROJECT_ID", projectId);
+  clearEnv(t, "TESTER_VERIFICATION_SECRET");
+  const fixture = claimFixture();
+
+  await assert.rejects(
+    callHandler(api.claims.claimTask, claimTask, fixture.ctx, { taskId, networkToken: "invalid" }),
+    /Server network verification is not configured/,
   );
   assert.equal(fixture.all("claims").length, 0);
 });

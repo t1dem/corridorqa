@@ -187,6 +187,7 @@ export function LiveTesterProvider({ children }: { children: ReactNode }) {
       });
       if (!response.ok) throw new ConvexError("Check your network before claiming this task.");
       const { networkToken } = await response.json() as { networkToken?: string };
+      if (!networkToken) throw new ConvexError("Check your network before claiming this task.");
       return claim({ ...args, networkToken });
     },
     updateTesterProfile: async (args) => { await updateTesterProfile(args); },
