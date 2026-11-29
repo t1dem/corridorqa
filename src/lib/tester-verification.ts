@@ -3,7 +3,7 @@ import type { RecordingFacts, StepResult } from "./recording-evidence";
 import type { TextilePreviewQuote } from "./textile-fx";
 
 export const VIDEO_MIME_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime"]);
-export const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
+export const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
 export const MIN_VIDEO_DURATION_SEC = 3;
 export const MAX_VIDEO_DURATION_SEC = 60;
 export const TESTER_VERIFICATION_HEADER = "X-Tester-Verification";

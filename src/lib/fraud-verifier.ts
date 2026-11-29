@@ -106,6 +106,7 @@ function normalizeVideoMimeType(mimeType: string | undefined): string | null {
   return VIDEO_MIME_TYPES.has(base) ? base : null;
 }
 
+
 function decodeProofVideo(value: string | undefined, mimeType: string | null) {
   const maxBase64Length = 4 * Math.ceil(MAX_VIDEO_BYTES / 3);
   if (!value || value.length > maxBase64Length + 64) return null;
@@ -119,7 +120,7 @@ function decodeProofVideo(value: string | undefined, mimeType: string | null) {
   const lastSextet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
     .indexOf(base64[base64.length - padding - 1]);
   if ((padding === 2 && (lastSextet & 15) !== 0) || (padding === 1 && (lastSextet & 3) !== 0)) return null;
-  return { base64, buffer: Buffer.from(base64, "base64") };
+  return Buffer.from(base64, "base64");
 }
 
 function* mp4Boxes(buffer: Buffer) {
@@ -285,7 +286,9 @@ export interface VerifySubmissionInput {
   /** Optional screenshot supplement — never a substitute for video proof. */
   proofImageBase64?: string;
   proofMimeType?: string;
-  /** Mandatory screen-recording proof (raw base64 or data-URL). */
+  /** Mandatory screen-recording proof bytes. */
+  proofVideoBytes?: Buffer;
+  /** @deprecated Pass proofVideoBytes; base64 input is only for legacy offline callers. */
   proofVideoBase64?: string;
   /** Strict whitelist: video/mp4 | video/webm | video/quicktime. */
   proofVideoMimeType?: string;
@@ -391,11 +394,13 @@ export async function verifyGeoQaSubmission(
 
   // 2. Mandatory video proof (deterministic, hard)
   const normalizedVideoMime = normalizeVideoMimeType(input.proofVideoMimeType);
-  const decodedVideo = decodeProofVideo(input.proofVideoBase64, normalizedVideoMime);
-  const videoBytes = decodedVideo?.buffer.byteLength ?? 0;
-  const video = decodedVideo ? inspectVideoContainer(decodedVideo.buffer, normalizedVideoMime) : null;
-  const videoRejection = !decodedVideo
-    ? "missing video or invalid video encoding or size"
+  const proofVideo = input.proofVideoBytes?.length && input.proofVideoBytes.length <= MAX_VIDEO_BYTES
+    ? input.proofVideoBytes
+    : decodeProofVideo(input.proofVideoBase64, normalizedVideoMime);
+  const videoBytes = proofVideo?.byteLength ?? 0;
+  const video = proofVideo && normalizedVideoMime ? inspectVideoContainer(proofVideo, normalizedVideoMime) : null;
+  const videoRejection = !proofVideo
+    ? "missing video or invalid video size"
     : !video
       ? "video bytes do not match the declared MP4, WebM, or QuickTime container"
       : null;
@@ -452,7 +457,7 @@ export async function verifyGeoQaSubmission(
     detail: durationDetail,
   });
 
-  const proofSha256 = hashProofBytes(decodedVideo?.buffer ?? Buffer.alloc(0));
+  const proofSha256 = hashProofBytes(proofVideo ?? Buffer.alloc(0));
   const isDuplicate = videoBytes > 0 && input.existingProofHashes.has(proofSha256);
   checks.push({
     id: "duplicate_hash",
@@ -588,9 +593,9 @@ export async function verifyGeoQaSubmission(
     try {
       const raw = input.visionExtractorOverride
         ? await input.visionExtractorOverride()
-        : decodedVideo && normalizedVideoMime && process.env.GEMINI_API_KEY?.trim()
+        : proofVideo && normalizedVideoMime && process.env.GEMINI_API_KEY?.trim()
           ? await runGeminiVideoExtraction({
-              videoBase64: decodedVideo.base64, mimeType: normalizedVideoMime, targetUrl: input.targetUrl, steps, timecodeLimitSec,
+              videoBase64: proofVideo.toString("base64"), mimeType: normalizedVideoMime, targetUrl: input.targetUrl, steps, timecodeLimitSec,
             })
           : null;
       if (raw && typeof raw === "object" && !Array.isArray(raw)) {

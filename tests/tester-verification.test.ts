@@ -198,16 +198,15 @@ test("live verification refuses missing credentials, unavailable claims and trea
   assert.equal(fetch.mock.callCount(), 1);
 });
 
-test("preview verification returns an unsigned verdict without external calls", async (t) => {
+test("preview mode does not bypass verification credentials", async (t) => {
   setEnv(t, {
     TESTER_VERIFICATION_SECRET: secret,
     NEXT_PUBLIC_CONVEX_URL: "https://test.convex.cloud",
   });
   const fetch = t.mock.method(globalThis, "fetch", async () => { throw new Error("Unexpected network call"); });
   const response = await POST(videoRequest("video/mp4", {}, { mode: "preview" }));
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 401);
   assert.equal(response.headers.has(TESTER_VERIFICATION_HEADER), false);
-  assert.equal((await response.json()).verdict.decision, "REJECTED_INJECTION");
   assert.equal(fetch.mock.callCount(), 0);
 });
 
@@ -215,9 +214,17 @@ test("geo consistency passes without a country only outside production", async (
   for (const nodeEnv of ["development", "production"]) {
     await t.test(nodeEnv, async (t) => {
       setEnv(t, { NODE_ENV: nodeEnv });
-      const response = await POST(videoRequest("video/mp4", {}, { mode: "preview" }));
-      assert.equal(response.status, 200);
-      const { verdict }: { verdict: VerificationVerdict } = await response.json();
+      const verdict = await verifyGeoQaSubmission({
+        missionNonce: mission.missionNonce,
+        missionExpiresAt: mission.missionExpiresAt,
+        expectedCountryCode: "BR",
+        targetUrl: "https://example.com/",
+        checklistPrompt: "Verify the checkout",
+        corridor: "wBRL",
+        testerNotes: "Checked the checkout.",
+        existingProofHashes: new Set(),
+        networkTelemetry: { countryCode: null, asnOrg: null },
+      }, { skipVision: true });
       assert.equal(
         verdict.checks.find((check) => check.id === "geo_consistency")?.passed,
         nodeEnv === "development",
@@ -305,7 +312,7 @@ test("vision timecodes are bounded by the MP4 duration", async () => {
     ...mission,
     corridor: "wBRL",
     testerNotes: "Checked the checkout.",
-    proofVideoBase64: proof.toString("base64"),
+    proofVideoBytes: proof,
     proofVideoMimeType: "video/mp4",
     proofVideoDurationSec: 5,
     existingProofHashes: new Set(),
