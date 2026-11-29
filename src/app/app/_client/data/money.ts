@@ -35,8 +35,3 @@ export function formatLocal(corridor: CorridorSymbol, amount: number) {
 export function formatUsd(amount: number) {
   return `$${amount.toFixed(2)}`;
 }
-
-/** Local units per 1 USD₮, short: 5.53 or 1,439. */
-export function formatRate(rate: number) {
-  return rate >= 100 ? group(Math.round(rate).toString(), ",") : rate.toFixed(2);
-}

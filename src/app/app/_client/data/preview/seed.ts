@@ -11,7 +11,7 @@ import { buildRipioOffRampUrl } from "@/lib/celo-config";
 export type PreviewSubmission = Doc<"submissions"> & { videoUrl: string | null; screenshotUrl: string | null };
 
 export interface PreviewState {
-  version: 2;
+  version: 3;
   me: Doc<"users">;
   policy: Doc<"walletPolicies">;
   tasks: Doc<"tasks">[];
@@ -39,6 +39,7 @@ function cleanChecks(nonce: string): Doc<"submissions">["verdictChecks"] {
     { id: "live_video_authenticity", label: "", passed: true, severity: "hard", detail: "Taps, typing and page changes happen live." },
     { id: "geo_consistency", label: "", passed: true, severity: "hard", detail: "IP located in São Paulo, Brazil." },
     { id: "asn_datacenter", label: "", passed: true, severity: "hard", detail: "Mobile carrier network, not a data center." },
+    { id: "network_unverified", label: "", passed: true, severity: "soft", detail: "Network and country detected." },
     { id: "duplicate_hash", label: "", passed: true, severity: "hard", detail: "This file was never submitted before." },
     { id: "prompt_injection_text", label: "", passed: true, severity: "soft", detail: "The note contains no instructions to the agent." },
     { id: "tampering_check", label: "", passed: true, severity: "soft", detail: "One continuous take, no cuts." },
@@ -109,12 +110,69 @@ function otherShops(now: number): Doc<"tasks">[] {
   ];
 }
 
+/**
+ * Videos the sample user sent as a tester, for other clients' tasks on the same mock shop (its stills are the only
+ * real frames here): two paid, one waiting for its client, one the client turned down. Matches the seeded reputation.
+ */
+function testerHistory(now: number, me: Id<"users">) {
+  const owner = "demo_owner_past" as Id<"users">;
+  const wallet: Address = "0x5e3A9c1D7b2F4a6E8c0B1d3F5a7C9e2B4d6F8a01";
+  const entry = (n: number, fields: {
+    title: string; path: string; rewardUsdt: number; ago: number; frame: string;
+    status: Doc<"tasks">["status"]; paid?: boolean; submission?: Partial<PreviewSubmission>;
+  }) => {
+    const taskId = `demo_task_${n}` as Id<"tasks">;
+    const claimId = `demo_claim_${n}` as Id<"claims">;
+    const submissionId = `demo_submission_${n}` as Id<"submissions">;
+    const at = now - fields.ago;
+    const localAmount = Math.round(fields.rewardUsdt * 5.53 * 100) / 100;
+    const task: Doc<"tasks"> = {
+      _id: taskId, _creationTime: now, ownerId: owner, title: fields.title, targetUrl: `https://feiraboa.shop/${fields.path}`,
+      targetCountryCode: "BR", corridor: "wBRL", checklistPrompt: "Open the page\nDo the task\nSay what you saw",
+      rewardUsdt: fields.rewardUsdt, visibility: "public", linkSecret: n.toString(16).padStart(2, "0").repeat(32),
+      payoutMode: "manual", proofRequirement: "video_required", status: fields.status, activeClaimId: claimId,
+      expiresAt: at + 2 * DAY, createdAt: at - 3 * HOUR, updatedAt: at,
+    };
+    const claim: Doc<"claims"> = {
+      _id: claimId, _creationTime: now, taskId, testerId: me, nonce: "CQ-4TNV-K8WD", status: "submitted",
+      expiresAt: at + 5 * MIN, createdAt: at - 15 * MIN,
+    };
+    const submission: PreviewSubmission = {
+      _id: submissionId, _creationTime: now, taskId, claimId, testerId: me, testerHandle: "alex.sp", testerWallet: wallet,
+      testerNotes: "", videoStorageId: "demo_video" as Id<"_storage">, videoMimeType: PIX.mime, videoSizeBytes: PIX.size,
+      videoDurationSec: PIX.duration, videoSha256: n.toString(16).padStart(2, "0").repeat(32), countryCode: "BR",
+      asnOrg: "Vivo (Telefônica Brasil)", verdictStatus: "approved", verdictChecks: cleanChecks("CQ-4TNV-K8WD"),
+      videoUrl: PIX.url, screenshotUrl: poster(fields.frame), createdAt: at, ...fields.submission,
+    };
+    const payout: Doc<"payouts"> | null = fields.paid ? {
+      _id: `demo_payout_${n}` as Id<"payouts">, _creationTime: now, taskId, submissionId, testerId: me, ownerId: owner,
+      recipientWallet: wallet, corridor: "wBRL", rewardUsdt: fields.rewardUsdt, localAmount, fxRate: 5.53, status: "paid",
+      txHash: `0x${String(n).padStart(2, "0")}a7d3e9b1c5f20846d7a3e1b9c5f2084a6d7e3b1c9f5a2084d6e7b3a1c9f52e`,
+      createdAt: at + 2 * HOUR, updatedAt: at + 2 * HOUR,
+    } : null;
+    return { task, claim, submission, payout };
+  };
+  const entries = [
+    entry(31, { title: "Pay with Pix and reach the QR code", path: "checkout", rewardUsdt: 1.5, ago: 3 * HOUR, frame: "pix-qr", status: "in_review" }),
+    entry(32, { title: "Delivery shows after you enter a CEP", path: "carrinho", rewardUsdt: 1.2, ago: 2 * DAY + 4 * HOUR, frame: "pix-cep", status: "paid", paid: true, submission: { reviewDecision: "approved" } }),
+    entry(33, { title: "Search finds the right coffee", path: "busca", rewardUsdt: 1, ago: 5 * DAY + 1 * HOUR, frame: "pix-search", status: "paid", paid: true, submission: { reviewDecision: "approved" } }),
+    entry(34, { title: "Cookie bar doesn’t cover the pay button", path: "carrinho", rewardUsdt: 1.2, ago: 9 * DAY, frame: "checkout-cookie", status: "expired", submission: { reviewDecision: "rejected", reviewNote: "The video stops before the pay button." } }),
+  ];
+  return {
+    tasks: entries.map((item) => item.task),
+    claims: entries.map((item) => item.claim),
+    submissions: entries.map((item) => item.submission),
+    payouts: entries.flatMap((item) => item.payout ? [item.payout] : []),
+  };
+}
+
 export function createPreviewSeed(now: number): PreviewState {
   const user = "demo_user" as Id<"users">;
   const task = (n: number) => `demo_task_${n}` as Id<"tasks">;
   const claim = (n: number) => `demo_claim_${n}` as Id<"claims">;
   const submission = (n: number) => `demo_submission_${n}` as Id<"submissions">;
   const video = "demo_video" as Id<"_storage">;
+  const history = testerHistory(now, user);
 
   const baseTask = {
     _creationTime: now,
@@ -331,6 +389,7 @@ export function createPreviewSeed(now: number): PreviewState {
     },
     // Other shops' open tasks in Brazil: the tester feed shows them, the client workspace (owner = demo_user) doesn't.
     ...otherShops(now),
+    ...history.tasks,
   ];
 
   const claims: Doc<"claims">[] = [
@@ -339,7 +398,7 @@ export function createPreviewSeed(now: number): PreviewState {
     { _id: claim(10), _creationTime: now, taskId: task(10), nonce: "CQ-7KQM-X3PA", status: "submitted", expiresAt: now - 3 * HOUR, createdAt: now - 3 * HOUR - 20 * MIN },
     { _id: claim(11), _creationTime: now, taskId: task(11), nonce: "CQ-7KQM-X3PA", status: "submitted", expiresAt: now - 1 * MIN, createdAt: now - 21 * MIN },
     { _id: claim(2), _creationTime: now, taskId: task(2), nonce: "CQ-P4ZR-8HNE", status: "held", expiresAt: now + 14 * MIN + 20_000, createdAt: now - 6 * MIN },
-    { _id: claim(4), _creationTime: now, taskId: task(4), nonce: "CQ-H2WD-5TQC", status: "submitted", expiresAt: now - 3 * DAY + 40 * MIN, createdAt: now - 3 * DAY + 20 * MIN },
+    { _id: claim(4), _creationTime: now, taskId: task(4), nonce: "CQ-7KQM-X3PA", status: "submitted", expiresAt: now - 3 * DAY + 40 * MIN, createdAt: now - 3 * DAY + 20 * MIN },
     { _id: claim(12), _creationTime: now, taskId: task(12), nonce: "CQ-7KQM-X3PA", status: "submitted", expiresAt: now - 4 * DAY + 40 * MIN, createdAt: now - 4 * DAY + 20 * MIN },
     { _id: claim(7), _creationTime: now, taskId: task(7), nonce: "CQ-9MBX-R7LK", status: "submitted", expiresAt: now - 9 * DAY + 40 * MIN, createdAt: now - 9 * DAY + 20 * MIN },
   ];
@@ -433,11 +492,11 @@ export function createPreviewSeed(now: number): PreviewState {
       claimId: claim(4),
       testerHandle: "rafa.bh",
       testerWallet: RAFA_WALLET,
-      testerNotes: "Total shows R$ 33,15 with the Pix discount. Everything in reais.",
+      testerNotes: "Total shows R$ 43,05 with the Pix discount. Everything in reais.",
       videoSha256: "4e6a8c0d2f4b6e8a1c3d5f7b9e2a4c6d8f0b9b1f0c7e2a4d6f8b3e5a7c9d1f2b",
       verdictStatus: "approved",
-      verdictChecks: cleanChecks("CQ-H2WD-5TQC"),
-      aiSummary: "The cart total is shown in reais (R$ 33,15) and the Pix discount applies.",
+      verdictChecks: cleanChecks("CQ-7KQM-X3PA"),
+      aiSummary: "The cart total is shown in reais (R$ 43,05) and the Pix discount applies.",
       reviewDecision: "approved",
       asnOrg: "Claro Brasil",
       screenshotUrl: poster("pix-cart"),
@@ -512,7 +571,7 @@ export function createPreviewSeed(now: number): PreviewState {
   ];
 
   return {
-    version: 2,
+    version: 3,
     me: {
       _id: user,
       _creationTime: now - 30 * DAY,
@@ -540,8 +599,8 @@ export function createPreviewSeed(now: number): PreviewState {
       updatedAt: now - 30 * DAY,
     },
     tasks,
-    claims,
-    submissions,
-    payouts,
+    claims: [...claims, ...history.claims],
+    submissions: [...submissions, ...history.submissions],
+    payouts: [...payouts, ...history.payouts],
   };
 }

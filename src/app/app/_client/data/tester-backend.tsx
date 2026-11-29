@@ -44,7 +44,7 @@ interface TesterProductBackend {
   useTaskMetas(countryCode?: CountryCode): Record<string, TaskMeta> | undefined;
   useTaskMatches(countryCode?: CountryCode): Record<string, TaskMatch> | undefined;
   useTesterProfile(): TesterProfile | undefined;
-  useEarnings(): Earnings | undefined;
+  useEarnings(): Omit<Earnings, "weekLocal" | "allTimeLocal"> | undefined;
   updateTesterProfile(args: UpdateTesterProfileArgs): Promise<void>;
 }
 

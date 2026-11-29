@@ -95,6 +95,9 @@ export interface Earnings {
   allTimeUsd: number;
   /** Approved or waiting for the client, not paid yet. */
   pendingUsd: number;
+  /** What paid payouts actually delivered in local money, so the totals match the rows under them. */
+  weekLocal: number;
+  allTimeLocal: number;
 }
 
 export { LEVELS, PAYMENT_METHODS, TRUSTED_AFTER };
@@ -165,23 +168,29 @@ export function useEarnings(): Earnings | undefined {
   const work = backend.useMyWork();
   const me = backend.useMe();
   // The preview store has no earnings query, so it adds up its own payouts (week by when the video was sent).
+  // Local totals always add up the stored payout amounts, never USD at today's rate.
   return useMemo(() => {
-    if (served || !preview || !work || me === undefined) return served;
-    const corridor = work.submissions.find((entry) => entry.task)?.task?.corridor
+    if (!work || (!served && (!preview || me === undefined))) return undefined;
+    const corridor = served?.corridor ?? work.submissions.find((entry) => entry.task)?.task?.corridor
       ?? Object.values(CORRIDOR_TOKENS).find((token) => token.countryCode === me?.countryCode)?.symbol ?? "wBRL";
     const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    const earnings: Earnings = { corridor, weekUsd: 0, allTimeUsd: 0, pendingUsd: 0 };
+    const earnings: Earnings = { corridor, weekUsd: 0, allTimeUsd: 0, pendingUsd: 0, weekLocal: 0, allTimeLocal: 0 };
     for (const submission of work.submissions) {
       const payout = work.payouts.find((entry) => entry.submissionId === submission._id);
       const rejected = submission.reviewDecision === "rejected" || submission.verdictStatus.startsWith("rejected");
       if (payout?.status === "paid") {
+        const local = payout.localAmount ?? payout.rewardUsdt * (payout.fxRate ?? 0);
         earnings.allTimeUsd += payout.rewardUsdt;
-        if (submission.createdAt >= weekAgo) earnings.weekUsd += payout.rewardUsdt;
+        earnings.allTimeLocal += local;
+        if (submission.createdAt >= weekAgo) {
+          earnings.weekUsd += payout.rewardUsdt;
+          earnings.weekLocal += local;
+        }
       } else if (!rejected && payout?.status !== "failed") {
         earnings.pendingUsd += submission.task?.rewardUsdt ?? 0;
       }
     }
-    return earnings;
+    return served ? { ...served, weekLocal: earnings.weekLocal, allTimeLocal: earnings.allTimeLocal } : earnings;
   }, [served, preview, work, me]);
 }
 

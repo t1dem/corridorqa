@@ -29,23 +29,25 @@ const PREVIEW_TELEGRAM: TelegramStatus = {
 
 export type PreviewWorkspace = PreviewState & { ledger: PreviewLedger; telegram: TelegramStatus };
 
+/* The preview keeps other clients' tasks and payouts too (the tester's feed and history); the client's money counts only its own. */
 function isReserved(task: Doc<"tasks">) {
   return task.status === "open" || task.status === "claimed" || task.status === "in_review";
 }
 
 export function previewCommittedUnits(state: PreviewState, since: number) {
   return state.payouts
+    .filter((payout) => payout.ownerId === state.me._id)
     .filter((payout) => payout.status === "settling" || (payout.status === "paid" && payout.updatedAt >= since))
     .reduce((sum, payout) => sum + rewardToUnits(payout.rewardUsdt), 0);
 }
 
 function totalSpentUnits(state: PreviewState) {
-  return state.payouts.filter((payout) => payout.status === "paid")
+  return state.payouts.filter((payout) => payout.ownerId === state.me._id && payout.status === "paid")
     .reduce((sum, payout) => sum + rewardToUnits(payout.rewardUsdt), 0);
 }
 
 function totalReservedUnits(state: PreviewState) {
-  return state.tasks.filter(isReserved).reduce((sum, task) => sum + rewardToUnits(task.rewardUsdt), 0);
+  return state.tasks.filter((task) => task.ownerId === state.me._id && isReserved(task)).reduce((sum, task) => sum + rewardToUnits(task.rewardUsdt), 0);
 }
 
 type SavedPreview = PreviewState & Partial<Pick<PreviewWorkspace, "ledger" | "telegram">>;
@@ -102,7 +104,7 @@ export function previewHistory(state: PreviewWorkspace): LedgerEntry[] {
     });
   }
   for (const payout of state.payouts) {
-    if (payout.status !== "paid") continue;
+    if (payout.status !== "paid" || payout.ownerId !== state.me._id) continue;
     entries.push({
       id: payout._id, kind: "payout", amountUsdt: payout.rewardUsdt, taskId: payout.taskId,
       taskTitle: state.tasks.find(({ _id }) => _id === payout.taskId)?.title,
@@ -117,7 +119,7 @@ export function loadState(): PreviewWorkspace {
     const saved = window.localStorage.getItem(STORAGE_KEY);
     if (saved) {
       const parsed: unknown = JSON.parse(saved);
-      if (parsed && typeof parsed === "object" && "version" in parsed && parsed.version === 2) {
+      if (parsed && typeof parsed === "object" && "version" in parsed && parsed.version === 3) {
         return withPreviewDefaults(parsed as SavedPreview);
       }
     }

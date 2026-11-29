@@ -120,7 +120,7 @@ const testerProfile: TesterProfile = {
   paymentMethods: ["Pix", "Nubank"],
   languages: ["Portuguese", "English"],
   telegramLinked: false,
-  reputation: { videosSent: 3, videosApproved: 2, approvalRate: 0.67, totalEarnedUsd: 2.2, level: "new" },
+  reputation: { videosSent: 4, videosApproved: 2, approvalRate: 0.5, totalEarnedUsd: 2.2, level: "new" },
 };
 
 const testersByCountry: Record<CountryCode, number> = { BR: 42, NG: 27, ID: 19, CO: 11, AR: 6 };
