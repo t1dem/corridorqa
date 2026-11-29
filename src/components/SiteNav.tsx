@@ -14,7 +14,7 @@ export function SiteNav() {
           <Link href="/#how-it-works" className="hide-sm">
             How it works
           </Link>
-          <Link href="/app" className="btn btn-ivory btn-sm">
+          <Link href="/app" className="btn btn-action btn-sm">
             Open app
           </Link>
         </nav>
@@ -30,7 +30,6 @@ export function SiteFooter() {
         <span className="foot-brand">
           <BrandMark size={14} /> CorridorQA
         </span>
-        <span className="dim">Celo Mainnet · Textile FX · Altana Smart Wallets</span>
         <span className="foot-links">
           <a href={REPO_URL} target="_blank" rel="noreferrer">
             GitHub
