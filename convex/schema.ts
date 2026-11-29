@@ -227,6 +227,8 @@ export default defineSchema({
     status: v.union(v.literal("settling"), v.literal("paid"), v.literal("failed")),
     attempt: v.optional(v.number()),
     attemptStartedAt: v.optional(v.number()),
+    settlementQueueSteps: v.optional(v.number()),
+    settlementQueuedAt: v.optional(v.number()),
     sendStartedAt: v.optional(v.number()),
     callsId: v.optional(v.string()),
     txHash: v.optional(v.string()),

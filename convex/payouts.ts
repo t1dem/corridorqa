@@ -13,6 +13,8 @@ import { scheduleTelegram, telegramReason } from "./lib/telegram";
 import { changeTesterStats } from "./lib/testerStats";
 
 const SETTLEMENT_TIMEOUT_MS = 12 * 60_000;
+export const SETTLEMENT_QUEUE_DELAY_MS = 15_000;
+export const MAX_SETTLEMENT_QUEUE_STEPS = 40;
 const MANUAL_CHECK = "The payout may have been sent. Check it manually before making another payment.";
 
 const attemptArgs = { payoutId: v.id("payouts"), attempt: v.number() };
@@ -102,7 +104,8 @@ export const retry = mutation({
     await reserveTaskReward(ctx, task);
     const attempt = (payout.attempt ?? 0) + 1;
     await ctx.db.patch("payouts", payoutId, {
-      status: "settling", attempt, attemptStartedAt: undefined, failureReason: undefined, error: undefined, updatedAt: now,
+      status: "settling", attempt, attemptStartedAt: undefined, settlementQueueSteps: undefined, settlementQueuedAt: undefined,
+      failureReason: undefined, error: undefined, updatedAt: now,
     });
     await scheduleSettlement(ctx, payoutId, attempt);
   },
@@ -131,7 +134,24 @@ export const startAttempt = internalMutation({
       await failAttempt(ctx, payout, INSUFFICIENT_BALANCE);
       return false;
     }
-    await ctx.db.patch("payouts", payoutId, { attemptStartedAt: Date.now() });
+    const now = Date.now();
+    const settling = await ctx.db.query("payouts")
+      .withIndex("by_status_updatedAt", (q) => q.eq("status", "settling"))
+      .collect();
+    const anotherActive = settling.some((other) =>
+      other._id !== payoutId && other.attemptStartedAt !== undefined &&
+      other.attemptStartedAt + SETTLEMENT_TIMEOUT_MS > now,
+    );
+    if (anotherActive) {
+      await ctx.db.patch("payouts", payoutId, {
+        settlementQueueSteps: (payout.settlementQueueSteps ?? 0) + 1,
+        settlementQueuedAt: now,
+      });
+      return false;
+    }
+    await ctx.db.patch("payouts", payoutId, {
+      attemptStartedAt: Date.now(), settlementQueueSteps: undefined, settlementQueuedAt: undefined,
+    });
     return true;
   },
 });
@@ -294,6 +314,11 @@ export const expireAttempt = internalMutation({
   handler: async (ctx, { payoutId, attempt }) => {
     const payout = await ctx.db.get("payouts", payoutId);
     if (payout?.status !== "settling" || payout.attempt !== attempt) return;
+    if (payout.attemptStartedAt === undefined && payout.settlementQueuedAt !== undefined &&
+        payout.settlementQueuedAt + SETTLEMENT_TIMEOUT_MS > Date.now()) {
+      await ctx.scheduler.runAfter(SETTLEMENT_QUEUE_DELAY_MS, internal.payouts.expireAttempt, { payoutId, attempt });
+      return;
+    }
     const remaining = payout.attemptStartedAt === undefined
       ? 0 : payout.attemptStartedAt + SETTLEMENT_TIMEOUT_MS - Date.now();
     if (remaining > 0) {

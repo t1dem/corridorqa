@@ -23,6 +23,7 @@ import {
 } from "../src/lib/textile-fx";
 import { internal } from "./_generated/api";
 import { internalAction } from "./_generated/server";
+import { MAX_SETTLEMENT_QUEUE_STEPS, SETTLEMENT_QUEUE_DELAY_MS } from "./payouts";
 
 type RelayStatus = {
   status: number | string;
@@ -153,7 +154,20 @@ export async function checkPayoutOnChain(params: {
 export const settle = internalAction({
   args: { payoutId: v.id("payouts"), attempt: v.number() },
   handler: async (ctx, args): Promise<void> => {
-    if (!await ctx.runMutation(internal.payouts.startAttempt, args)) return;
+    if (!await ctx.runMutation(internal.payouts.startAttempt, args)) {
+      const waiting = await ctx.runQuery(internal.payouts.getForSettlement, args);
+      if (!waiting || waiting.attemptStartedAt !== undefined || waiting.sendStartedAt !== undefined ||
+          waiting.callsId || waiting.txHash) return;
+      const queueSteps = waiting.settlementQueueSteps ?? 0;
+      if (queueSteps >= MAX_SETTLEMENT_QUEUE_STEPS) {
+        await ctx.runMutation(internal.payouts.finishFailed, {
+          ...args, reason: "Another payout is still settling. You can retry this payout.",
+        });
+        return;
+      }
+      await ctx.scheduler.runAfter(SETTLEMENT_QUEUE_DELAY_MS, internal.payoutSettlement.settle, args);
+      return;
+    }
     let failureReason = "The payout amount or wallet configuration is invalid.";
     let callsId: string | undefined;
     let knownHash: Hex | undefined;

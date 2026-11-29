@@ -17,7 +17,7 @@ import {
 } from "../src/lib/textile-fx";
 import {
   expireAttempt, finishFailed, finishPaid, getForSettlement, listPaidProofs, markLegacyUnscheduled, markReconciledUnsent,
-  recordRelayResult, retry, startAttempt, startSend,
+  MAX_SETTLEMENT_QUEUE_STEPS, recordRelayResult, retry, SETTLEMENT_QUEUE_DELAY_MS, startAttempt, startSend,
 } from "../convex/payouts";
 
 const now = Date.now();
@@ -88,9 +88,14 @@ function fixture(initial: Partial<Doc<"payouts">> = {}) {
       }),
     },
     db: {
-      get: async (table: string) => table === "payouts" ? row : task,
-      patch: async (table: string, _id: string, patch: object) => {
-        Object.assign(table === "payouts" ? row : table === "clientBalances" ? balance : task, patch);
+      get: async (table: string, id?: string) => table === "payouts"
+        ? payouts.find((payout) => payout._id === id) ?? row
+        : task,
+      patch: async (table: string, id: string, patch: object) => {
+        const target = table === "payouts"
+          ? payouts.find((payout) => payout._id === id)
+          : table === "clientBalances" ? balance : task;
+        if (target) Object.assign(target, patch);
       },
       insert: async (table: string) => assert.equal(table, "ledgerEntries"),
       query: (table: string) => ({
@@ -477,6 +482,75 @@ test("a lost relay response after the send marker requires review and schedules 
   assert.equal(row.callsId, undefined);
   assert.equal(await callHandler(internal.payouts.startSend, startSend, ctx, attempt), false);
   assert.deepEqual(jobs.map(({ delay, name, args }) => [delay, name, args.step]), [[30_000, "payoutSettlement:reconcile", 0]]);
+});
+
+test("a second payout waits while another settlement is active, then starts", async () => {
+  const { ctx, row, payouts, jobs } = fixture();
+  assert.equal(await callHandler(internal.payouts.startAttempt, startAttempt, ctx, attempt), true);
+  const secondId = "payout-2" as Id<"payouts">;
+  const second: Doc<"payouts"> = { ...row, _id: secondId, attemptStartedAt: undefined };
+  payouts.push(second);
+  const secondAttempt = { payoutId: secondId, attempt: 1 };
+
+  assert.equal(await callHandler(internal.payouts.startAttempt, startAttempt, ctx, secondAttempt), false);
+  assert.equal(second.settlementQueueSteps, 1);
+  assert.equal(second.attemptStartedAt, undefined);
+
+  const actionCtx = {
+    runMutation: async (ref: Parameters<typeof getFunctionName>[0], args: typeof secondAttempt & { reason: string }) => {
+      switch (getFunctionName(ref)) {
+        case "payouts:startAttempt": return callHandler(internal.payouts.startAttempt, startAttempt, ctx, args);
+        case "payouts:finishFailed": return callHandler(internal.payouts.finishFailed, finishFailed, ctx, args);
+        default: assert.fail("No settlement network write is expected while queued.");
+      }
+    },
+    runQuery: async () => callHandler(internal.payouts.getForSettlement, getForSettlement, ctx, secondAttempt),
+    scheduler: ctx.scheduler,
+  } as unknown as ActionCtx;
+  await callHandler(internal.payoutSettlement.settle, settle, actionCtx, secondAttempt);
+  assert.deepEqual(jobs.map(({ delay, name, args }) => [delay, name, args.payoutId]), [
+    [SETTLEMENT_QUEUE_DELAY_MS, "payoutSettlement:settle", secondId],
+  ]);
+
+  row.status = "paid";
+  assert.equal(await callHandler(internal.payouts.startAttempt, startAttempt, ctx, secondAttempt), true);
+  assert.ok(second.attemptStartedAt);
+  assert.equal(second.settlementQueueSteps, undefined);
+  assert.equal(second.settlementQueuedAt, undefined);
+});
+
+test("a queued payout is not expired while waiting and the requeue loop is bounded", async () => {
+  const { ctx, row, payouts, jobs } = fixture();
+  row.attemptStartedAt = now;
+  const secondId = "payout-2" as Id<"payouts">;
+  const second: Doc<"payouts"> = { ...row, _id: secondId, attemptStartedAt: undefined };
+  payouts.push(second);
+  const secondAttempt = { payoutId: secondId, attempt: 1 };
+
+  assert.equal(await callHandler(internal.payouts.startAttempt, startAttempt, ctx, secondAttempt), false);
+  await callHandler(internal.payouts.expireAttempt, expireAttempt, ctx, secondAttempt);
+  assert.equal(second.status, "settling");
+  assert.deepEqual(jobs.map(({ delay, name, args }) => [delay, name, args.payoutId]), [
+    [SETTLEMENT_QUEUE_DELAY_MS, "payouts:expireAttempt", secondId],
+  ]);
+
+  jobs.length = 0;
+  second.settlementQueueSteps = MAX_SETTLEMENT_QUEUE_STEPS - 1;
+  const actionCtx = {
+    runMutation: async (ref: Parameters<typeof getFunctionName>[0], args: typeof secondAttempt & { reason: string }) => {
+      switch (getFunctionName(ref)) {
+        case "payouts:startAttempt": return callHandler(internal.payouts.startAttempt, startAttempt, ctx, args);
+        case "payouts:finishFailed": return callHandler(internal.payouts.finishFailed, finishFailed, ctx, args);
+        default: assert.fail("No settlement network write is expected while queued.");
+      }
+    },
+    runQuery: async () => callHandler(internal.payouts.getForSettlement, getForSettlement, ctx, secondAttempt),
+    scheduler: ctx.scheduler,
+  } as unknown as ActionCtx;
+  await callHandler(internal.payoutSettlement.settle, settle, actionCtx, secondAttempt);
+  assert.equal(second.status, "failed");
+  assert.match(second.failureReason ?? "", /Another payout is still settling/);
+  assert.equal(jobs.length, 0);
 });
 
 test("the legacy migration releases an unscheduled payout without sending funds", async () => {
