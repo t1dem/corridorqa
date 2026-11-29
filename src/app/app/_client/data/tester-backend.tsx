@@ -43,8 +43,8 @@ export type UpdateTesterProfileArgs = FunctionArgs<typeof api.tester.updateProfi
 interface TesterProductBackend {
   useTaskMetas(countryCode?: CountryCode): Record<string, TaskMeta> | undefined;
   useTaskMatches(countryCode?: CountryCode): Record<string, TaskMatch> | undefined;
-  useTesterProfile(): TesterProfile | undefined;
-  useEarnings(): Omit<Earnings, "weekLocal" | "allTimeLocal"> | undefined;
+  useTesterProfile(): TesterProfile | null | undefined;
+  useEarnings(): Omit<Earnings, "weekLocal" | "allTimeLocal"> | null | undefined;
   updateTesterProfile(args: UpdateTesterProfileArgs): Promise<void>;
 }
 
@@ -131,8 +131,8 @@ const liveQueries = {
       [taskId, { taskId, forYou, reason }],
     )), [tasks]);
   },
-  useTesterProfile: () => useQuery(api.tester.getProfile) ?? undefined,
-  useEarnings: () => useQuery(api.tester.getEarnings) ?? undefined,
+  useTesterProfile: () => useQuery(api.tester.getProfile),
+  useEarnings: () => useQuery(api.tester.getEarnings),
   // A malformed id in the URL makes Convex throw; the segment's error.tsx catches it.
   useTaskById: (taskId: string) => useQuery(api.tester.getPublicTaskById, { taskId: taskId as Id<"tasks"> }),
   useTaskByLink: (linkSecret: string, access?: ClaimAccess) =>

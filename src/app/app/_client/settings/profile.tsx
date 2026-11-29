@@ -128,6 +128,8 @@ function TesterHead({ me }: { me: Me }) {
             {earnings && earnings.allTimeUsd > 0
               ? ` · ${formatLocal(earnings.corridor, earnings.allTimeLocal)} earned` : null}
           </p>
+        ) : profile === null ? (
+          <p className={css.headSub}>Set up your phone and payments below.</p>
         ) : <Skeleton width={260} height={20} />}
         {reputation && reputation.level === "new" ? (
           <p className={css.headNext}>
@@ -227,7 +229,7 @@ const COUNTRY_OPTIONS = [
   ...MARKET_LIST.map(({ code, country }) => ({ value: code, label: country })),
 ];
 
-function draftOf(profile: TesterProfile | undefined, country: CountryCode | undefined): PhoneDraft {
+function draftOf(profile: TesterProfile | null | undefined, country: CountryCode | undefined): PhoneDraft {
   return {
     countryCode: country,
     os: profile?.os ?? "android",

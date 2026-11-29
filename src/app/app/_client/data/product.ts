@@ -155,10 +155,11 @@ export function useCheckReport(submissionId: string | undefined): CheckReport | 
   return submissionId ? reports?.[submissionId] : undefined;
 }
 
-export function useTesterProfile(): TesterProfile | undefined {
+export function useTesterProfile(): TesterProfile | null | undefined {
   const backend = useTesterBackend();
   const served = backend.useTesterProfile();
-  return served ?? (backend.mode === "preview" ? PREVIEW_PRODUCT.testerProfile : undefined);
+  if (served !== undefined) return served;
+  return backend.mode === "preview" ? PREVIEW_PRODUCT.testerProfile : undefined;
 }
 
 export function useEarnings(): Earnings | undefined {
@@ -170,7 +171,9 @@ export function useEarnings(): Earnings | undefined {
   // The preview store has no earnings query, so it adds up its own payouts (week by when the video was sent).
   // Local totals always add up the stored payout amounts, never USD at today's rate.
   return useMemo(() => {
-    if (!work || (!served && (!preview || me === undefined))) return undefined;
+    if (!work) return undefined;
+    if (served === undefined && (!preview || me === undefined)) return undefined;
+    if (served === null && me === undefined) return undefined;
     const corridor = served?.corridor ?? work.submissions.find((entry) => entry.task)?.task?.corridor
       ?? Object.values(CORRIDOR_TOKENS).find((token) => token.countryCode === me?.countryCode)?.symbol ?? "wBRL";
     const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
