@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useMemo, useState, ViewTransition } from "react";
 import { IconExternal } from "@/components/icons";
 import { celoscanTxUrl } from "@/lib/celo-config";
-import { checkLabel, marketFor, shortAddress, shortDate, timeLeft, type Tone } from "../data/format";
+import { checkLabel, shortAddress, shortDate, timeLeft, type Tone } from "../data/format";
 import { useCorridorRates, useNow } from "../data/live-data";
 import { formatLocal } from "../data/money";
+import { useShellNetwork } from "../data/pending";
 import { useEarnings, useTaskMatches, useTaskMetas, type Earnings } from "../data/product";
 import { useTesterBackend, type MyWork, type WorkPayout, type WorkSubmission } from "../data/tester-backend";
 import { buttonClass, cx, s, Skeleton, toneClass } from "../ui/ui";
@@ -62,7 +63,7 @@ export function TesterWorkScreen() {
           <Link href={`/app/tester/tasks/${claim.task._id}`} className={buttonClass("primary", "small")}>Continue</Link>
         </p>
       ))}
-      {empty ? (earnings ? <StartHere corridor={earnings.corridor} /> : null) : (
+      {empty ? (earnings ? <StartHere /> : null) : (
         <section aria-labelledby="videos-title">
           <div className={css.head}>
             <h2 id="videos-title" className={css.sectionTitle}>Videos</h2>
@@ -112,19 +113,23 @@ function Totals({ earnings }: { earnings: Earnings | undefined }) {
   );
 }
 
-/** Open tasks this tester can take in their country, best paid first. */
-function useOpenForMe(corridor: Earnings["corridor"]) {
+/** Open tasks this tester can take on their attested network, best paid first. */
+function useOpenForMe() {
   const backend = useTesterBackend();
-  const country = marketFor(corridor).code;
-  const tasks = backend.useOpenTasks(country);
+  const network = useShellNetwork();
+  const country = network?.status === "ok" ? network.countryCode : null;
+  const tasks = backend.useOpenTasks(country ?? undefined, country);
   const matches = useTaskMatches(tasks, country);
-  return useMemo(() => (tasks ?? []).filter((task) => !matches || matches[task._id]?.forYou)
-    .sort((a, b) => b.rewardUsdt - a.rewardUsdt), [tasks, matches]);
+  return useMemo(() => {
+    if (!country) return [];
+    return (tasks ?? []).filter((task) => !matches || matches[task._id]?.forYou)
+      .sort((a, b) => b.rewardUsdt - a.rewardUsdt);
+  }, [tasks, matches, country]);
 }
 
 /** Nothing sent yet: say what the open tasks would pay. */
 function FirstVideo({ corridor, rate }: { corridor: Earnings["corridor"]; rate: number }) {
-  const open = useOpenForMe(corridor);
+  const open = useOpenForMe();
   // Added up from the rounded amounts, so it matches the cards in the feed.
   const total = open.reduce((sum, task) => sum + Math.round(task.rewardUsdt * rate * 100) / 100, 0);
   return (
@@ -140,8 +145,8 @@ function FirstVideo({ corridor, rate }: { corridor: Earnings["corridor"]; rate: 
 }
 
 /** Under empty totals: the three best-paid tasks, one tap from recording. */
-function StartHere({ corridor }: { corridor: Earnings["corridor"] }) {
-  const open = useOpenForMe(corridor).slice(0, 3);
+function StartHere() {
+  const open = useOpenForMe().slice(0, 3);
   const metas = useTaskMetas();
   const { rates } = useCorridorRates();
   const now = useNow(30_000);
