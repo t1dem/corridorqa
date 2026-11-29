@@ -39,6 +39,7 @@ export function testerLevel(videosApproved: number, approvalRate: number): Teste
 
 export const OS_LABEL: Record<DeviceOs, string> = { android: "Android", ios: "iPhone" };
 export const NETWORK_MISMATCH = "Needs a network in its country";
+export const NETWORK_UNKNOWN = "We could not confirm your network country.";
 export const HOLD_LIMIT = "Finish or release one of your existing claims before starting another.";
 export const GUEST_REQUIREMENTS = "Sign in with a tester profile that meets this task’s requirements.";
 export const LAST_SEEN_INTERVAL_MS = 60 * 60 * 1000;
@@ -62,13 +63,22 @@ export function requirementMismatch(requirements?: TaskRequirements, profile?: P
   return missing ? `Needs ${missing}` : undefined;
 }
 
+export function profileMismatch(
+  task: { rewardUsdt: number; requirements?: TaskRequirements },
+  profile: TesterSetup | undefined,
+  level: TesterLevel,
+) {
+  return requirementMismatch(task.requirements, profile) ??
+    (task.rewardUsdt > LEVELS[level].maxRewardUsd ? `Unlocks after ${TRUSTED_AFTER} approved videos` : undefined);
+}
+
 export function taskMismatch(
   task: { targetCountryCode: string; rewardUsdt: number; requirements?: TaskRequirements },
   profile: TesterSetup | undefined,
   level: TesterLevel,
   networkCountry?: string | null,
 ) {
-  if (networkCountry && task.targetCountryCode !== networkCountry) return NETWORK_MISMATCH;
-  return requirementMismatch(task.requirements, profile) ??
-    (task.rewardUsdt > LEVELS[level].maxRewardUsd ? `Unlocks after ${TRUSTED_AFTER} approved videos` : undefined);
+  if (!networkCountry) return NETWORK_UNKNOWN;
+  if (task.targetCountryCode !== networkCountry) return NETWORK_MISMATCH;
+  return profileMismatch(task, profile, level);
 }

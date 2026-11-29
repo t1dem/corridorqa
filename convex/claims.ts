@@ -51,7 +51,7 @@ export const claimTask = mutation({
       if (secret && !network) throw new ConvexError("Check your network before claiming this task.");
       if (network?.vpn) throw new ConvexError(NETWORK_MISMATCH);
       const level = reputationFromStats(await readTesterStats(ctx, tester)).level;
-      const reason = taskMismatch(task, tester.testerProfile, level, network?.country ?? tester.countryCode);
+      const reason = taskMismatch(task, tester.testerProfile, level, network?.country ?? null);
       if (reason) throw new ConvexError(reason);
       const maxHolds = LEVELS[level].maxHolds;
       const held = await ctx.db.query("claims").withIndex("by_tester_status_expiry", (q) =>

@@ -115,13 +115,16 @@ async function submissionAndPayout(ctx: QueryCtx, submission: Doc<"submissions">
 }
 
 export const listPublicOpen = query({
-  args: { countryCode: v.optional(countryCodeValidator) },
-  handler: async (ctx, { countryCode }) => {
+  args: {
+    countryCode: v.optional(countryCodeValidator),
+    filterCountryCode: v.optional(countryCodeValidator),
+  },
+  handler: async (ctx, { countryCode: networkCountry, filterCountryCode }) => {
     const user = await getCurrentUser(ctx);
-    const country = countryCode ?? user?.countryCode;
-    const tasks = await (countryCode
+    const filterCountry = filterCountryCode ?? networkCountry;
+    const tasks = await (filterCountry
       ? ctx.db.query("tasks").withIndex("by_visibility_status_country", (q) =>
-          q.eq("visibility", "public").eq("status", "open").eq("targetCountryCode", countryCode),
+          q.eq("visibility", "public").eq("status", "open").eq("targetCountryCode", filterCountry),
         )
       : ctx.db.query("tasks").withIndex("by_visibility_status", (q) => q.eq("visibility", "public").eq("status", "open")))
       .order("desc").collect();
@@ -132,7 +135,7 @@ export const listPublicOpen = query({
     const policies = await Promise.all(ownerIds.map((ownerId) => findWalletPolicy(ctx, ownerId)));
     const pausedOwners = new Set(policies.flatMap((policy) => policy?.paused ? [policy.ownerId] : []));
     return available.filter((task) => !pausedOwners.has(task.ownerId)).map((task) => {
-      const reason = taskMismatch(task, user?.testerProfile, level, country);
+      const reason = taskMismatch(task, user?.testerProfile, level, networkCountry ?? null);
       return { ...publicTask(task), forYou: reason === undefined, reason };
     });
   },

@@ -52,7 +52,7 @@ export interface TesterBackend extends Partial<TelegramBackend>, Partial<TesterP
   mode: "live" | "preview";
   useMe(): Me | null | undefined;
   useNetwork(): NetworkStatus | undefined;
-  useOpenTasks(countryCode?: CountryCode): OpenTask[] | undefined;
+  useOpenTasks(filterCountryCode?: CountryCode, networkCountryCode?: CountryCode | null): OpenTask[] | undefined;
   useTaskById(taskId: string): TesterTask | null | undefined;
   useTaskByLink(linkSecret: string, access?: ClaimAccess): TesterTask | null | undefined;
   useMyWork(): MyWork | undefined;
@@ -117,9 +117,10 @@ function useNetwork() {
 const liveQueries = {
   useMe: () => useQuery(api.users.me),
   useNetwork,
-  useOpenTasks: (countryCode?: CountryCode) => useQuery(api.tester.listPublicOpen, { countryCode }),
-  useTaskMetas(countryCode?: CountryCode) {
-    const tasks = useQuery(api.tester.listPublicOpen, { countryCode });
+  useOpenTasks: (filterCountryCode?: CountryCode, networkCountryCode?: CountryCode | null) =>
+    useQuery(api.tester.listPublicOpen, { countryCode: networkCountryCode ?? undefined, filterCountryCode }),
+  useTaskMetas(filterCountryCode?: CountryCode) {
+    const tasks = useQuery(api.tester.listPublicOpen, { filterCountryCode });
     return useMemo(() => tasks && Object.fromEntries(tasks.map(({ _id: taskId, kind, estMinutes, requirements }) =>
       [taskId, { taskId, kind, estMinutes, requirements }],
     )), [tasks]);

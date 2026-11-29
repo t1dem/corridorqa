@@ -9,7 +9,7 @@
 import { useMemo } from "react";
 import { CORRIDOR_TOKENS, type CorridorSymbol } from "@/lib/celo-config";
 import {
-  LEVELS, OS_LABEL, PAYMENT_METHODS, taskMismatch, TRUSTED_AFTER,
+  LEVELS, NETWORK_UNKNOWN, OS_LABEL, PAYMENT_METHODS, taskMismatch, TRUSTED_AFTER,
   type CountryCode, type DeviceOs, type EstMinutes, type TaskKind, type TaskRequirements, type TesterLevel,
 } from "@/lib/tester-product";
 import { useBackend } from "./backend";
@@ -204,6 +204,11 @@ export function useTaskMatches(
   const metas = useTaskMetas(networkCountry ?? undefined);
   const profile = useTesterProfile();
   return useMemo(() => {
+    if (networkCountry === null) {
+      return tasks ? Object.fromEntries(tasks.map((task) => [
+        task._id, { taskId: task._id, forYou: false, reason: NETWORK_UNKNOWN },
+      ])) : undefined;
+    }
     if (served) return served;
     if (!tasks || !metas || !profile) return undefined;
     return Object.fromEntries(tasks.map((task) => [task._id, matchTask(task, metas[task._id], profile, networkCountry)]));

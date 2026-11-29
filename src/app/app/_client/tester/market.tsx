@@ -59,7 +59,7 @@ function Feed({ country: networkCountry }: { country?: CountryCode }) {
   // Without a country from the network (local dev, or an edge that doesn't send it) the tester picks one.
   const [picked, setPicked] = useState<CountryCode | "all">("all");
   const country = networkCountry ?? (picked === "all" ? undefined : picked);
-  const tasks = backend.useOpenTasks(country);
+  const tasks = backend.useOpenTasks(country, networkCountry ?? null);
   const metas = useTaskMetas();
   const matches = useTaskMatches(tasks, networkCountry ?? null);
   const { rates } = useCorridorRates();
@@ -89,7 +89,7 @@ function Feed({ country: networkCountry }: { country?: CountryCode }) {
           <Dropdown label="Country" value={picked} className={css.country}
             options={[{ value: "all" as const, label: "All countries" }, ...MARKET_LIST.map((entry) => ({ value: entry.code, label: entry.country }))]}
             onChange={setPicked} />
-          <p className={css.warn}>We couldn’t tell which country your network is in. Only take tasks for the country you’re in now: the video is checked against it.</p>
+          <p className={css.warn}>We could not confirm your network country. You can browse below, but you can’t claim a task until your network can be checked.</p>
         </div>
       ) : null}
 

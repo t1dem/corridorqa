@@ -120,22 +120,22 @@ export function createPreviewTesterBackend(store: Store): ActiveTesterBackend {
     ...createPreviewTelegramBackend(store),
     useMe: () => useSnapshot(store).me,
     useNetwork: () => previewNetwork,
-    useOpenTasks(countryCode) {
+    useOpenTasks(filterCountryCode, networkCountryCode) {
       const state = useSnapshot(store);
       return useMemo(() => {
         const now = Date.now();
         if (state.policy.paused) return [];
         return state.tasks
           .filter((task) => task.visibility === "public" && task.status === "open" && task.expiresAt > now
-            && (!countryCode || task.targetCountryCode === countryCode))
+            && (!filterCountryCode || task.targetCountryCode === filterCountryCode))
           .sort((a, b) => b.createdAt - a.createdAt)
           .map((task) => {
             const item = publicTask(task);
             const profile = state.me.testerProfile ?? PREVIEW_PRODUCT.testerProfile;
-            const reason = taskMismatch(item, profile, PREVIEW_PRODUCT.testerProfile.reputation.level, countryCode);
+            const reason = taskMismatch(item, profile, PREVIEW_PRODUCT.testerProfile.reputation.level, networkCountryCode ?? null);
             return { ...item, forYou: reason === undefined, reason };
           });
-      }, [state, countryCode]);
+      }, [state, filterCountryCode, networkCountryCode]);
     },
     useTaskById(taskId) {
       const state = useSnapshot(store);
@@ -207,7 +207,7 @@ export function createPreviewTesterBackend(store: Store): ActiveTesterBackend {
       if (task.status !== "open") throw new ConvexError("This task is unavailable.");
       const profile = state.me.testerProfile ?? PREVIEW_PRODUCT.testerProfile;
       const level = PREVIEW_PRODUCT.testerProfile.reputation.level;
-      const reason = taskMismatch(publicTask(task), profile, level, state.me.countryCode);
+      const reason = taskMismatch(publicTask(task), profile, level, previewNetwork.countryCode);
       if (reason) throw new ConvexError(reason);
       const holds = state.claims.filter((claim) => claim.testerId === state.me._id && claim.status === "held");
       if (holds.length >= LEVELS[level].maxHolds) throw new ConvexError(HOLD_LIMIT);

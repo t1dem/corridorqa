@@ -1,4 +1,4 @@
-import { LEVELS, taskMismatch } from "../src/lib/tester-product";
+import { LEVELS, profileMismatch } from "../src/lib/tester-product";
 import { readTesterStats, reputationFromStats } from "./lib/testerStats";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
@@ -138,7 +138,7 @@ export const notifyTaskOpened = internalMutation({
       let maxHolds = 1;
       if (user.testerProfile) {
         const level = reputationFromStats(await readTesterStats(ctx, user)).level;
-        if (taskMismatch(task, user.testerProfile, level, user.countryCode)) continue;
+        if (profileMismatch(task, user.testerProfile, level)) continue;
         maxHolds = LEVELS[level].maxHolds;
       }
       const held = await ctx.db.query("claims").withIndex("by_tester_status_expiry", (q) =>
