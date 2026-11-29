@@ -43,6 +43,11 @@ test("the mandatory orchestrator wildcard is accepted in the settlement call sco
   assert.deepEqual(scope(packedGrant()), ACTIVE_CORRIDORS);
 });
 
+test("a grant without the orchestrator entry is still accepted", () => {
+  const withoutOrchestrator = packedGrant().filter((entry) => entry !== pack(orchestrator, anySelector));
+  assert.deepEqual(scope(withoutOrchestrator), ACTIVE_CORRIDORS);
+});
+
 test("any other unknown wildcard permission is rejected", () => {
   assert.throws(
     () => scope(packedGrant([pack(CELO_CONTRACTS.USDT, anySelector)])),

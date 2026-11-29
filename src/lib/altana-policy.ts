@@ -106,10 +106,12 @@ export function validateSettlementCallScope(params: {
   const required = [
     packFunctionCallPermission(CELO_CONTRACTS.USDT, APPROVE_SIGNATURE),
     ...TEXTILE_SIGNATURES.map((signature) => packFunctionCallPermission(CELO_CONTRACTS.TEXTILE_REACTOR, signature)),
-    orchestratorWildcard,
   ];
+  // The orchestrator wildcard is accepted but not required: the packed view may omit it,
+  // and requiring it would reject sessions that execute fine.
   const known = new Set([
-    ...required, ...ACTIVE_CORRIDORS.map((corridor) => packFunctionCallPermission(CORRIDOR_TOKENS[corridor].address, TRANSFER_SIGNATURE)),
+    ...required, orchestratorWildcard,
+    ...ACTIVE_CORRIDORS.map((corridor) => packFunctionCallPermission(CORRIDOR_TOKENS[corridor].address, TRANSFER_SIGNATURE)),
   ]);
   if (!required.every((call) => permits.has(call)) || [...permits].some((call) => !known.has(call))) {
     throw new Error("The onchain Altana call scope is outdated. Revoke this session and grant a fresh key.");
