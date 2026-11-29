@@ -1,0 +1,154 @@
+/* Linear-style setting rows: what it is and a hint on the left, the control on the right. */
+
+.setGroup + .setGroup {
+  margin-top: 32px;
+}
+
+.setGroupTitle {
+  margin: 0 0 10px 2px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+.setPanel {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(23, 22, 27, 0.03);
+}
+
+.setRow {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) minmax(0, 320px);
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: 14px 18px;
+}
+
+.setRowPlain {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 320px);
+}
+
+.setRow + .setRow {
+  border-top: 1px solid var(--line);
+}
+
+.setText {
+  min-width: 0;
+}
+
+.setIcon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--sunk);
+  color: var(--ink-2);
+}
+
+.setLabelLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+}
+
+.setLabel {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.setStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ink-3);
+  font-size: 12.5px;
+}
+
+.setStatusOk {
+  color: var(--ok);
+}
+
+.setHint,
+.setError {
+  margin-top: 2px;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.setError {
+  color: var(--bad);
+}
+
+.setHint a {
+  font-weight: 500;
+}
+
+.setControl {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-left: 10px;
+}
+
+/* Doubled up with the row so it beats the shared .input hover and focus states. */
+.setRow .setControl .setInput {
+  min-height: 36px;
+  padding: 0 11px;
+  border-color: var(--line);
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.setRow .setControl .setInput:hover {
+  border-color: var(--line-strong);
+}
+
+.setRow .setControl .setInput:focus {
+  border-color: var(--blue);
+}
+
+.setControl > button {
+  flex: none;
+  min-height: 36px;
+  border-color: var(--line);
+  border-radius: 8px;
+  font-weight: 500;
+}
+
+@media (max-width: 760px) {
+  .setRow {
+    grid-template-columns: 32px minmax(0, 1fr);
+    gap: 10px 12px;
+    padding: 14px 16px;
+  }
+
+  .setRowPlain {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .setControl {
+    grid-column: 1 / -1;
+    justify-content: stretch;
+    margin-left: 0;
+  }
+
+  /* 16px keeps iOS Safari from zooming into the field. */
+  .setRow .setControl .setInput {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .setControl > button {
+    min-height: 44px;
+  }
+}

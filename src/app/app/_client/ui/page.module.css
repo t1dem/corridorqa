@@ -1,0 +1,132 @@
+/* Page header (title or breadcrumbs, actions on the right), sections and the empty state. Shared by every screen. */
+
+.pageBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  min-height: 40px;
+  margin-bottom: 28px;
+}
+
+.pageBarTitle {
+  flex: none;
+  font-size: 26px;
+  line-height: 1.2;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+
+.pageBarEnd {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.crumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 14px;
+}
+
+/* Back link: plain text, no hover plate. The arrow nudges left on hover. */
+.crumbLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 6px 0;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 500;
+  transition: color 0.2s var(--ease);
+}
+
+.crumbLink > span:first-child {
+  transition: transform 0.25s var(--ease);
+}
+
+.crumbLink:hover {
+  color: var(--ink);
+}
+
+.crumbLink:hover > span:first-child {
+  transform: translateX(-3px);
+}
+
+.crumbSep {
+  flex: none;
+  color: var(--ink-3);
+}
+
+.crumbCurrent {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A titled block of the page: small heading, optional count and action on the right. */
+.section {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 40px;
+}
+
+.sectionHead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.sectionCount {
+  color: var(--ink-3);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.sectionAction {
+  margin-left: auto;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.emptyState {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 72px 24px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 14px;
+  text-align: center;
+}
+
+.emptyState h1,
+.emptyState h2 {
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.emptyState p {
+  max-width: 440px;
+  margin-bottom: 8px;
+  color: var(--ink-2);
+}
+
+@media (max-width: 760px) {
+  .pageBar {
+    margin-bottom: 20px;
+  }
+
+  .pageBarTitle {
+    font-size: 24px;
+  }
+}

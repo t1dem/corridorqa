@@ -1,0 +1,411 @@
+/*
+ * Workspace foundation: tokens, type, buttons, surfaces, status colours.
+ * Scoped to /app through CSS Modules so the landing stays untouched. Neutral greys; the main action is
+ * ink-on-paper (black in light, white in dark), indigo only for focus and links, green/amber/red only for state. Hover and press are translucent overlays
+ * (--hover, --press), so every surface reacts the same way in light and dark.
+ */
+
+.root {
+  --page: 1120px;
+  --bg: #f7f7f8;
+  --panel: #ffffff;
+  --surface: #ffffff;
+  --sunk: #f1f1f4;
+  --raised: #f8f8fa;
+  --line: #e6e6ea;
+  --line-strong: #d4d4da;
+  --line-soft: rgba(20, 20, 30, 0.055);
+  --ink: #18181b;
+  --ink-2: #5b5c66;
+  --ink-3: #8b8c96;
+  --placeholder: #a5a6af;
+  --accent: #5b5bd6;
+  --accent-hover: #4e4ec6;
+  --accent-soft: rgba(91, 91, 214, 0.1);
+  --primary: #18181b;
+  --primary-hover: #2c2c31;
+  --on-primary: #ffffff;
+  --blue: var(--accent);
+  --blue-soft: var(--accent-soft);
+  --blue-line: rgba(91, 91, 214, 0.28);
+  --hover: rgba(20, 20, 30, 0.045);
+  --press: rgba(20, 20, 30, 0.08);
+  --ok: #1f8a5b;
+  --ok-soft: rgba(31, 138, 91, 0.1);
+  --warn: #c26a00;
+  --warn-soft: rgba(214, 125, 0, 0.1);
+  --warn-line: rgba(214, 125, 0, 0.3);
+  --warn-ink: #8a4b00;
+  --bad: #d6363b;
+  --bad-soft: rgba(214, 54, 59, 0.09);
+  --on-ink: #ffffff;
+  --ink-hover: #2c2c31;
+  --bar: #18181b;
+  --bar-ink: #f4f4f6;
+  --track: rgba(20, 20, 30, 0.08);
+  --stage: #ececf0;
+  --shadow-sm: 0 1px 2px rgba(20, 20, 30, 0.06);
+  --shadow-pop: 0 0 0 1px rgba(20, 20, 30, 0.06), 0 4px 10px rgba(20, 20, 30, 0.06), 0 16px 40px rgba(20, 20, 30, 0.1);
+  --radius: 10px;
+  --radius-sm: 7px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-app), var(--font-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 14.5px;
+  line-height: 1.5;
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+  color-scheme: light;
+}
+
+:global(html[data-app-theme="dark"]) .root {
+  --bg: #09090b;
+  --panel: #111113;
+  --surface: #131316;
+  --sunk: #1d1d22;
+  --raised: #17171b;
+  --line: #24242a;
+  --line-strong: #34343c;
+  --line-soft: rgba(255, 255, 255, 0.045);
+  --ink: #ececef;
+  --ink-2: #9d9ea8;
+  --ink-3: #6e6f79;
+  --placeholder: #5c5d66;
+  --accent: #7b7bf0;
+  --accent-hover: #8c8cf5;
+  --accent-soft: rgba(123, 123, 240, 0.14);
+  --primary: #f4f4f5;
+  --primary-hover: #ffffff;
+  --on-primary: #09090b;
+  --blue-line: rgba(123, 123, 240, 0.35);
+  --hover: rgba(255, 255, 255, 0.045);
+  --press: rgba(255, 255, 255, 0.08);
+  --ok: #3fb97f;
+  --ok-soft: rgba(63, 185, 127, 0.13);
+  --warn: #f0a63a;
+  --warn-soft: rgba(240, 166, 58, 0.12);
+  --warn-line: rgba(240, 166, 58, 0.3);
+  --warn-ink: #f5c47a;
+  --bad: #f2555a;
+  --bad-soft: rgba(242, 85, 90, 0.13);
+  --on-ink: #0c0c0e;
+  --ink-hover: #ffffff;
+  --bar: #1b1b20;
+  --bar-ink: #ececef;
+  --track: rgba(255, 255, 255, 0.09);
+  --stage: #17171b;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 4px 10px rgba(0, 0, 0, 0.3), 0 16px 40px rgba(0, 0, 0, 0.45);
+  color-scheme: dark;
+}
+
+.root :focus-visible:not(input,
+textarea) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.mono {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.92em;
+  letter-spacing: -0.01em;
+}
+
+.main {
+  max-width: var(--page);
+  margin: 0 auto;
+  padding: 32px 32px 80px;
+}
+
+.pageHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-bottom: 24px;
+}
+
+.h1 {
+  font-size: 22px;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.lede {
+  margin-top: 6px;
+  color: var(--ink-2);
+  font-size: 16px;
+}
+
+.h2 {
+  font-size: 18px;
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.muted {
+  color: var(--ink-2);
+}
+
+.small {
+  font-size: 14px;
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 18px;
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
+.back:hover {
+  color: var(--ink);
+}
+
+.back svg {
+  transform: scaleX(-1);
+}
+
+.center {
+  display: grid;
+  place-items: center;
+  min-height: 50vh;
+  color: var(--ink-2);
+}
+
+/* Buttons: 32px, medium weight. States are overlays, so they read the same on any background. */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease), box-shadow 0.15s var(--ease), opacity 0.15s var(--ease);
+}
+
+.btn:hover:not(:disabled) {
+  background-image: linear-gradient(var(--hover), var(--hover));
+}
+
+.btn:active:not(:disabled) {
+  background-image: linear-gradient(var(--press), var(--press));
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn svg {
+  flex: none;
+}
+
+.btnPrimary {
+  border-color: transparent;
+  background-color: var(--primary);
+  color: var(--on-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+.btnPrimary:hover:not(:disabled) {
+  background-color: var(--primary-hover);
+  background-image: none;
+}
+
+.btnPrimary:active:not(:disabled) {
+  background-image: linear-gradient(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.08));
+}
+
+.btnDanger {
+  color: var(--bad);
+}
+
+.btnQuiet {
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--ink-2);
+  box-shadow: none;
+}
+
+.btnQuiet:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+.btnSmall {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.btnBlock {
+  width: 100%;
+}
+
+.textLink {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+
+.textLink:hover {
+  text-decoration-color: var(--ink);
+}
+
+.extLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+
+.extLink:hover {
+  text-decoration-color: var(--ink);
+}
+
+.card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.cardPad {
+  padding: 24px;
+}
+
+.stack {
+  display: grid;
+  gap: 20px;
+}
+
+.notice {
+  display: flex;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--sunk);
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.notice svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--ink);
+}
+
+.notice strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.status {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tone_neutral { color: var(--ink-2); }
+
+.tone_progress { color: var(--blue); }
+
+.tone_attention { color: var(--warn); }
+
+.tone_ok { color: var(--ok); }
+
+.tone_bad { color: var(--bad); }
+
+.tone_muted { color: var(--ink-3); }
+
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 56px 24px;
+  text-align: center;
+}
+
+.empty p {
+  max-width: 420px;
+  color: var(--ink-2);
+}
+
+.empty .btn {
+  margin-top: 10px;
+}
+
+.btnDanger {
+  gap: 7px;
+  color: var(--bad);
+}
+
+.btnDanger:hover:not(:disabled) {
+  border-color: var(--bad-soft);
+  background: var(--bad-soft);
+}
+
+@media (max-width: 760px) {
+  .main {
+    padding: 20px 16px 32px;
+  }
+
+  .btn {
+    min-height: 40px;
+  }
+
+  .root {
+    font-size: 16px;
+  }
+
+  .main {
+    padding: 24px 16px calc(96px + env(safe-area-inset-bottom));
+  }
+
+  .h1 {
+    font-size: 26px;
+  }
+
+  .cardPad {
+    padding: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root * {
+    transition: none !important;
+  }
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}

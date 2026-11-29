@@ -1,0 +1,142 @@
+/*
+ * Empty client home. Left: what the service does in three lines and the first action.
+ * Right: one tester's real-size iPhone playing a screen recording of a sample shop, which shows the idea faster than words.
+ */
+
+.welcome {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 64px;
+  align-items: center;
+  padding-top: 24px;
+}
+
+.intro {
+  display: grid;
+  justify-items: start;
+}
+
+.title {
+  max-width: 12em;
+  font-size: 52px;
+  line-height: 1.04;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+
+.steps {
+  display: grid;
+  gap: 14px;
+  margin: 36px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  font-size: 18px;
+  line-height: 1.4;
+}
+
+.steps li {
+  display: flex;
+  gap: 14px;
+  counter-increment: step;
+}
+
+.steps li::before {
+  content: counter(step);
+  flex: none;
+  width: 1ch;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.cta {
+  height: 48px;
+  margin-top: 36px;
+  padding: 0 24px;
+  font-size: 15px;
+}
+
+.art {
+  display: flex;
+  justify-content: center;
+}
+
+.device {
+  position: relative;
+  width: 300px;
+  aspect-ratio: 1350 / 2760;
+}
+
+/* Screen opening of the bezel, measured on the 1350×2760 source PNG: x 72–1277, y 69–2690. */
+.screen {
+  position: absolute;
+  inset: 2.5% 5.33%;
+  overflow: hidden;
+  border-radius: 12% / 5.6%;
+  background: #fff;
+  color: #000;
+  container-type: inline-size;
+}
+
+/* Sizes in cqw follow iOS points on a 402 pt wide screen, so the bar scales with the device. */
+.statusBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 13.5cqw;
+  padding: 1cqw 7cqw 0 8cqw;
+}
+
+.clock {
+  padding: 0.6cqw 2.4cqw;
+  border-radius: 99px;
+  background: #ff3b30;
+  color: #fff;
+  font-size: 4.2cqw;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.indicators {
+  display: flex;
+  align-items: center;
+  gap: 1.5cqw;
+}
+
+.indicators svg {
+  height: 3cqw;
+  fill: currentColor;
+}
+
+.indicators b {
+  font-size: 3.4cqw;
+  font-weight: 600;
+}
+
+/* The recording is the shop page below the status bar, 402×820 pt. */
+.screen video {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.bezel {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+@media (max-width: 900px) {
+  .welcome { grid-template-columns: 1fr; gap: 40px; padding-top: 0; }
+  .title { font-size: 34px; }
+  .steps { margin-top: 24px; font-size: 17px; }
+  .cta { justify-self: stretch; justify-content: center; margin-top: 28px; }
+  .device { width: 260px; }
+}
+
+@media (max-width: 560px) {
+  .title { font-size: 30px; }
+}

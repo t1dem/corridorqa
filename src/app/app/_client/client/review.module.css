@@ -1,0 +1,56 @@
+.verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.verdict svg {
+  flex: none;
+}
+
+.actions {
+  display: grid;
+  gap: 10px;
+}
+
+.note {
+  min-height: 0;
+  resize: vertical;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.large {
+  min-height: 40px;
+  padding: 0 18px;
+  font-size: 15px;
+}
+
+.addNote {
+  margin-left: auto;
+}
+
+.error {
+  color: var(--bad);
+  font-size: 13.5px;
+}
+
+@media (max-width: 760px) {
+  .buttons > :first-child {
+    flex: 1 1 100%;
+  }
+
+  .buttons > * {
+    flex: 1;
+  }
+
+  .addNote {
+    margin-left: 0;
+  }
+}

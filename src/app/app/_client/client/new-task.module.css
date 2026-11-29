@@ -1,0 +1,422 @@
+/* New task: three sections, a short heading on the left and the fields on the right, like a settings page. */
+
+.title {
+  margin-bottom: 8px;
+  font-size: 30px;
+  line-height: 1.15;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+
+/* Fields on the left, a sticky preview of what the tester gets on the right. */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  align-items: start;
+  gap: 64px;
+  margin-top: 32px;
+}
+
+.fields {
+  display: grid;
+  gap: 48px;
+  min-width: 0;
+}
+
+.section {
+  display: grid;
+  align-content: start;
+  gap: 20px;
+}
+
+.sectionHead {
+  display: grid;
+  gap: 4px;
+}
+
+.sectionTitle {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.sectionText {
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.layout :global(input) {
+  min-height: 42px;
+  padding: 0 12px;
+  font-size: 15px;
+}
+
+/* Steps: numbered rows that read like the checklist the tester gets. */
+.steps {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.stepList {
+  display: grid;
+  width: 100%;
+  gap: 6px;
+  list-style: none;
+}
+
+.step {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.stepNumber {
+  position: absolute;
+  left: 12px;
+  width: 16px;
+  color: var(--ink-3);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.layout .stepInput {
+  width: 100%;
+  padding: 0 40px 0 38px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+}
+
+.stepInput::placeholder {
+  color: var(--placeholder);
+}
+
+.stepInput:hover {
+  border-color: var(--ink-3);
+}
+
+.stepInput:focus {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.stepRemove {
+  position: absolute;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink-3);
+  font-size: 18px;
+  opacity: 0;
+  transition: opacity 0.15s var(--ease), color 0.15s var(--ease);
+}
+
+.step:hover .stepRemove,
+.stepRemove:focus-visible {
+  opacity: 1;
+}
+
+.stepRemove:hover {
+  color: var(--ink);
+}
+
+.addStep {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 500;
+  transition: color 0.15s var(--ease);
+}
+
+.addStep span {
+  width: 16px;
+  margin-left: 12px;
+  font-size: 17px;
+  text-align: center;
+}
+
+.addStep:hover {
+  color: var(--ink);
+}
+
+/* Choice tiles. Selected: an ink outline, the same for every choice on the page. */
+.tile {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 2px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+  transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease);
+}
+
+.tile:hover:not(:disabled):not(.on) {
+  border-color: var(--ink-3);
+}
+
+.tile:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.on {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+
+.tileTitle {
+  font-weight: 600;
+}
+
+.tileText {
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--ink-2);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.countries {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.flag {
+  margin-bottom: 8px;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.rewards {
+  display: flex;
+  gap: 8px;
+}
+
+.reward {
+  min-width: 96px;
+  justify-items: center;
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.option {
+  position: relative;
+  padding: 14px 44px 14px 16px;
+}
+
+.option .tileText {
+  white-space: normal;
+}
+
+.radio {
+  position: absolute;
+  top: 15px;
+  right: 14px;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+  transition: border 0.15s var(--ease);
+}
+
+.on .radio {
+  border: 5.5px solid var(--ink);
+}
+
+/* Preview: the globe sits on a sunk stage, the task reads like the tester's page under it. */
+.aside {
+  position: sticky;
+  top: 80px;
+  display: grid;
+  gap: 12px;
+}
+
+.preview {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) + 4px);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+
+.previewStage {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  padding: 16px 0 14px;
+  background: var(--sunk);
+}
+
+.previewLabel {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.globe {
+  display: block;
+  width: 250px;
+  aspect-ratio: 1;
+  cursor: grab;
+  touch-action: none;
+}
+
+.globe:active {
+  cursor: grabbing;
+}
+
+.place {
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.previewBody {
+  display: grid;
+  gap: 18px;
+  padding: 20px 22px 22px;
+}
+
+.previewTitle {
+  font-size: 18px;
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+
+.previewHost {
+  margin-top: 2px;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.previewSteps {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  list-style: none;
+  counter-reset: step;
+}
+
+.previewSteps li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  counter-increment: step;
+}
+
+.previewSteps li::before {
+  content: counter(step);
+  color: var(--ink-3);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.previewPay {
+  display: grid;
+  gap: 2px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.payLocal {
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+}
+
+.payNote {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.previewTitle.empty,
+.previewHost.empty,
+.previewSteps .empty {
+  color: var(--ink-3);
+}
+
+.publish {
+  width: 100%;
+  min-height: 48px;
+  font-size: 15px;
+}
+
+@media (max-width: 960px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+  }
+
+  .aside {
+    position: static;
+  }
+
+  .globe {
+    width: 200px;
+  }
+}
+
+@media (max-width: 760px) {
+  .title {
+    font-size: 26px;
+  }
+
+  .countries {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .reward {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .stepRemove {
+    opacity: 1;
+  }
+}

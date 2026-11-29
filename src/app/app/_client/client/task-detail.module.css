@@ -1,0 +1,385 @@
+/* Task page: one column. Header with status and facts, then whatever needs you (video, recording, search), then the brief. */
+
+.page {
+  max-width: 920px;
+  margin: 0 auto;
+}
+
+.bar {
+  margin-bottom: 20px;
+}
+
+.backArrow {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.barError {
+  color: var(--bad);
+  font-size: 13.5px;
+}
+
+.head {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 28px;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.title {
+  font-size: 30px;
+  line-height: 1.15;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  color: var(--ink-2);
+}
+
+.meta strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.metaLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+
+.metaLink:hover {
+  color: var(--ink);
+  text-decoration-color: var(--ink);
+}
+
+/* Video waiting for a decision */
+
+.review {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 32px;
+  margin-bottom: 40px;
+  padding: 24px;
+  border: 1px solid var(--warn-line);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: 0 0 0 4px var(--warn-soft);
+}
+
+.phone {
+  display: grid;
+  place-items: center;
+  align-self: start;
+  aspect-ratio: 9 / 19.5;
+  overflow: hidden;
+  border: 6px solid #111;
+  border-radius: 32px;
+  background: #111;
+}
+
+.phone video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.phoneSmall {
+  border-width: 4px;
+  border-radius: 22px;
+}
+
+.noVideo {
+  color: #aaa;
+  font-size: 13px;
+}
+
+.reviewBody {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.reviewWho {
+  color: var(--ink-2);
+}
+
+.reviewWho strong {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.say {
+  display: grid;
+  gap: 4px;
+}
+
+.say h3 {
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.say blockquote {
+  margin: 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--ink-2);
+}
+
+.reviewActions {
+  margin-top: auto;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.checks ul {
+  display: grid;
+  gap: 10px;
+  list-style: none;
+}
+
+.check {
+  display: flex;
+  gap: 10px;
+}
+
+.check > span:first-child {
+  display: grid;
+  flex: none;
+  padding-top: 2px;
+}
+
+.checkLabel {
+  display: block;
+  font-weight: 500;
+}
+
+.checkDetail {
+  display: block;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.passed summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  list-style: none;
+}
+
+.passed summary::-webkit-details-marker {
+  display: none;
+}
+
+.passed summary::before {
+  content: "▸";
+  font-size: 11px;
+  transition: transform 0.15s var(--ease);
+}
+
+.passed[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.passed summary:hover {
+  color: var(--ink);
+}
+
+.passed ul {
+  margin-top: 12px;
+}
+
+.checks ul + .passed {
+  margin-top: 12px;
+}
+
+/* Recording / searching */
+
+.state {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 40px;
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.state p {
+  max-width: 64ch;
+  color: var(--ink-2);
+}
+
+.state .copy {
+  justify-self: start;
+}
+
+.stateProgress {
+  border-color: var(--blue-line);
+}
+
+.stateTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  font-size: 16px;
+}
+
+.stateTop strong {
+  font-weight: 650;
+}
+
+.stateTime {
+  color: var(--ink-2);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.meter {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--track);
+}
+
+.meterFill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 1s linear;
+}
+
+.code {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--sunk);
+  color: var(--ink);
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 0.92em;
+}
+
+/* Brief, payment, earlier videos */
+
+.block {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 40px;
+}
+
+.steps {
+  display: grid;
+  gap: 10px;
+  padding: 0;
+  counter-reset: step;
+  list-style: none;
+}
+
+.steps li {
+  display: flex;
+  gap: 12px;
+  counter-increment: step;
+  font-size: 15px;
+}
+
+.steps li::before {
+  content: counter(step);
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--sunk);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.payout {
+  display: grid;
+  gap: 8px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.payoutMain {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.payoutLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  font-size: 13.5px;
+}
+
+.payoutError {
+  color: var(--bad);
+}
+
+.past {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 24px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.muted {
+  color: var(--ink-2);
+}
+
+.footNote {
+  color: var(--ink-2);
+}
+
+@media (max-width: 760px) {
+  .title {
+    font-size: 24px;
+  }
+
+  .review {
+    grid-template-columns: 1fr;
+    gap: 20px;
+    padding: 16px;
+  }
+
+  .review .phone {
+    width: min(190px, 56%);
+    justify-self: center;
+  }
+
+  .past {
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 14px;
+    padding: 14px;
+  }
+}
