@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { stringToHex } from "viem";
 import { IconCheck, IconCopy, IconExternal, IconPause } from "@/components/icons";
 import { celoscanTxUrl, type CorridorSymbol } from "@/lib/celo-config";
-import { connectBrowserWallet } from "@/lib/firebase";
+import { connectBrowserWallet, ensureBrowserWalletOnCelo } from "@/lib/firebase";
 import { useBackend, type ClientBalance, type LedgerEntry, type Policy, type TaskSummary, type WalletLinkChallenge } from "../data/backend";
 import { CORRIDORS, errorMessage, marketFor, shortAddress, shortDate } from "../data/format";
 import { formatUsd } from "../data/money";
@@ -119,6 +119,7 @@ function AddFunds({ balance }: { balance: ClientBalance }) {
     let signature = "preview";
     if (!preview || wallet) {
       if (!wallet) throw new Error("No browser wallet found.");
+      await ensureBrowserWalletOnCelo(wallet);
       const signed = await wallet.request({ method: "personal_sign", params: [stringToHex(challenge.message), challenge.address] });
       if (typeof signed !== "string") throw new Error("The wallet didn’t return a signature.");
       signature = signed;
@@ -190,7 +191,7 @@ function Deposit({ from, to }: { from: string; to: string | null }) {
 
   return (
     <>
-      <p>Send only from <span className={s.mono}>{shortAddress(from)}</span>. Money from any other wallet can’t be matched to you.</p>
+      <p>Send USD₮ on Celo only from <span className={s.mono}>{shortAddress(from)}</span>. Money from another wallet or chain can’t be matched to you.</p>
       <div className={css.address}>
         <span className={s.mono}>{to}</span>
         <Button size="small" onClick={() => void navigator.clipboard.writeText(to).then(() => setCopied(true))}>
