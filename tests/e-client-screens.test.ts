@@ -132,3 +132,12 @@ test("owner task detail returns the tester wallet only with its payout", async (
   assert.equal("testerWallet" in paidOut, true);
   assert.equal(paidOut.testerWallet, wallet);
 });
+
+test("owner task detail carries the nonce of the claim each video used", async (t) => {
+  configure(t);
+  const detail = await callHandler(api.tasks.getMineById, getMineById, ownerDetailCtx(detailRows()), { taskId });
+  const older = detail.submissions.find((entry) => entry._id === oldSubmissionId);
+  const current = detail.submissions.find((entry) => entry._id === newSubmissionId);
+  assert.equal(older?.claimNonce, "CQ-OLD-0000");
+  assert.equal(current?.claimNonce, "CQ-NEW-0000");
+});

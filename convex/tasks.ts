@@ -80,14 +80,16 @@ export const getMineById = query({
       getTaskPayout(ctx, taskId),
     ]);
     const submissionsWithUrls = await Promise.all(submissions.map(async (submission) => {
-      const [videoUrl, screenshotUrl] = await Promise.all([
+      const [videoUrl, screenshotUrl, claim] = await Promise.all([
         ctx.storage.getUrl(submission.videoStorageId),
         submission.screenshotStorageId ? ctx.storage.getUrl(submission.screenshotStorageId) : null,
+        ctx.db.get("claims", submission.claimId),
       ]);
       const { testerWallet, ...ownerSubmission } = submission;
       return {
         ...ownerSubmission,
         ...(payout?.submissionId === submission._id ? { testerWallet } : {}),
+        ...(claim ? { claimNonce: claim.nonce } : {}),
         videoUrl,
         screenshotUrl,
       };

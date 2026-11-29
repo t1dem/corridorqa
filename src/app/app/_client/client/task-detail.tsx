@@ -111,7 +111,7 @@ function Report({ task, detail }: { task: TaskBase; detail: TaskDetail | undefin
   const stateShown = shown?.verdictStatus !== "pending" && !waiting;
   // Proofs only earn space when one of them didn't pass.
   const doubtful = shown && shown.verdictStatus !== "pending"
-    ? proofsOf(shown, task.activeClaim?.nonce).filter((proof) => proof.passed !== true) : [];
+    ? proofsOf(shown, shown.claimNonce).filter((proof) => proof.passed !== true) : [];
   const payout = detail?.payout ?? null;
   const payoutFailed = payout?.status === "failed";
   const paymentSubmission = payout
