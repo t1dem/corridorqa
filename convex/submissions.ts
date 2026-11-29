@@ -44,15 +44,6 @@ function validateRecipient(wallet: string) {
   return recipient;
 }
 
-export const generateUploadUrl = mutation({
-  args: {},
-  handler: async (ctx) => {
-    const user = await requireUser(ctx);
-    await consumeEvidenceLimit(ctx, `upload:${user._id}`, 15, Date.now());
-    return ctx.storage.generateUploadUrl();
-  },
-});
-
 export const generateUploadUrlForClaim = mutation({
   args: claimAccessArgs,
   handler: async (ctx, args) => {
