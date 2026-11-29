@@ -97,6 +97,18 @@ export type PayoutChainCheck =
   | { kind: "unsent" }
   | { kind: "pending" };
 
+export function previewPayoutMinimumFailure(params: {
+  corridor: CorridorSymbol;
+  previewLocalAmount?: number;
+  buyAmountRaw: string | bigint;
+  attempt?: number;
+}): string | undefined {
+  if ((params.attempt ?? 0) > 1 || params.previewLocalAmount === undefined) return undefined;
+  return meetsPreviewPayoutMinimum(params.corridor, params.previewLocalAmount, params.buyAmountRaw)
+    ? undefined
+    : "The rate dropped below the amount shown to the tester. Retry to pay at the current rate.";
+}
+
 export async function checkPayoutOnChain(params: {
   chain: SettlementChainReader;
   corridor: CorridorSymbol;
@@ -221,9 +233,10 @@ export const settle = internalAction({
         if (error instanceof TextileQuoteTooLowError) throw new SettlementFailure(error.message);
         throw error;
       });
-      if (payout.localAmount !== undefined && !meetsPreviewPayoutMinimum(corridor, payout.localAmount, quote.buyAmountRaw)) {
-        throw new SettlementFailure("Textile quoted a rate below the amount shown to the tester. You can retry this payout.");
-      }
+      const previewFailure = previewPayoutMinimumFailure({
+        corridor, previewLocalAmount: payout.localAmount, buyAmountRaw: quote.buyAmountRaw, attempt: payout.attempt,
+      });
+      if (previewFailure) throw new SettlementFailure(previewFailure);
       const takerPaysRaw = BigInt(quote.takerPaysRaw);
       failureReason = "Could not prepare the atomic payout from the Textile quote.";
       const allowance = await publicClient.readContract({

@@ -9,7 +9,7 @@ import { api, internal } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 import type { ActionCtx, MutationCtx } from "../convex/_generated/server";
 import { defaultWalletPolicy, WEEK_MS } from "../convex/lib/policy";
-import { checkPayoutOnChain, reconcileRetryDelay, settle } from "../convex/payoutSettlement";
+import { checkPayoutOnChain, previewPayoutMinimumFailure, reconcileRetryDelay, settle } from "../convex/payoutSettlement";
 import { CELO_CONTRACTS, CORRIDOR_TOKENS } from "../src/lib/celo-config";
 import { verifySettlementReceipt } from "../src/lib/settlement";
 import {
@@ -131,7 +131,7 @@ function fixture(initial: Partial<Doc<"payouts">> = {}) {
   return { ctx, row, task, policy, payouts, jobs, balance };
 }
 
-test("firm quotes cannot fall below the corridor floor or the preview shown to the tester", () => {
+test("firm quotes enforce the corridor floor and limit preview slippage to the first attempt", () => {
   const treasury = "0x1111111111111111111111111111111111111111" as Address;
   const maker = "0x3333333333333333333333333333333333333333" as Address;
   const orderAbi = parseAbiParameters(
@@ -181,8 +181,17 @@ test("firm quotes cannot fall below the corridor floor or the preview shown to t
     () => validateFirmQuote(response, { corridor: "IDRX", sellAmountRaw: 1_200_000n, taker: treasury, maxTakerPaysRaw: 1_200_000n }),
     (error: unknown) => error instanceof TextileQuoteTooLowError && error.message === TEXTILE_QUOTE_TOO_LOW,
   );
+  const belowPreview = "7599999999999999999";
   assert.equal(meetsPreviewPayoutMinimum("wBRL", 8, "7600000000000000000"), true);
-  assert.equal(meetsPreviewPayoutMinimum("wBRL", 8, "7599999999999999999"), false);
+  assert.equal(meetsPreviewPayoutMinimum("wBRL", 8, belowPreview), false);
+  assert.equal(
+    previewPayoutMinimumFailure({ corridor: "wBRL", previewLocalAmount: 8, buyAmountRaw: belowPreview, attempt: 1 }),
+    "The rate dropped below the amount shown to the tester. Retry to pay at the current rate.",
+  );
+  assert.equal(
+    previewPayoutMinimumFailure({ corridor: "wBRL", previewLocalAmount: 8, buyAmountRaw: belowPreview, attempt: 2 }),
+    undefined,
+  );
 });
 
 test("receipt accounting includes the USDT relay fee that left the treasury", () => {
