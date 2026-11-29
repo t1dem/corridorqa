@@ -308,6 +308,16 @@ test("vision timecodes are bounded by the MP4 duration even when the submitted d
   assert.deepEqual((await run(6)).stepResults, [{ step: 0, passed: null }]);
 });
 
+test("claim network attestation fails closed when server config is missing", async (t) => {
+  setEnv(t, { NEXT_PUBLIC_CONVEX_URL: undefined, TESTER_VERIFICATION_SECRET: undefined });
+  t.mock.method(globalThis, "fetch", async () => { throw new Error("Unexpected network call"); });
+  const url = "https://example.test/api/tester/network?claim=1";
+  const response = await readTesterNetwork(new Request(url, { headers: { Authorization: "Bearer firebase-token" } }));
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: "Network attestation is unavailable." });
+  assert.equal((await readTesterNetwork(new Request("https://example.test/api/tester/network"))).status, 200);
+});
+
 test("the claim network route signs a short-lived country observation for the Firebase account", async (t) => {
   setEnv(t, {
     NEXT_PUBLIC_CONVEX_URL: "https://test.convex.cloud",

@@ -25,7 +25,9 @@ export async function GET(request: Request) {
   if (new URL(request.url).searchParams.has("claim")) {
     const secret = process.env.TESTER_VERIFICATION_SECRET?.trim();
     const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL?.trim();
-    if (!secret || !convexUrl) return Response.json(result, { headers });
+    if (!secret || !convexUrl) {
+      return Response.json({ error: "Network attestation is unavailable." }, { status: 503, headers });
+    }
     const token = request.headers.get("authorization")?.match(/^Bearer (\S+)$/i)?.[1];
     if (!token) return Response.json({ error: "Sign in to check your network." }, { status: 401, headers });
     const client = new ConvexHttpClient(convexUrl, { auth: token, logger: false });
