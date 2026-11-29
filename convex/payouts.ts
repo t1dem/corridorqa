@@ -68,8 +68,8 @@ export const listPaidProofs = query({
       .withIndex("by_status_updatedAt", (q) => q.eq("status", "paid"))
       .order("desc")
       .take(50);
-    return payouts.flatMap(({ txHash, corridor, rewardUsdt, spentUsdt, localAmount, attributionTagVerified, updatedAt }) =>
-      txHash ? [{ txHash, corridor, rewardUsdt, spentUsdt, localAmount, attributionTagVerified, settledAt: updatedAt }] : [],
+    return payouts.flatMap(({ txHash, corridor, rewardUsdt, spentUsdt, relayFeeUsdt, localAmount, attributionTagVerified, updatedAt }) =>
+      txHash ? [{ txHash, corridor, rewardUsdt, spentUsdt, relayFeeUsdt, localAmount, attributionTagVerified, settledAt: updatedAt }] : [],
     );
   },
 });
@@ -185,6 +185,7 @@ export const finishPaid = internalMutation({
     txHash: v.string(),
     localAmount: v.number(),
     spentUsdt: v.number(),
+    relayFeeUsdt: v.optional(v.number()),
     fxRate: v.number(),
     ripioUrl: v.optional(v.string()),
     attributionTagVerified: v.boolean(),

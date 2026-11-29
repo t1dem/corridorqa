@@ -1,6 +1,6 @@
 import { deserializeSession, signerFromPrivateKey, type SerializedSession } from "@altananetwork/sdk";
 import { erc20Abi, formatUnits, isAddress, parseEventLogs, type Address, type Hex, type TransactionReceipt } from "viem";
-import { buildRipioOffRampUrl, CORRIDOR_TOKENS, USDT_DECIMALS, type CorridorSymbol } from "./celo-config";
+import { buildRipioOffRampUrl, CELO_CONTRACTS, CORRIDOR_TOKENS, USDT_DECIMALS, type CorridorSymbol } from "./celo-config";
 import type { TextileFirmQuote } from "./textile-fx";
 
 export function restoreSettlementSession(saved: SerializedSession, privateKey: Hex, walletAddress: Address) {
@@ -14,7 +14,7 @@ export function restoreSettlementSession(saved: SerializedSession, privateKey: H
 
 export function verifySettlementReceipt(params: {
   receipt: TransactionReceipt;
-  quote: TextileFirmQuote;
+  quote: Pick<TextileFirmQuote, "buyAmountRaw" | "takerPaysRaw" | "taker">;
   corridor: CorridorSymbol;
   recipient: Address;
 }) {
@@ -31,8 +31,16 @@ export function verifySettlementReceipt(params: {
     throw new Error(`Celo receipt ${receipt.transactionHash} does not confirm the expected payout. Check it before retrying.`);
   }
 
+  const takerPaysRaw = BigInt(quote.takerPaysRaw);
+  const usdtOutRaw = parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs: receipt.logs }).reduce(
+    (sum, log) => log.address.toLowerCase() === CELO_CONTRACTS.USDT.toLowerCase() &&
+      log.args.from.toLowerCase() === quote.taker.toLowerCase() ? sum + log.args.value : sum,
+    0n,
+  );
+  const relayFeeRaw = usdtOutRaw - takerPaysRaw;
   const humanLocal = formatUnits(buyAmountRaw, token.decimals);
-  const spentUsdt = formatUnits(BigInt(quote.takerPaysRaw), USDT_DECIMALS);
+  const spentUsdt = formatUnits(takerPaysRaw, USDT_DECIMALS);
+  const relayFeeUsdt = formatUnits(relayFeeRaw, USDT_DECIMALS);
   const ripioUrl = buildRipioOffRampUrl({ corridor, humanAmount: humanLocal, recipientAddress: recipient });
-  return { humanLocal, spentUsdt, ripioUrl };
+  return { humanLocal, spentUsdt, relayFeeUsdt, relayFeeRaw, ripioUrl };
 }

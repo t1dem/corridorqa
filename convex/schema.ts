@@ -234,6 +234,7 @@ export default defineSchema({
     error: v.optional(v.string()),
     failureReason: v.optional(v.string()),
     spentUsdt: v.optional(v.number()),
+    relayFeeUsdt: v.optional(v.number()),
     attributionTagVerified: v.optional(v.boolean()),
     createdAt: v.number(),
     updatedAt: v.number(),

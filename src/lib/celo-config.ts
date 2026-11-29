@@ -21,6 +21,7 @@ export const CELO_CONTRACTS = {
 
 export const USDT_DECIMALS = 6;
 export const MAX_PER_MISSION_USDT_RAW = 2_000_000n;
+export const MAX_RELAY_FEE_USDT_RAW = 250_000n;
 export const DEFAULT_WEEKLY_CAP_USDT_RAW = 10_000_000n;
 
 export type CorridorSymbol = "wBRL" | "cNGN" | "IDRX" | "wCOP" | "wARS";

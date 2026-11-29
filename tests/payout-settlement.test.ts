@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getFunctionName, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "convex/server";
+import { encodeEventTopics, numberToHex, parseAbiItem, type Address, type TransactionReceipt } from "viem";
 import { api, internal } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 import type { ActionCtx, MutationCtx } from "../convex/_generated/server";
 import { defaultWalletPolicy, WEEK_MS } from "../convex/lib/policy";
 import { settle } from "../convex/payoutSettlement";
+import { CELO_CONTRACTS, CORRIDOR_TOKENS } from "../src/lib/celo-config";
+import { verifySettlementReceipt } from "../src/lib/settlement";
 import {
   expireAttempt, finishFailed, finishPaid, getForSettlement, listPaidProofs, markLegacyUnscheduled, recordRelayResult, retry, startAttempt, startSend,
 } from "../convex/payouts";
@@ -97,6 +100,40 @@ function fixture(initial: Partial<Doc<"payouts">> = {}) {
   return { ctx, row, task, policy, payouts, jobs, balance };
 }
 
+test("receipt accounting includes the USDT relay fee that left the treasury", () => {
+  const treasury = "0x1111111111111111111111111111111111111111" as Address;
+  const recipient = "0x2222222222222222222222222222222222222222" as Address;
+  const maker = "0x3333333333333333333333333333333333333333" as Address;
+  const relay = "0x4444444444444444444444444444444444444444" as Address;
+  const transferEvent = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
+  const transferLog = (address: Address, from: Address, to: Address, value: bigint) => ({
+    address,
+    topics: encodeEventTopics({ abi: [transferEvent], eventName: "Transfer", args: { from, to } }),
+    data: numberToHex(value, { size: 32 }),
+  });
+  const buyAmountRaw = 7_500_000_000_000_000_000n;
+  const receipt = {
+    status: "success",
+    transactionHash: txHash,
+    logs: [
+      transferLog(CORRIDOR_TOKENS.wBRL.address, treasury, recipient, buyAmountRaw),
+      transferLog(CELO_CONTRACTS.USDT, treasury, maker, 1_400_000n),
+      transferLog(CELO_CONTRACTS.USDT, treasury, relay, 200_000n),
+      transferLog(CELO_CONTRACTS.USDT, maker, relay, 999_999n),
+    ],
+  } as unknown as TransactionReceipt;
+
+  const result = verifySettlementReceipt({
+    receipt,
+    quote: { taker: treasury, buyAmountRaw: buyAmountRaw.toString(), takerPaysRaw: "1400000" },
+    corridor: "wBRL",
+    recipient,
+  });
+  assert.equal(result.spentUsdt, "1.4");
+  assert.equal(result.relayFeeUsdt, "0.2");
+  assert.equal(result.relayFeeRaw, 200_000n);
+});
+
 test("only one invocation claims an attempt and crosses the send boundary", async () => {
   const { ctx, row, task, balance } = fixture();
   assert.equal(await callHandler(internal.payouts.startAttempt, startAttempt, ctx, attempt), true);
@@ -106,7 +143,7 @@ test("only one invocation claims an attempt and crosses the send boundary", asyn
   assert.ok(row.sendStartedAt);
   await callHandler(internal.payouts.recordRelayResult, recordRelayResult, ctx, { ...attempt, callsId: "bundle", txHash });
   await callHandler(internal.payouts.finishPaid, finishPaid, ctx, {
-    ...attempt, txHash, localAmount: 7.5, spentUsdt: 1.5, fxRate: 5, attributionTagVerified: true,
+    ...attempt, txHash, localAmount: 7.5, spentUsdt: 1.5, relayFeeUsdt: 0.2, fxRate: 5, attributionTagVerified: true,
   });
   assert.equal(row.status, "paid");
   assert.equal(row.txHash, txHash);
@@ -117,8 +154,8 @@ test("only one invocation claims an attempt and crosses the send boundary", asyn
 
   const [proof] = await callHandler(api.payouts.listPaidProofs, listPaidProofs, ctx, {});
   assert.deepEqual(proof, {
-    txHash, corridor: "wBRL", rewardUsdt: 1.5, spentUsdt: 1.5, localAmount: 7.5, attributionTagVerified: true,
-    settledAt: row.updatedAt,
+    txHash, corridor: "wBRL", rewardUsdt: 1.5, spentUsdt: 1.5, relayFeeUsdt: 0.2, localAmount: 7.5,
+    attributionTagVerified: true, settledAt: row.updatedAt,
   });
 });
 

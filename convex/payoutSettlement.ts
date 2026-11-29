@@ -11,6 +11,7 @@ import {
 } from "../src/lib/altana-policy";
 import {
   CELO_CONTRACTS, CELO_RPC_OPTIONS, CELO_RPC_URL, getActiveAttributionTag, isTransactionHash, MAX_PER_MISSION_USDT_RAW,
+  MAX_RELAY_FEE_USDT_RAW,
 } from "../src/lib/celo-config";
 import { restoreSettlementSession, verifySettlementReceipt } from "../src/lib/settlement";
 import { checkRecipientHygiene } from "../src/lib/sybil-check";
@@ -120,6 +121,9 @@ export const settle = internalAction({
       if (fee.fundedFromChainId !== undefined || fee.feeToken.toLowerCase() !== CELO_CONTRACTS.USDT.toLowerCase()) {
         throw new SettlementFailure("Altana did not quote a USDT fee on Celo.");
       }
+      if (fee.fee > MAX_RELAY_FEE_USDT_RAW) {
+        throw new SettlementFailure("Altana quoted a relay fee above the safety cap. You can retry this payout.");
+      }
       if (fee.feeTokenDeficit > 0n || balance < takerPaysRaw + fee.fee) {
         throw new SettlementFailure("The treasury has insufficient USDT for the payout and relay fee.");
       }
@@ -136,6 +140,7 @@ export const settle = internalAction({
       if (!await ctx.runMutation(internal.payouts.startSend, args)) return;
 
       // From this point, a lost relay response could hide a submitted payment.
+      // execute re-prepares the intent, so the quote-time cap is a sanity gate and the onchain weekly cap is the hard bound.
       const execution = await client.execute({ ...intent, noWait: true });
       callsId = execution.callsId;
       knownHash = execution.transactionHash;
@@ -150,10 +155,14 @@ export const settle = internalAction({
       if (!confirmed || !txHash) throw new Error("Altana did not confirm the payout.");
 
       const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash, timeout: 15_000, checkReplacement: false });
-      const { humanLocal, spentUsdt, ripioUrl } = verifySettlementReceipt({ receipt, quote, corridor, recipient });
+      const { humanLocal, spentUsdt, relayFeeUsdt, relayFeeRaw, ripioUrl } = verifySettlementReceipt({ receipt, quote, corridor, recipient });
+      if (relayFeeRaw > MAX_RELAY_FEE_USDT_RAW) {
+        console.error("Confirmed payout exceeded the relay fee safety cap", txHash, relayFeeUsdt);
+      }
       const tag = await verifyTx({ client: publicClient, hash: txHash }).catch(() => null);
       await ctx.runMutation(internal.payouts.finishPaid, {
         ...args, txHash, localAmount: Number(humanLocal), spentUsdt: Number(spentUsdt),
+        relayFeeUsdt: Number(relayFeeUsdt),
         fxRate: Number(humanLocal) / Number(spentUsdt), ripioUrl: ripioUrl ?? undefined,
         attributionTagVerified: tag?.codes.includes(attributionTag) ?? false,
       });
