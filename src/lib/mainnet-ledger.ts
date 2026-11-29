@@ -2,97 +2,22 @@ import { startOfSpendPeriod } from "@altananetwork/sdk";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { isAddress, zeroAddress, type Address, type Hex } from "viem";
-import { isTransactionHash, type CorridorSymbol } from "./celo-config";
-import { z } from "zod";
+import { type Address } from "viem";
 import { usdtToRaw } from "./textile-fx";
+import {
+  createDefaultLedger,
+  getConfiguredTreasuryWalletAddress,
+  mainnetLedgerSchema,
+  type MainnetLedger,
+  type MainnetSettlementProof,
+  type MainnetX402Proof,
+} from "./mainnet-ledger-core";
 
-export interface MainnetSettlementProof {
-  id: string;
-  missionId: string;
-  missionTitle: string;
-  testerHandle: string;
-  recipientAddress: Address;
-  corridor: CorridorSymbol;
-  usdtSpent: string;
-  localAmountPaid: string;
-  txHash: Hex;
-  rfqId: string;
-  attributionTagVerified: boolean;
-  attributionCodes: string[];
-  ripioUrl?: string | null;
-  x402Receipt?: string;
-  settledAt: string;
-}
-
-export interface MainnetX402Proof {
-  id: string;
-  endpoint: string;
-  capability: string;
-  amountUsdt: string;
-  walletAddress?: Address;
-  txOrReceipt: string;
-  executedAt: string;
-}
-
-export interface MainnetLedger {
-  schemaVersion: 1;
-  network: "celo-mainnet";
-  chainId: 42220;
-  attributionTag: string;
-  altanaWalletAddress: Address;
-  erc8004AgentId?: string;
-  erc8004TxHash?: Hex;
-  sessionGrantTxHash?: Hex;
-  sessionKeyId?: Hex;
-  sessionKeyHash?: Hex;
-  sessionRevokeTxHash?: Hex;
-  namedUser: {
-    projectName: string;
-    builderHandle: string;
-    targetUrl: string;
-    problemStatement: string;
-    outcomeEvidenceUrl?: string;
-    outcomeSummary: string;
-  };
-  settlements: MainnetSettlementProof[];
-  x402Calls: MainnetX402Proof[];
-  updatedAt: string;
-}
+export { createDefaultLedger } from "./mainnet-ledger-core";
+export type { MainnetLedger, MainnetSettlementProof, MainnetX402Proof } from "./mainnet-ledger-core";
 
 const LEDGER_PATH = path.resolve(process.cwd(), "data/mainnet-ledger.json");
 const MAX_LEDGER_BYTES = 4 * 1024 * 1024;
-const hash = z.custom<Hex>((value) => typeof value === "string" && isTransactionHash(value));
-const address = z.custom<Address>((value) => typeof value === "string" && isAddress(value, { strict: false }) && value.toLowerCase() !== zeroAddress);
-const ledgerSchema = z.object({
-  schemaVersion: z.literal(1),
-  network: z.literal("celo-mainnet"),
-  chainId: z.literal(42220),
-  attributionTag: z.string(),
-  altanaWalletAddress: address,
-  erc8004AgentId: z.string().optional(),
-  erc8004TxHash: hash.optional(),
-  sessionGrantTxHash: hash.optional(),
-  sessionKeyId: hash.optional(),
-  sessionKeyHash: hash.optional(),
-  sessionRevokeTxHash: hash.optional(),
-  namedUser: z.object({
-    projectName: z.string(), builderHandle: z.string(), targetUrl: z.string(), problemStatement: z.string(),
-    outcomeEvidenceUrl: z.string().optional(), outcomeSummary: z.string(),
-  }),
-  settlements: z.array(z.object({
-    id: z.string(), missionId: z.string(), missionTitle: z.string(), testerHandle: z.string(), recipientAddress: address,
-    corridor: z.enum(["wBRL", "cNGN", "IDRX", "wCOP", "wARS"]), usdtSpent: z.string(), localAmountPaid: z.string(),
-    txHash: hash, rfqId: z.string(), attributionTagVerified: z.boolean(), attributionCodes: z.array(z.string()),
-    ripioUrl: z.string().nullish(), x402Receipt: z.string().optional(), settledAt: z.string(),
-  })),
-  x402Calls: z.array(z.object({
-    id: z.string(), endpoint: z.string(), capability: z.string(), amountUsdt: z.string(), walletAddress: address.optional(),
-    txOrReceipt: z.string(), executedAt: z.string(),
-  })),
-  updatedAt: z.string(),
-});
-
 function loadLedger(): MainnetLedger {
   let file: number;
   try {
@@ -104,31 +29,10 @@ function loadLedger(): MainnetLedger {
   try {
     const info = fs.fstatSync(file);
     if (!info.isFile() || info.size > MAX_LEDGER_BYTES) throw new Error("Invalid mainnet ledger size.");
-    return ledgerSchema.parse(JSON.parse(fs.readFileSync(file, "utf8")));
+    return mainnetLedgerSchema.parse(JSON.parse(fs.readFileSync(file, "utf8")));
   } finally {
     fs.closeSync(file);
   }
-}
-
-export function createDefaultLedger(): MainnetLedger {
-  return {
-    schemaVersion: 1,
-    network: "celo-mainnet",
-    chainId: 42220,
-    attributionTag: "celo_15daba53aafd",
-    altanaWalletAddress: "0x62bfeAD13858189E62BFE427b0f0b387eEb25450",
-    namedUser: {
-      projectName: "MiniPay / Celo Mobile Checkout Pilot",
-      builderHandle: "Pending Named User onboarding",
-      targetUrl: "https://corridorqa.vercel.app",
-      problemStatement:
-        "Verify real-device mobile checkout rendering, local pricing, and onboarding latency across Brazil, Nigeria, and Indonesia before release.",
-      outcomeSummary: "Ready for funded mainnet pilot runs.",
-    },
-    settlements: [],
-    x402Calls: [],
-    updatedAt: new Date().toISOString(),
-  };
 }
 
 export function readMainnetLedger(options?: { failOnInvalid?: boolean }): MainnetLedger {
@@ -169,10 +73,7 @@ export function readWeeklyX402Spend(wallet: Address, now = Date.now()): bigint {
 }
 
 export function getTreasuryWalletAddress(ledger?: MainnetLedger): Address {
-  const configured = process.env.ALTANA_WALLET_ADDRESS?.trim();
-  return configured && isAddress(configured, { strict: false }) && configured.toLowerCase() !== zeroAddress
-    ? configured
-    : (ledger ?? readMainnetLedger()).altanaWalletAddress;
+  return getConfiguredTreasuryWalletAddress(ledger ?? readMainnetLedger());
 }
 
 export function updateMainnetLedger(update: (ledger: MainnetLedger) => void): MainnetLedger {
@@ -197,7 +98,7 @@ export function updateMainnetLedger(update: (ledger: MainnetLedger) => void): Ma
     const ledger = loadLedger();
     update(ledger);
     ledger.updatedAt = new Date().toISOString();
-    const json = `${JSON.stringify(ledgerSchema.parse(ledger), null, 2)}\n`;
+    const json = `${JSON.stringify(mainnetLedgerSchema.parse(ledger), null, 2)}\n`;
     if (Buffer.byteLength(json) > MAX_LEDGER_BYTES) throw new Error("Mainnet ledger exceeds its size limit.");
     fs.writeFileSync(tmpPath, json, { encoding: "utf8", flag: "wx" });
     fs.renameSync(tmpPath, LEDGER_PATH);

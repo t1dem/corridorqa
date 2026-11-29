@@ -6,14 +6,15 @@ import {
   getActiveAttributionTag,
   getExpectedRepoTag,
 } from "@/lib/celo-config";
-import { getTreasuryWalletAddress } from "@/lib/mainnet-ledger";
+import { getConfiguredTreasuryWalletAddress } from "@/lib/mainnet-ledger-core";
+import { readCommittedMainnetLedger } from "@/lib/mainnet-ledger-static";
 
 export const dynamic = "force-dynamic";
 
 let proofInFlight: ReturnType<typeof readOnchainTreasuryProof> | undefined;
 
 export async function GET() {
-  const walletAddress = getTreasuryWalletAddress();
+  const walletAddress = getConfiguredTreasuryWalletAddress(readCommittedMainnetLedger());
 
   try {
     proofInFlight ??= readOnchainTreasuryProof(walletAddress).finally(() => { proofInFlight = undefined; });

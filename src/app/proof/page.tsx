@@ -10,7 +10,9 @@ import {
   getActiveAttributionTag,
   getExpectedRepoTag,
 } from "@/lib/celo-config";
-import { getTreasuryWalletAddress, readMainnetLedger } from "@/lib/mainnet-ledger";
+import { getConfiguredTreasuryWalletAddress } from "@/lib/mainnet-ledger-core";
+import { readCommittedMainnetLedger } from "@/lib/mainnet-ledger-static";
+import { mergeSettlementProofs, readProductPayoutProofs } from "@/lib/public-proof";
 
 export const dynamic = "force-dynamic";
 
@@ -36,14 +38,18 @@ function Row({ k, children }: { k: string; children: React.ReactNode }) {
 }
 
 export default async function ProofPage() {
-  const ledger = readMainnetLedger();
-  const walletAddress = getTreasuryWalletAddress(ledger);
+  const ledger = readCommittedMainnetLedger();
+  const walletAddress = getConfiguredTreasuryWalletAddress(ledger);
   const activeTag = getActiveAttributionTag();
   const expectedTag = getExpectedRepoTag();
 
-  const treasury = await readOnchainTreasuryProof(walletAddress).catch(() => null);
+  const [treasury, product] = await Promise.all([
+    readOnchainTreasuryProof(walletAddress).catch(() => null),
+    readProductPayoutProofs(),
+  ]);
 
-  const { settlements, namedUser, sessionRevokeTxHash: revokeTxHash } = ledger;
+  const { namedUser, sessionRevokeTxHash: revokeTxHash } = ledger;
+  const settlements = mergeSettlementProofs(ledger.settlements, product.payouts);
   const realJob = settlements[0];
   const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const spentThisWeek = settlements.reduce(
@@ -158,17 +164,22 @@ export default async function ProofPage() {
           </h2>
           {realJob ? (
             <ul className="set-card">
-              <Row k="Mission">{realJob.missionTitle}</Row>
-              <Row k="Tester">
-                {realJob.testerHandle} <span className="muted mono">{short(realJob.recipientAddress, 6, 4)}</span>
-              </Row>
+              <Row k="Mission">{realJob.missionTitle ?? "Product payout"}</Row>
+              {realJob.testerHandle || realJob.recipientAddress ? (
+                <Row k="Tester">
+                  {realJob.testerHandle ?? "Tester"}{" "}
+                  {realJob.recipientAddress && <span className="muted mono">{short(realJob.recipientAddress, 6, 4)}</span>}
+                </Row>
+              ) : null}
               <Row k="Payout">
-                <span className="num">{realJob.localAmountPaid}</span>
+                <span className="num">{realJob.localAmountPaid ?? `${realJob.usdtSpent} USD₮`}</span>
               </Row>
               <Row k="Mainnet tx">
                 <Ext href={celoscanTxUrl(realJob.txHash)}>{short(realJob.txHash, 10, 8)}</Ext>
               </Row>
             </ul>
+          ) : product.error ? (
+            <p className="empty">Product payouts could not be loaded.</p>
           ) : (
             <p className="empty">No mainnet settlements recorded yet.</p>
           )}
@@ -178,16 +189,19 @@ export default async function ProofPage() {
           <h2 className="set-title">
             Mainnet ledger <span className="muted num set-count">{settlements.length} settled</span>
           </h2>
+          {product.error && <p className="empty">Product payouts could not be loaded.</p>}
           {settlements.length === 0 ? (
-            <p className="empty">Settlements will appear here with their transaction links.</p>
+            !product.error && <p className="empty">Settlements will appear here with their transaction links.</p>
           ) : (
             <ul className="set-card">
               {settlements.map((settlement) => (
                 <li className="lrow" key={settlement.id}>
                   <span className="stepmark stepmark-ok" aria-hidden>✓</span>
                   <span className="lrow-main">
-                    <span className="lrow-title">{settlement.missionTitle}</span>
-                    <span className="lrow-sub">{settlement.testerHandle} · {settlement.corridor}</span>
+                    <span className="lrow-title">{settlement.missionTitle ?? "Product payout"}</span>
+                    <span className="lrow-sub">
+                      {settlement.testerHandle ? `${settlement.testerHandle} · ${settlement.corridor}` : settlement.corridor}
+                    </span>
                   </span>
                   <span className="lrow-out tone-ok">Paid onchain</span>
                   <span className="lrow-tx">
