@@ -1,0 +1,123 @@
+/* A tester's task card: one surface step, no border. The local amount is the biggest thing on it. */
+
+.card {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 16px 18px 18px;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.link {
+  transition: background-color 0.15s var(--ease);
+}
+
+.link:hover {
+  background: color-mix(in srgb, var(--surface) 70%, var(--raised));
+}
+
+.link:active {
+  background: var(--raised);
+}
+
+.pay {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.local {
+  font-size: 26px;
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.usd {
+  color: var(--ink-3);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.title {
+  font-size: 17px;
+  line-height: 1.35;
+  font-weight: 500;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.left {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.leftSoon {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.reason {
+  margin-top: 4px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* Dimmed but readable: the amount and title step back, the reason stays clear. */
+.blocked {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.blocked .local,
+.blocked .title {
+  color: var(--ink-3);
+}
+
+.blocked .facts,
+.blocked .usd {
+  color: var(--ink-3);
+}
+
+@media (max-width: 760px) {
+  .card {
+    padding: 14px 16px 16px;
+  }
+
+  .local {
+    font-size: 24px;
+  }
+}

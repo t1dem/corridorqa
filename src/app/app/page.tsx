@@ -1,5 +1,5 @@
-import { TasksScreen } from "./_client/client/tasks";
+import { ChecksScreen } from "./_client/client/checks";
 
-export default function TasksPage() {
-  return <TasksScreen />;
+export default function ChecksPage() {
+  return <ChecksScreen />;
 }

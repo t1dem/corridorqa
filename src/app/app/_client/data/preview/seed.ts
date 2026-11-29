@@ -24,13 +24,17 @@ const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
-const VIDEO = { url: "/preview/feira-boa-checkout.mp4", poster: "/preview/feira-boa-checkout.jpg", mime: "video/mp4", size: 69_736, duration: 12 };
+/* Two real screen recordings of the mock shop; each check's poster is a still from its own key moment. */
+const PIX = { url: "/preview/feira-boa-pix.mp4", mime: "video/mp4", size: 588_502, duration: 12 };
+const CHECKOUT = { url: "/preview/feira-boa-checkout.mp4", mime: "video/mp4", size: 51_389, duration: 11 };
+const poster = (name: string) => `/preview/feira-boa-${name}.jpg`;
 const ANA_WALLET: Address = "0x7a1F3c0b9E2d54A8C6f1B0e3D9a2C4f6E8b1D3a5";
 const RAFA_WALLET: Address = "0x2c9B44e1A07d3F5b8E61c0D2a9F4e7B3c8D15f60";
+const LU_WALLET: Address = "0x91d3E0a7C4b8F2e6D5a1B9c3E7f0A4d8C2b6E1f9";
 
 function cleanChecks(nonce: string): Doc<"submissions">["verdictChecks"] {
   return [
-    { id: "video_required", label: "", passed: true, severity: "hard", detail: "12 s MP4 recorded on the phone." },
+    { id: "video_required", label: "", passed: true, severity: "hard", detail: "MP4 recorded on the phone." },
     { id: "nonce_in_frame", label: "", passed: true, severity: "hard", detail: `${nonce} stays on screen for the whole video.` },
     { id: "live_video_authenticity", label: "", passed: true, severity: "hard", detail: "Taps, typing and page changes happen live." },
     { id: "geo_consistency", label: "", passed: true, severity: "hard", detail: "IP located in São Paulo, Brazil." },
@@ -38,6 +42,70 @@ function cleanChecks(nonce: string): Doc<"submissions">["verdictChecks"] {
     { id: "duplicate_hash", label: "", passed: true, severity: "hard", detail: "This file was never submitted before." },
     { id: "prompt_injection_text", label: "", passed: true, severity: "soft", detail: "The note contains no instructions to the agent." },
     { id: "tampering_check", label: "", passed: true, severity: "soft", detail: "One continuous take, no cuts." },
+  ];
+}
+
+/** Open tasks from other shops in Brazil, so the tester feed looks like a market. Requirements live in product-seed. */
+function otherShops(now: number): Doc<"tasks">[] {
+  const shop = (n: number, owner: string, fields: Pick<Doc<"tasks">, "title" | "targetUrl" | "checklistPrompt" | "rewardUsdt" | "payoutMode">,
+    createdAgo: number, expiresIn: number): Doc<"tasks"> => ({
+    _id: `demo_task_${n}` as Id<"tasks">,
+    _creationTime: now,
+    ownerId: owner as Id<"users">,
+    targetCountryCode: "BR",
+    corridor: "wBRL",
+    visibility: "public",
+    linkSecret: n.toString(16).padStart(2, "0").repeat(32),
+    proofRequirement: "video_required",
+    status: "open",
+    expiresAt: now + expiresIn,
+    createdAt: now - createdAgo,
+    updatedAt: now - createdAgo,
+    ...fields,
+  });
+  return [
+    shop(21, "demo_owner_rotafacil", {
+      title: "Top up a transit card with Pix",
+      targetUrl: "https://rotafacil.app/recarga",
+      checklistPrompt: "Log in with your phone number\nChoose a R$ 5 top-up\nPay with Pix and reach the QR code",
+      rewardUsdt: 1.5,
+      payoutMode: "manual",
+    }, 40 * MIN, 47 * HOUR),
+    shop(22, "demo_owner_lojaverde", {
+      title: "Find the nearest store",
+      targetUrl: "https://lojaverde.com.br/lojas",
+      checklistPrompt: "Open the store finder\nAllow location\nSay if the nearest store is in your city",
+      rewardUsdt: 1,
+      payoutMode: "auto",
+    }, 42 * HOUR, 5 * HOUR + 40 * MIN),
+    shop(23, "demo_owner_clube", {
+      title: "Create an account with your CPF",
+      targetUrl: "https://clubedolivro.com.br/cadastro",
+      checklistPrompt: "Start sign-up\nEnter a CPF and phone number\nConfirm the SMS code",
+      rewardUsdt: 1.2,
+      payoutMode: "auto",
+    }, 3 * HOUR, 20 * HOUR),
+    shop(24, "demo_owner_sabor", {
+      title: "Pay with Mercado Pago at checkout",
+      targetUrl: "https://sabor.delivery/checkout",
+      checklistPrompt: "Add any dish\nChoose Mercado Pago\nReach the payment confirmation",
+      rewardUsdt: 1.5,
+      payoutMode: "manual",
+    }, 1 * HOUR, 46 * HOUR),
+    shop(25, "demo_owner_lumi", {
+      title: "Apple Pay shows on the order page",
+      targetUrl: "https://oticalumi.com.br/pedido",
+      checklistPrompt: "Add frames to the cart\nOpen the order page\nCheck Apple Pay is offered",
+      rewardUsdt: 1.2,
+      payoutMode: "auto",
+    }, 6 * HOUR, 30 * HOUR),
+    shop(26, "demo_owner_casadoce", {
+      title: "Full checkout with a Nubank card",
+      targetUrl: "https://casadoce.com.br/checkout",
+      checklistPrompt: "Add a cake to the cart\nPay with a Nubank card\nCheck the order email arrives",
+      rewardUsdt: 2,
+      payoutMode: "manual",
+    }, 2 * HOUR, 26 * HOUR),
   ];
 }
 
@@ -54,6 +122,9 @@ export function createPreviewSeed(now: number): PreviewState {
     proofRequirement: "video_required",
     updatedAt: now,
   } as const;
+
+  // Link secrets only need to be unique 64-char hex strings in the preview.
+  const secret = (n: number) => n.toString(16).padStart(2, "0").repeat(32);
 
   const tasks: Doc<"tasks">[] = [
     {
@@ -72,6 +143,57 @@ export function createPreviewSeed(now: number): PreviewState {
       activeClaimId: claim(1),
       expiresAt: now + 45 * HOUR,
       createdAt: now - 3 * HOUR,
+    },
+    {
+      ...baseTask,
+      _id: task(9),
+      title: "Pix button stays visible on small phones",
+      targetUrl: "https://feiraboa.shop/carrinho",
+      targetCountryCode: "BR",
+      corridor: "wBRL",
+      checklistPrompt: "Add a coffee to the cart\nEnter any CEP\nCheck Pagar com Pix is visible without scrolling\nPay with Pix",
+      rewardUsdt: 1.2,
+      visibility: "public",
+      linkSecret: secret(9),
+      payoutMode: "manual",
+      status: "in_review",
+      activeClaimId: claim(9),
+      expiresAt: now + 40 * HOUR,
+      createdAt: now - 5 * HOUR,
+    },
+    {
+      ...baseTask,
+      _id: task(10),
+      title: "Pix discount shows in the cart",
+      targetUrl: "https://feiraboa.shop/carrinho",
+      targetCountryCode: "BR",
+      corridor: "wBRL",
+      checklistPrompt: "Add a coffee to the cart\nOpen the cart\nCheck the 5% Pix discount is applied",
+      rewardUsdt: 1,
+      visibility: "public",
+      linkSecret: secret(10),
+      payoutMode: "manual",
+      status: "in_review",
+      activeClaimId: claim(10),
+      expiresAt: now + 30 * HOUR,
+      createdAt: now - 20 * HOUR,
+    },
+    {
+      ...baseTask,
+      _id: task(11),
+      title: "Checkout works on 3G",
+      targetUrl: "https://feiraboa.shop/checkout",
+      targetCountryCode: "BR",
+      corridor: "wBRL",
+      checklistPrompt: "Switch the phone to 3G\nAdd a coffee to the cart\nEnter a CEP\nReach the Pix QR code",
+      rewardUsdt: 1.2,
+      visibility: "public",
+      linkSecret: secret(11),
+      payoutMode: "auto",
+      status: "in_review",
+      activeClaimId: claim(11),
+      expiresAt: now + 44 * HOUR,
+      createdAt: now - 4 * HOUR,
     },
     {
       ...baseTask,
@@ -141,6 +263,23 @@ export function createPreviewSeed(now: number): PreviewState {
     },
     {
       ...baseTask,
+      _id: task(12),
+      title: "Product photo loads on mobile data",
+      targetUrl: "https://feiraboa.shop/cafe-mogiana",
+      targetCountryCode: "BR",
+      corridor: "wBRL",
+      checklistPrompt: "Turn off Wi-Fi\nOpen the coffee page\nSay how long the photo takes to show",
+      rewardUsdt: 1,
+      visibility: "public",
+      linkSecret: secret(12),
+      payoutMode: "auto",
+      status: "paid",
+      activeClaimId: claim(12),
+      expiresAt: now - 1 * DAY,
+      createdAt: now - 4 * DAY,
+    },
+    {
+      ...baseTask,
       _id: task(5),
       title: "Delivery address in Colombian format",
       targetUrl: "https://feiraboa.shop/entrega",
@@ -190,25 +329,36 @@ export function createPreviewSeed(now: number): PreviewState {
       expiresAt: now - 7 * DAY,
       createdAt: now - 9 * DAY,
     },
+    // Other shops' open tasks in Brazil: the tester feed shows them, the client workspace (owner = demo_user) doesn't.
+    ...otherShops(now),
   ];
 
   const claims: Doc<"claims">[] = [
     { _id: claim(1), _creationTime: now, taskId: task(1), nonce: "CQ-7KQM-X3PA", status: "submitted", expiresAt: now - 30 * MIN, createdAt: now - 50 * MIN },
+    { _id: claim(9), _creationTime: now, taskId: task(9), nonce: "CQ-7KQM-X3PA", status: "submitted", expiresAt: now - 2 * HOUR, createdAt: now - 2 * HOUR - 20 * MIN },
+    { _id: claim(10), _creationTime: now, taskId: task(10), nonce: "CQ-7KQM-X3PA", status: "submitted", expiresAt: now - 3 * HOUR, createdAt: now - 3 * HOUR - 20 * MIN },
+    { _id: claim(11), _creationTime: now, taskId: task(11), nonce: "CQ-7KQM-X3PA", status: "submitted", expiresAt: now - 1 * MIN, createdAt: now - 21 * MIN },
     { _id: claim(2), _creationTime: now, taskId: task(2), nonce: "CQ-P4ZR-8HNE", status: "held", expiresAt: now + 14 * MIN + 20_000, createdAt: now - 6 * MIN },
     { _id: claim(4), _creationTime: now, taskId: task(4), nonce: "CQ-H2WD-5TQC", status: "submitted", expiresAt: now - 3 * DAY + 40 * MIN, createdAt: now - 3 * DAY + 20 * MIN },
+    { _id: claim(12), _creationTime: now, taskId: task(12), nonce: "CQ-7KQM-X3PA", status: "submitted", expiresAt: now - 4 * DAY + 40 * MIN, createdAt: now - 4 * DAY + 20 * MIN },
     { _id: claim(7), _creationTime: now, taskId: task(7), nonce: "CQ-9MBX-R7LK", status: "submitted", expiresAt: now - 9 * DAY + 40 * MIN, createdAt: now - 9 * DAY + 20 * MIN },
   ];
 
   const baseSubmission = {
     _creationTime: now,
     videoStorageId: video,
-    videoMimeType: VIDEO.mime,
-    videoSizeBytes: VIDEO.size,
-    videoDurationSec: VIDEO.duration,
+    videoMimeType: PIX.mime,
+    videoSizeBytes: PIX.size,
+    videoDurationSec: PIX.duration,
     countryCode: "BR",
     asnOrg: "Vivo (Telefônica Brasil)",
-    videoUrl: VIDEO.url,
-    screenshotUrl: VIDEO.poster,
+    videoUrl: PIX.url,
+  } as const;
+
+  const checkoutVideo = {
+    videoSizeBytes: CHECKOUT.size,
+    videoDurationSec: CHECKOUT.duration,
+    videoUrl: CHECKOUT.url,
   } as const;
 
   const submissions: PreviewSubmission[] = [
@@ -224,7 +374,57 @@ export function createPreviewSeed(now: number): PreviewState {
       verdictStatus: "approved",
       verdictChecks: cleanChecks("CQ-7KQM-X3PA"),
       aiSummary: "The tester added Café Mogiana to the cart, typed CEP 01310-100 and paid with Pix. Order #48213 and the Pix QR code appeared. A cookie bar covered the lower part of the cart page until it was accepted.",
+      screenshotUrl: poster("pix-qr"),
       createdAt: now - 40 * MIN,
+    },
+    {
+      ...baseSubmission,
+      ...checkoutVideo,
+      _id: submission(9),
+      taskId: task(9),
+      claimId: claim(9),
+      testerHandle: "lu.campinas",
+      testerWallet: LU_WALLET,
+      testerNotes: "On my phone the cookie bar sits right over Pagar com Pix. I had to tap Aceitar before I could pay.",
+      videoSha256: "c3d5f7b9e2a4c6d8f0b9b1f0c7e2a4d6f8b3e5a7c9d1f2b4e6a8c0d2f4b6e8a1",
+      verdictStatus: "needs_review",
+      verdictChecks: cleanChecks("CQ-7KQM-X3PA"),
+      aiSummary: "Cart and CEP work. When the cart opens, the cookie bar covers Pagar com Pix on a 6.5-inch screen; the button is only reachable after tapping Aceitar. Payment then completes and the QR code appears.",
+      asnOrg: "TIM Brasil",
+      screenshotUrl: poster("checkout-cookie"),
+      createdAt: now - 2 * HOUR,
+    },
+    {
+      ...baseSubmission,
+      _id: submission(10),
+      taskId: task(10),
+      claimId: claim(10),
+      testerHandle: "rafa.bh",
+      testerWallet: RAFA_WALLET,
+      testerNotes: "Discount shows as − R$ 1,75 under Desconto Pix.",
+      videoSha256: "e8a1c3d5f7b9e2a4c6d8f0b9b1f0c7e2a4d6f8b3e5a7c9d1f2b4e6a8c0d2f4b6",
+      verdictStatus: "approved",
+      verdictChecks: cleanChecks("CQ-7KQM-X3PA"),
+      aiSummary: "The cart lists Café Mogiana at R$ 34,90 with a Pix discount of R$ 1,75, total R$ 33,15.",
+      reviewDecision: "approved",
+      asnOrg: "Claro Brasil",
+      screenshotUrl: poster("pix-cep"),
+      createdAt: now - 3 * HOUR,
+    },
+    {
+      ...baseSubmission,
+      ...checkoutVideo,
+      _id: submission(11),
+      taskId: task(11),
+      claimId: claim(11),
+      testerHandle: "ana.sp",
+      testerWallet: ANA_WALLET,
+      testerNotes: "Switched to 3G in settings. Slower but everything loaded.",
+      videoSha256: "f0b9b1f0c7e2a4d6f8b3e5a7c9d1f2b4e6a8c0d2f4b6e8a1c3d5f7b9e2a4c6d8",
+      verdictStatus: "pending",
+      verdictChecks: [],
+      screenshotUrl: poster("checkout"),
+      createdAt: now - 2 * MIN,
     },
     {
       ...baseSubmission,
@@ -239,7 +439,25 @@ export function createPreviewSeed(now: number): PreviewState {
       verdictChecks: cleanChecks("CQ-H2WD-5TQC"),
       aiSummary: "The cart total is shown in reais (R$ 33,15) and the Pix discount applies.",
       reviewDecision: "approved",
+      asnOrg: "Claro Brasil",
+      screenshotUrl: poster("pix-cart"),
       createdAt: now - 3 * DAY + 35 * MIN,
+    },
+    {
+      ...baseSubmission,
+      _id: submission(12),
+      taskId: task(12),
+      claimId: claim(12),
+      testerHandle: "lu.campinas",
+      testerWallet: LU_WALLET,
+      testerNotes: "Photo came up in about a second on 4G.",
+      videoSha256: "a4c6d8f0b9b1f0c7e2a4d6f8b3e5a7c9d1f2b4e6a8c0d2f4b6e8a1c3d5f7b9e2",
+      verdictStatus: "approved",
+      verdictChecks: cleanChecks("CQ-7KQM-X3PA"),
+      aiSummary: "The coffee page and its photo load within about a second on a mobile network.",
+      asnOrg: "TIM Brasil",
+      screenshotUrl: poster("pix"),
+      createdAt: now - 4 * DAY + 35 * MIN,
     },
     {
       ...baseSubmission,
@@ -253,43 +471,41 @@ export function createPreviewSeed(now: number): PreviewState {
       verdictStatus: "approved",
       verdictChecks: cleanChecks("CQ-9MBX-R7LK"),
       aiSummary: "Search returns Café Mogiana as the first result.",
+      screenshotUrl: poster("pix-search"),
       createdAt: now - 9 * DAY + 35 * MIN,
     },
   ];
 
+  const paid = (n: number, wallet: Address, rewardUsdt: number, at: number): Doc<"payouts"> => {
+    const localAmount = Math.round(rewardUsdt * 5.53 * 100) / 100;
+    return {
+      _id: `demo_payout_${n}` as Id<"payouts">,
+      _creationTime: now,
+      taskId: task(n),
+      submissionId: submission(n),
+      ownerId: user,
+      recipientWallet: wallet,
+      corridor: "wBRL",
+      rewardUsdt,
+      localAmount,
+      fxRate: 5.53,
+      status: "paid",
+      ripioUrl: buildRipioOffRampUrl({ corridor: "wBRL", humanAmount: localAmount.toFixed(2), recipientAddress: wallet }) ?? undefined,
+      createdAt: at,
+      updatedAt: at,
+    };
+  };
+
   const payouts: Doc<"payouts">[] = [
     {
-      _id: "demo_payout_4" as Id<"payouts">,
-      _creationTime: now,
-      taskId: task(4),
-      submissionId: submission(4),
-      ownerId: user,
-      recipientWallet: RAFA_WALLET,
-      corridor: "wBRL",
-      rewardUsdt: 1,
-      localAmount: 5.53,
-      fxRate: 5.53,
-      status: "paid",
-      ripioUrl: buildRipioOffRampUrl({ corridor: "wBRL", humanAmount: "5.53", recipientAddress: RAFA_WALLET }) ?? undefined,
-      createdAt: now - 3 * DAY + 2 * HOUR,
-      updatedAt: now - 3 * DAY + 2 * HOUR,
+      ...paid(10, RAFA_WALLET, 1, now - 2 * HOUR),
+      status: "failed",
+      ripioUrl: undefined,
+      failureReason: "The Celo node didn’t answer before the send. Nothing left your balance.",
     },
-    {
-      _id: "demo_payout_7" as Id<"payouts">,
-      _creationTime: now,
-      taskId: task(7),
-      submissionId: submission(7),
-      ownerId: user,
-      recipientWallet: ANA_WALLET,
-      corridor: "wBRL",
-      rewardUsdt: 1.2,
-      localAmount: 6.64,
-      fxRate: 5.53,
-      status: "paid",
-      ripioUrl: buildRipioOffRampUrl({ corridor: "wBRL", humanAmount: "6.64", recipientAddress: ANA_WALLET }) ?? undefined,
-      createdAt: now - 9 * DAY + 1 * HOUR,
-      updatedAt: now - 9 * DAY + 1 * HOUR,
-    },
+    paid(4, RAFA_WALLET, 1, now - 3 * DAY + 2 * HOUR),
+    paid(12, LU_WALLET, 1, now - 4 * DAY + 1 * HOUR),
+    paid(7, ANA_WALLET, 1.2, now - 9 * DAY + 1 * HOUR),
   ];
 
   return {

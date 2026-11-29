@@ -47,8 +47,8 @@
 .balanceWarn {
   padding: 10px 14px;
   border-radius: 10px;
-  background: var(--warn-soft);
-  color: var(--warn-ink);
+  background: var(--attention-soft);
+  color: var(--attention);
 }
 
 .deposit {
@@ -56,7 +56,7 @@
   gap: 10px;
   padding: 16px;
   border-radius: 12px;
-  background: var(--sunk);
+  background: var(--raised);
 }
 
 .deposit strong {
@@ -128,14 +128,14 @@
   height: 6px;
   overflow: hidden;
   border-radius: 999px;
-  background: var(--track);
+  background: var(--line-strong);
 }
 
 .meterFill {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--accent);
+  background: var(--ink);
   transition: width 0.6s var(--ease);
 }
 
@@ -165,7 +165,6 @@
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
-  box-shadow: 0 1px 2px rgba(23, 22, 27, 0.03);
 }
 
 .none {
@@ -185,7 +184,7 @@
 }
 
 .payout + .payout {
-  border-top: 1px solid var(--line-soft);
+  border-top: 1px solid var(--line);
 }
 
 .payout:hover {
@@ -217,8 +216,8 @@
   font-weight: 500;
 }
 
-.toneOk { color: var(--ok); }
-.toneProgress { color: var(--accent); }
+.toneOk { color: var(--money); }
+.toneProgress { color: var(--ink); }
 .toneBad { color: var(--bad); }
 
 .payoutMoney {
@@ -252,8 +251,8 @@
 }
 
 .money:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--hover);
 }
 
 .money input {
@@ -303,13 +302,13 @@
 }
 
 .countryOn {
-  border-color: var(--blue-line);
-  background: var(--accent-soft);
+  border-color: var(--line-strong);
+  background: var(--hover);
   color: var(--ink);
 }
 
 .countryOn svg {
-  color: var(--accent);
+  color: var(--ink);
 }
 
 .saveBar {
@@ -336,7 +335,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--ok);
+  color: var(--money);
 }
 
 .saveError {

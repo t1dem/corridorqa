@@ -1,22 +1,16 @@
-.verdict {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 600;
-}
+/* Decision bar and payment block on the report. */
 
-.verdict svg {
-  flex: none;
-}
-
-.actions {
+.bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
   display: grid;
-  gap: 10px;
-}
-
-.note {
-  min-height: 0;
-  resize: vertical;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 16px 0 20px;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+  animation: rise 0.2s var(--ease);
 }
 
 .buttons {
@@ -26,31 +20,159 @@
   gap: 8px;
 }
 
-.large {
-  min-height: 40px;
-  padding: 0 18px;
-  font-size: 15px;
+.approveAmount {
+  color: color-mix(in srgb, var(--money) 60%, var(--on-ink));
+  font-variant-numeric: tabular-nums;
 }
 
 .addNote {
   margin-left: auto;
 }
 
-.error {
+/* The label carries the meaning on desktop; on the phone the bar keeps one row and the pencil stands for it. */
+.noteIcon {
+  display: none;
+}
+
+.note {
+  min-height: 44px;
+}
+
+.sectionTitle {
+  margin-bottom: 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.payment {
+  display: grid;
+}
+
+.amountRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+}
+
+/* Two stacked lines in a one-line window: approving slides the USD line up and the local line in. */
+.flip {
+  display: inline-grid;
+  height: 1.15em;
+  overflow: hidden;
+  font-size: 26px;
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.flip > span {
+  transition: transform 0.25s var(--ease), opacity 0.25s var(--ease);
+}
+
+.flipped > span {
+  transform: translateY(-100%);
+}
+
+.flipUsd {
+  white-space: nowrap;
+}
+
+.flipped .flipUsd {
+  opacity: 0;
+}
+
+.flipLocal {
+  white-space: nowrap;
+  opacity: 0;
+}
+
+.flipped .flipLocal {
+  opacity: 1;
+}
+
+.paid {
+  color: var(--money);
+}
+
+.amountAside {
+  color: var(--ink-3);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.paymentState {
+  margin-top: 8px;
+  color: var(--ink-2);
+}
+
+.failed {
   color: var(--bad);
-  font-size: 13.5px;
+}
+
+.paymentMeta {
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.retry {
+  justify-self: start;
+  margin-top: 12px;
+}
+
+/* Three dots that fill in while the payment is on its way. */
+.dots::after {
+  content: "…";
+  display: inline-block;
+  width: 1.2em;
+  animation: dots 1.2s steps(4) infinite;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+
+@keyframes dots {
+  from { width: 0; }
+  to { width: 1.2em; }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 
 @media (max-width: 760px) {
-  .buttons > :first-child {
-    flex: 1 1 100%;
+  .bar {
+    bottom: calc(57px + env(safe-area-inset-bottom));
+    padding: 12px 0;
   }
 
-  .buttons > * {
+  .approve {
     flex: 1;
   }
 
+  .buttons {
+    flex-wrap: nowrap;
+  }
+
   .addNote {
+    flex: 0 0 44px;
     margin-left: 0;
+    padding: 0;
+  }
+
+  .noteIcon {
+    display: block;
+  }
+
+  .addNoteLabel {
+    display: none;
+  }
+
+  .flip {
+    font-size: 24px;
   }
 }

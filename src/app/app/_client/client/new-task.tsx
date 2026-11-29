@@ -7,7 +7,7 @@ import type { CorridorSymbol } from "@/lib/celo-config";
 import { useBackend, type Me, type Policy } from "../data/backend";
 import { CORRIDORS, localAmount, marketFor, usd } from "../data/format";
 import { useCorridorRates } from "../data/live-data";
-import { cx, Field, flag, Loading, s, useAction } from "../ui/ui";
+import { cx, Field, Loading, s, useAction } from "../ui/ui";
 import { GlobeArt } from "./new-task-art";
 import css from "./new-task.module.css";
 
@@ -69,7 +69,7 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
   return (
     <>
       <div className={s.pageBar}>
-        <Link href="/app" className={s.crumbLink}><span aria-hidden>←</span>Tasks</Link>
+        <Link href="/app" className={s.crumbLink}><span aria-hidden>←</span>Checks</Link>
       </div>
       <h1 className={css.title}>New task</h1>
 
@@ -102,7 +102,6 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
                   <button key={symbol} type="button" role="radio" aria-checked={corridor === symbol} disabled={!allowed}
                     title={allowed ? `${option.city}, paid in ${symbol}` : "Turned off in your wallet limits"}
                     className={cx(css.tile, css.country, corridor === symbol && css.on)} onClick={() => setCorridor(symbol)}>
-                    <span className={css.flag} aria-hidden>{flag(option.code)}</span>
                     <span className={css.tileTitle}>{option.country}</span>
                     <span className={css.tileText}>{allowed ? option.city : "Off in limits"}</span>
                   </button>
@@ -149,7 +148,7 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
             <div className={css.previewStage}>
               <span className={css.previewLabel}>Tester&apos;s view</span>
               <GlobeArt corridor={corridor} />
-              <span className={css.place}>{flag(market.code)} {market.city}, {market.country}</span>
+              <span className={css.place}>{market.city}, {market.country}</span>
             </div>
             <div className={css.previewBody}>
               <div>

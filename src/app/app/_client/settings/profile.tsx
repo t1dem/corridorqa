@@ -145,7 +145,7 @@ function TextSetting({ id, label, hint, value, placeholder, required, type, inpu
 
 function ThemeSetting() {
   // Light on the server; the stored choice is read after mount (the page itself is already themed by the layout script).
-  const [theme, setTheme] = useState<ThemePref>("light");
+  const [theme, setTheme] = useState<ThemePref>("dark");
   useEffect(() => setTheme(readThemePref()), []);
 
   return (

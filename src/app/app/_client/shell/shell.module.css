@@ -1,4 +1,4 @@
-/* ---------- App shell: one top bar, the page in a centred column ---------- */
+/* App shell: one top bar, the page in a centred column; a tab bar instead of the nav on phones. */
 
 .app {
   min-height: 100dvh;
@@ -9,14 +9,13 @@
   top: 0;
   z-index: 30;
   border-bottom: 1px solid var(--line);
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  backdrop-filter: saturate(1.4) blur(12px);
+  background: var(--bg);
 }
 
 .topInner {
   display: flex;
   align-items: center;
-  gap: 28px;
+  gap: 32px;
   max-width: var(--page);
   height: 56px;
   margin: 0 auto;
@@ -28,24 +27,25 @@
   align-items: center;
   gap: 8px;
   font-size: 15px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
+  font-weight: 600;
+  letter-spacing: -0.015em;
   white-space: nowrap;
 }
 
 .nav {
   display: flex;
   align-self: stretch;
-  gap: 4px;
+  gap: 8px;
 }
 
 .navLink {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 0 10px;
+  gap: 8px;
+  padding: 0 8px;
   color: var(--ink-2);
+  font-size: 14px;
   font-weight: 500;
   transition: color 0.15s var(--ease);
 }
@@ -61,25 +61,18 @@
 .navLinkActive::after {
   content: "";
   position: absolute;
-  right: 10px;
+  right: 8px;
   bottom: -1px;
-  left: 10px;
+  left: 8px;
   height: 2px;
-  border-radius: 2px;
   background: var(--ink);
 }
 
+/* How many checks need a decision: a plain amber number, seen from any page. */
 .navCount {
-  display: inline-grid;
-  place-items: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 9px;
-  background: var(--warn);
-  color: #fff;
-  font-size: 11.5px;
-  font-weight: 650;
+  color: var(--attention);
+  font-size: 13px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
@@ -94,14 +87,15 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
+  height: 30px;
   padding: 0 10px;
   border: 1px dashed var(--line-strong);
-  border-radius: 14px;
+  border-radius: 999px;
   background: none;
   color: var(--ink-2);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
+  cursor: pointer;
 }
 
 .previewChip u {
@@ -109,8 +103,8 @@
 }
 
 .previewChip:hover {
-  color: var(--ink);
   border-color: var(--ink-3);
+  color: var(--ink);
 }
 
 .accountMenu {
@@ -121,13 +115,13 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
   overflow: hidden;
   border-radius: 50%;
-  background: var(--line-strong);
+  background: var(--raised);
   color: var(--ink);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -140,51 +134,50 @@
 .avatarButton {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
   border-radius: 50%;
   background: none;
+  cursor: pointer;
 }
 
-.avatarButton .avatar {
-  width: 28px;
-  height: 28px;
-  font-size: 12px;
+button.avatarButton:hover .avatar {
+  background: var(--line-strong);
 }
 
 .menu {
   position: absolute;
-  top: calc(100% + 6px);
+  top: calc(100% + 8px);
   right: 0;
   z-index: 40;
   display: grid;
   width: 240px;
   padding: 4px;
-  border-radius: 10px;
-  background: var(--surface);
-  box-shadow: var(--shadow-pop);
+  border-radius: var(--radius-sm);
+  background: var(--raised);
+  box-shadow: var(--pop);
   transform-origin: top right;
-  animation: menuIn 0.14s var(--ease);
+  animation: menuIn 0.16s var(--ease);
 }
 
 .menuWho {
   display: grid;
-  gap: 1px;
+  gap: 2px;
   padding: 8px 8px 6px;
   line-height: 1.35;
 }
 
 .menuWho strong {
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
 }
 
 .menuWho span {
   overflow: hidden;
   color: var(--ink-2);
-  font-size: 12.5px;
+  font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -200,14 +193,15 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  height: 32px;
+  height: 34px;
   padding: 0 8px;
   border: 0;
   border-radius: 6px;
   background: none;
   color: var(--ink);
-  font-size: 13.5px;
+  font-size: 14px;
   text-align: left;
+  cursor: pointer;
 }
 
 .menuItem svg {
@@ -222,7 +216,7 @@
 }
 
 .menuItem:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
 }
 
 .menuItemDanger,
@@ -230,15 +224,10 @@
   color: var(--bad);
 }
 
-.menuItemDanger:hover:not(:disabled),
-.menu .menuItemDanger:focus-visible {
-  background: var(--bad-soft);
-}
-
 .menuError {
   padding: 6px 8px;
   color: var(--bad);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .pausedBar {
@@ -248,9 +237,9 @@
   justify-content: center;
   gap: 6px 16px;
   padding: 10px 20px;
-  border-bottom: 1px solid var(--warn-line);
-  background: var(--warn-soft);
-  color: var(--warn-ink);
+  background: var(--attention-soft);
+  color: var(--attention);
+  font-size: 14px;
 }
 
 .pausedBar strong {
@@ -265,24 +254,42 @@
   .topInner {
     gap: 12px;
     height: 52px;
-    padding: 0 12px 0 16px;
+    padding: 0 8px 0 16px;
   }
 
   .nav {
     display: none;
   }
 
-  .newTask {
-    width: 36px;
+  .newCheck {
+    width: 44px;
     padding: 0;
   }
 
-  .newTask span {
+  .newCheck span {
     display: none;
   }
 
+  .brand {
+    min-height: 44px;
+  }
+
+  /* Stays a light 32 px chip in the 52 px bar; the invisible margin makes the tap target 44 px. */
   .previewChip {
-    padding: 0 8px;
+    position: relative;
+    height: 32px;
+    padding: 0 10px;
+  }
+
+  .previewChip::after {
+    content: "";
+    position: absolute;
+    inset: -7px -2px;
+  }
+
+  .avatarButton {
+    width: 44px;
+    height: 44px;
   }
 
   .tabbar {
@@ -294,7 +301,7 @@
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: 1fr;
-    padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+    padding: 0 8px env(safe-area-inset-bottom);
     border-top: 1px solid var(--line);
     background: var(--bg);
   }
@@ -302,12 +309,16 @@
   .tab {
     display: grid;
     justify-items: center;
-    gap: 3px;
-    min-height: 50px;
-    padding: 7px 0 4px;
+    align-content: center;
+    gap: 2px;
+    min-height: 56px;
     color: var(--ink-3);
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 500;
+  }
+
+  .tab:active {
+    color: var(--ink-2);
   }
 
   .tabIcon {
@@ -317,11 +328,9 @@
 
   .tabIcon .navCount {
     position: absolute;
-    top: -6px;
-    left: 12px;
-    min-width: 16px;
-    height: 16px;
-    font-size: 10.5px;
+    top: -4px;
+    left: calc(100% + 3px);
+    font-size: 12px;
   }
 
   .tabActive {
@@ -329,15 +338,9 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .menu {
-    animation: none;
-  }
-}
-
 @keyframes menuIn {
   from {
     opacity: 0;
-    transform: translateY(-3px) scale(0.98);
+    transform: translateY(-4px);
   }
 }

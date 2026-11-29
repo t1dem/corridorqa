@@ -41,7 +41,7 @@
 }
 
 .stepDone {
-  border-top-color: var(--ok);
+  border-top-color: var(--money);
   color: var(--ink-2);
 }
 
@@ -52,7 +52,7 @@
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: var(--sunk);
+  background: var(--raised);
   font-size: 12px;
 }
 
@@ -62,8 +62,8 @@
 }
 
 .stepDone .stepDot {
-  background: var(--ok-soft);
-  color: var(--ok);
+  background: color-mix(in srgb, var(--money) 12%, transparent);
+  color: var(--money);
 }
 
 .stepLabel {
@@ -169,7 +169,7 @@
 }
 
 .dropzone:has(input:focus-visible) {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
 
@@ -225,9 +225,9 @@
   border-radius: 12px;
 }
 
-.result_ok .resultIcon { background: var(--ok-soft); color: var(--ok); }
+.result_ok .resultIcon { background: color-mix(in srgb, var(--money) 12%, transparent); color: var(--money); }
 
-.result_attention .resultIcon { background: var(--warn-soft); color: var(--warn); }
+.result_attention .resultIcon { background: var(--attention-soft); color: var(--attention); }
 
 .result_bad .resultIcon { background: var(--bad-soft); color: var(--bad); }
 
@@ -243,7 +243,7 @@
   gap: 4px;
   padding: 16px 18px;
   border-radius: var(--radius-sm);
-  background: var(--sunk);
+  background: var(--raised);
 }
 
 @media (max-width: 960px) {

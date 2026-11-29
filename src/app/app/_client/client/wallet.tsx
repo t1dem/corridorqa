@@ -22,7 +22,7 @@ export function WalletScreen() {
   return (
     <div className={css.content}>
       <div className={s.pageBar}>
-        <h1 className={s.pageBarTitle}>Wallet</h1>
+        <h1 className={s.pageBarTitle}>Balance</h1>
       </div>
       <Balance policy={policy} />
       <PayoutList payouts={payouts} tasks={tasks} />

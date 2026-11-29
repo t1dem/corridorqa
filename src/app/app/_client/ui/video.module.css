@@ -1,0 +1,191 @@
+/* Recordings: a poster for cards, a player for the report. Phone recordings are portrait, about 9 : 19. */
+
+.poster {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+.poster img,
+.posterVideo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+/* The video fades in over its own still once frames actually play, so hover never flashes black. */
+.posterVideo {
+  opacity: 0;
+  transition: opacity 0.2s var(--ease);
+}
+
+.posterVideoReady {
+  opacity: 1;
+}
+
+.player {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* The page can narrow the frame (--frame-width) while the controls keep the full width for 44 px targets. */
+.frame {
+  position: relative;
+  justify-self: center;
+  width: var(--frame-width, 100%);
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--raised);
+  aspect-ratio: 9 / 19;
+  cursor: pointer;
+}
+
+.frame video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.frame:fullscreen {
+  border-radius: 0;
+  background: #000;
+  aspect-ratio: auto;
+}
+
+.frame:fullscreen video {
+  object-fit: contain;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 36px;
+}
+
+.control {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+  transition: background-color 0.15s var(--ease);
+}
+
+.control:hover {
+  background: var(--hover);
+}
+
+.control:active {
+  background: var(--press);
+}
+
+.rate {
+  min-width: 40px;
+  color: var(--ink-2);
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 12px;
+}
+
+.clock {
+  flex: none;
+  padding: 0 6px 0 2px;
+  color: var(--ink-2);
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.scrubber {
+  position: relative;
+  flex: 1;
+  min-width: 60px;
+  height: 32px;
+  margin: 0 6px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.scrubber:focus-visible {
+  outline-offset: 0;
+  border-radius: 4px;
+}
+
+.track {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--line-strong);
+  transform: translateY(-50%);
+}
+
+.fill {
+  position: absolute;
+  inset: 0;
+  background: var(--ink);
+  transform-origin: left;
+}
+
+/* One tick per step, coloured by its result: pass ink, fail red, unclear amber. */
+.marker {
+  position: absolute;
+  top: 50%;
+  width: 3px;
+  height: 11px;
+  margin-left: -1.5px;
+  border-radius: 1px;
+  background: var(--ink-2);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.pass { background: var(--ink-2); }
+
+.fail { background: var(--bad); }
+
+.unclear { background: var(--attention); }
+
+.thumb {
+  position: absolute;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  margin-left: -5.5px;
+  border-radius: 50%;
+  background: var(--ink);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+@media (max-width: 760px) {
+  .controls {
+    height: 44px;
+  }
+
+  .control {
+    min-width: 44px;
+    height: 44px;
+  }
+
+  .scrubber {
+    height: 44px;
+  }
+}

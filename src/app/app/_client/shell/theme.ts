@@ -1,5 +1,6 @@
 /*
- * Workspace theme. The choice is per device (localStorage), like Linear's interface theme.
+ * Workspace theme. The choice is per device (localStorage), like Linear's interface theme. Dark is the default:
+ * the CSS treats a missing attribute as dark, so the server-rendered shell is already right before any script runs.
  * The resolved theme lives on <html data-app-theme>, so the beforeInteractive script in the root layout
  * can set it before the first paint and dark mode doesn't flash white.
  */
@@ -10,11 +11,11 @@ const KEY = "corridorqa.theme";
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
 /** Runs before hydration; keep it in sync with applyTheme below. */
-export const THEME_SCRIPT = `try{var p=localStorage.getItem("${KEY}")||"light";var d=p==="dark"||(p==="system"&&matchMedia("${DARK_QUERY}").matches);document.documentElement.dataset.appTheme=d?"dark":"light"}catch(e){}`;
+export const THEME_SCRIPT = `try{var p=localStorage.getItem("${KEY}")||"dark";var d=p==="dark"||(p==="system"&&matchMedia("${DARK_QUERY}").matches);document.documentElement.dataset.appTheme=d?"dark":"light"}catch(e){}`;
 
 export function readThemePref(): ThemePref {
   const value = window.localStorage.getItem(KEY);
-  return value === "dark" || value === "system" ? value : "light";
+  return value === "light" || value === "system" ? value : "dark";
 }
 
 export function applyTheme(pref: ThemePref = readThemePref()) {

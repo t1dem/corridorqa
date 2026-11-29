@@ -46,8 +46,8 @@
   justify-content: center;
   gap: 12px;
   padding: 8px 20px;
-  background: var(--bar);
-  color: var(--bar-ink);
+  background: var(--ink);
+  color: var(--on-ink);
   font-size: 14px;
 }
 
@@ -55,14 +55,14 @@
   border: 0;
   background: none;
   padding: 4px 0;
-  color: var(--bar-ink);
+  color: var(--on-ink);
   font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
 .previewBar a {
-  color: var(--bar-ink);
+  color: var(--on-ink);
   font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 3px;

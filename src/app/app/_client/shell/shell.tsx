@@ -2,31 +2,43 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { BrandMark, IconGear, IconPlus, IconSignOut, IconSwap, IconWallet } from "@/components/icons";
 import { useAuth } from "@/components/providers/AppProviders";
 import { LiveBackendProvider, useBackend, type Me } from "../data/backend";
 import { errorMessage } from "../data/format";
+import { NetworkProvider, PendingProvider } from "../data/pending";
 import { PreviewBackendProvider } from "../data/preview/provider";
 import { clearPreviewData, PREVIEW_FLAG } from "../data/preview/store";
 import { SignIn } from "../auth/sign-in";
-import { LiveTesterProvider } from "../data/tester-backend";
+import { LiveTesterProvider, useTesterBackend } from "../data/tester-backend";
 import { applyTheme, watchSystemTheme } from "./theme";
-import { needsDecision } from "../client/tasks";
-import { cx, Loading, s, useAction } from "../ui/ui";
+import { needsYou } from "../client/checks-model";
+import { ToastProvider } from "../ui/toast";
+import { buttonClass, cx, s, useAction } from "../ui/ui";
 import css from "./shell.module.css";
 
 type Role = Me["activeRole"];
 
+/* The preview choice lives in localStorage. The server (and hydration) see `null`: "don't know yet". */
+function subscribePreview(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  return () => window.removeEventListener("storage", onChange);
+}
+const readPreview = () => window.localStorage.getItem(PREVIEW_FLAG) === "1";
+const unknownOnServer = () => null;
+
+/**
+ * The workspace frame. It renders on the server with the bar, tabs and the page's skeleton, and never waits
+ * for localStorage or auth: until the mode is known, screens get a backend whose queries are still loading.
+ */
 export function ClientShell({ children }: { children: ReactNode }) {
   const auth = useAuth();
   const router = useRouter();
-  // null until mounted: the preview choice lives in localStorage, which the server can't read.
-  const [preview, setPreview] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    setPreview(window.localStorage.getItem(PREVIEW_FLAG) === "1");
-  }, []);
+  const stored = useSyncExternalStore(subscribePreview, readPreview, unknownOnServer);
+  // Entering or leaving the preview in this tab doesn't fire "storage", so the tab keeps its own answer.
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const preview = chosen ?? stored;
 
   // The layout script already set the theme on a full load; this covers client-side arrival from the landing.
   useEffect(() => {
@@ -36,19 +48,19 @@ export function ClientShell({ children }: { children: ReactNode }) {
 
   const enterPreview = useCallback(() => {
     window.localStorage.setItem(PREVIEW_FLAG, "1");
-    setPreview(true);
+    setChosen(true);
   }, []);
 
   const exitPreview = useCallback(() => {
     window.localStorage.removeItem(PREVIEW_FLAG);
     clearPreviewData();
-    setPreview(false);
+    setChosen(false);
     router.push("/app");
   }, [router]);
 
   let content: ReactNode;
   if (preview === null || (!preview && auth.loading)) {
-    content = <Loading />;
+    content = <PendingProvider><Workspace>{children}</Workspace></PendingProvider>;
   } else if (preview) {
     content = (
       <PreviewBackendProvider onExit={exitPreview}>
@@ -69,7 +81,7 @@ export function ClientShell({ children }: { children: ReactNode }) {
     );
   }
 
-  return <div className={s.root}>{content}</div>;
+  return <div className={s.root}><ToastProvider>{content}</ToastProvider></div>;
 }
 
 function WorkspaceError({ message, onSignOut }: { message: string; onSignOut(): void }) {
@@ -79,10 +91,10 @@ function WorkspaceError({ message, onSignOut }: { message: string; onSignOut(): 
         <h1 className={s.h2}>Your workspace didn’t open</h1>
         <p className={s.muted}>{message}</p>
         <div className={s.formActions}>
-          <button type="button" className={cx(s.btn, s.btnPrimary)} onClick={() => window.location.reload()}>
+          <button type="button" className={buttonClass("primary")} onClick={() => window.location.reload()}>
             Try again
           </button>
-          <button type="button" className={s.btn} onClick={onSignOut}>Sign out</button>
+          <button type="button" className={buttonClass()} onClick={onSignOut}>Sign out</button>
         </div>
       </div>
     </main>
@@ -91,12 +103,12 @@ function WorkspaceError({ message, onSignOut }: { message: string; onSignOut(): 
 
 const NAV: Record<Role, { href: string; label: string; icon: ReactNode }[]> = {
   client: [
-    { href: "/app", label: "Tasks", icon: <IconList /> },
-    { href: "/app/wallet", label: "Wallet", icon: <IconWallet size={16} /> },
+    { href: "/app", label: "Checks", icon: <IconGrid /> },
+    { href: "/app/wallet", label: "Balance", icon: <IconWallet size={20} /> },
   ],
   tester: [
-    { href: "/app/tester", label: "Find tasks", icon: <IconSearch /> },
-    { href: "/app/tester/work", label: "My work", icon: <IconList /> },
+    { href: "/app/tester", label: "Tasks", icon: <IconSearch /> },
+    { href: "/app/tester/work", label: "Earnings", icon: <IconList /> },
   ],
 };
 
@@ -106,6 +118,13 @@ function isActive(pathname: string, href: string) {
   if (href === "/app") return pathname === "/app" || pathname.startsWith("/app/tasks") || pathname === "/app/new";
   if (href === "/app/tester") return pathname === "/app/tester" || pathname.startsWith("/app/tester/tasks");
   return pathname.startsWith(href);
+}
+
+/** Routes decide the side, so the server renders the right tabs; only the shared Settings page asks the profile. */
+function roleFor(pathname: string, me: Me | null | undefined): Role {
+  if (pathname.startsWith("/app/tester")) return "tester";
+  if (pathname === "/app/profile") return me?.activeRole ?? "client";
+  return "client";
 }
 
 /** Switching role saves it on the profile and lands on that side's home screen. */
@@ -120,28 +139,37 @@ export function useSwitchRole() {
   return { ...action, switchRole };
 }
 
-/**
- * Account menu: who is signed in, the rarely used role switch, settings and sign out.
- */
-function AccountMenu({ me, onExitPreview }: { me: Me; onExitPreview?: () => void }) {
+/** Account menu: who is signed in, the rarely used role switch, settings and sign out. */
+function AccountMenu({ me, role, onExitPreview }: { me: Me; role: Role; onExitPreview?: () => void }) {
   const backend = useBackend();
   const pathname = usePathname();
   const { switchRole, pending, error } = useSwitchRole();
   const signOut = useAction();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const other: Role = me.activeRole === "client" ? "tester" : "client";
+  const button = useRef<HTMLButtonElement>(null);
+  const other: Role = role === "client" ? "tester" : "client";
   const avatar = me.avatarUrl ? <img src={me.avatarUrl} alt="" /> : me.name.slice(0, 1).toUpperCase();
 
   useEffect(() => setOpen(false), [pathname]);
 
   useEffect(() => {
     if (!open) return;
+    ref.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
     function onPointer(event: PointerEvent) {
       if (!ref.current?.contains(event.target as Node)) setOpen(false);
     }
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") {
+        setOpen(false);
+        button.current?.focus();
+        return;
+      }
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      event.preventDefault();
+      const items = [...(ref.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+      const index = items.indexOf(document.activeElement as HTMLElement);
+      items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
     }
     document.addEventListener("pointerdown", onPointer);
     document.addEventListener("keydown", onKey);
@@ -153,7 +181,7 @@ function AccountMenu({ me, onExitPreview }: { me: Me; onExitPreview?: () => void
 
   return (
     <div className={css.accountMenu} ref={ref}>
-      <button type="button" className={css.avatarButton} aria-haspopup="menu"
+      <button ref={button} type="button" className={css.avatarButton} aria-haspopup="menu"
         aria-expanded={open} aria-label="Account" onClick={() => setOpen((value) => !value)}>
         <span className={css.avatar} aria-hidden>{avatar}</span>
       </button>
@@ -183,27 +211,36 @@ function AccountMenu({ me, onExitPreview }: { me: Me; onExitPreview?: () => void
   );
 }
 
+/** Runs the tester's network check once for every tester screen. */
+function TesterNetwork({ children }: { children: ReactNode }) {
+  const network = useTesterBackend().useNetwork();
+  return <NetworkProvider value={network}>{children}</NetworkProvider>;
+}
+
 function Workspace({ children, onExitPreview }: { children: ReactNode; onExitPreview?: () => void }) {
   const pathname = usePathname();
   const router = useRouter();
   const backend = useBackend();
-  const policy = backend.usePolicy();
+  // Subscribed here, once, so the lists and pages below read data that is already loaded.
   const me = backend.useMe();
-  const role: Role = me?.activeRole ?? "client";
+  const tasks = backend.useTasks();
+  const policy = backend.usePolicy();
+  const role = roleFor(pathname, me);
   const nav = NAV[role];
 
-  // The task list is the client's home; a tester who lands on /app goes to their own home instead.
+  // The checks list is the client's home; a tester who lands on /app goes to their own home instead.
   useEffect(() => {
-    if (role === "tester" && pathname === "/app") router.replace(ROLE_HOME.tester);
-  }, [pathname, role, router]);
+    if (me?.activeRole === "tester" && pathname === "/app") router.replace(ROLE_HOME.tester);
+  }, [me?.activeRole, pathname, router]);
 
-  const tasks = backend.useTasks();
-  const waiting = role === "client" ? tasks?.filter(needsDecision).length ?? 0 : 0;
+  const waiting = role === "client" && me ? tasks?.filter((task) => task.ownerId === me._id && needsYou(task)).length ?? 0 : 0;
   const paused = role === "client" && policy?.paused && !pathname.startsWith("/app/wallet");
 
-  const badge = (href: string) => href === "/app" && waiting > 0
-    ? <span className={css.navCount} aria-label={`${waiting} waiting for you`}>{waiting}</span>
+  const count = (href: string) => href === "/app" && waiting > 0
+    ? <span className={css.navCount} aria-label={`${waiting} need your decision`}>{waiting}</span>
     : null;
+
+  const main = <main className={s.main}>{children}</main>;
 
   return (
     <div className={css.app}>
@@ -219,7 +256,7 @@ function Workspace({ children, onExitPreview }: { children: ReactNode; onExitPre
                 className={cx(css.navLink, isActive(pathname, item.href) && css.navLinkActive)}
                 aria-current={isActive(pathname, item.href) ? "page" : undefined}>
                 {item.label}
-                {badge(item.href)}
+                {count(item.href)}
               </Link>
             ))}
           </nav>
@@ -231,31 +268,32 @@ function Workspace({ children, onExitPreview }: { children: ReactNode; onExitPre
               </button>
             ) : null}
             {role === "client" && pathname !== "/app/new" ? (
-              <Link href="/app/new" className={cx(s.btn, s.btnPrimary, css.newTask)} aria-label="New task">
-                <IconPlus size={15} strokeWidth={2.2} />
-                <span>New task</span>
+              <Link href="/app/new" className={buttonClass("primary", "medium", css.newCheck)} aria-label="New check">
+                <IconPlus size={16} strokeWidth={2} />
+                <span>New check</span>
               </Link>
             ) : null}
-            {me ? <AccountMenu me={me} onExitPreview={onExitPreview} /> : null}
+            {me ? <AccountMenu me={me} role={role} onExitPreview={onExitPreview} />
+              : <span className={css.avatarButton} aria-hidden><span className={css.avatar} /></span>}
           </div>
         </div>
       </header>
 
       {paused ? (
         <div className={css.pausedBar} role="status">
-          <span><strong>Spending is paused.</strong> Testers can’t take your tasks until you resume.</span>
-          <Link href="/app/wallet" className={s.textLink}>Resume in Wallet</Link>
+          <span><strong>Spending is paused.</strong> Testers can’t take your checks until you resume.</span>
+          <Link href="/app/wallet" className={s.textLink}>Resume in Balance</Link>
         </div>
       ) : null}
 
-      <main className={s.main}>{children}</main>
+      {pathname.startsWith("/app/tester") ? <TesterNetwork>{main}</TesterNetwork> : main}
 
       <nav className={css.tabbar} aria-label="Workspace">
         {nav.map((item) => (
           <Link key={item.href} href={item.href}
             className={cx(css.tab, isActive(pathname, item.href) && css.tabActive)}
             aria-current={isActive(pathname, item.href) ? "page" : undefined}>
-            <span className={css.tabIcon}>{item.icon}{badge(item.href)}</span>
+            <span className={css.tabIcon}>{item.icon}{count(item.href)}</span>
             {item.label}
           </Link>
         ))}
@@ -264,9 +302,20 @@ function Workspace({ children, onExitPreview }: { children: ReactNode; onExitPre
   );
 }
 
+function IconGrid() {
+  return (
+    <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinejoin="round" aria-hidden>
+      <rect x="4" y="4" width="6.5" height="9" rx="1.5" />
+      <rect x="13.5" y="4" width="6.5" height="6" rx="1.5" />
+      <rect x="4" y="16" width="6.5" height="4" rx="1.5" />
+      <rect x="13.5" y="13" width="6.5" height="7" rx="1.5" />
+    </svg>
+  );
+}
+
 function IconList() {
   return (
-    <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" aria-hidden>
+    <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" aria-hidden>
       <path d="M9 6.5h10.5M9 12h10.5M9 17.5h10.5" />
       <path d="M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01" strokeWidth={2.6} />
     </svg>
@@ -275,7 +324,7 @@ function IconList() {
 
 function IconSearch() {
   return (
-    <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" aria-hidden>
+    <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" aria-hidden>
       <circle cx="10.75" cy="10.75" r="6" />
       <path d="m15.5 15.5 4 4" />
     </svg>

@@ -1,8 +1,8 @@
 .formOk {
   padding: 10px 14px;
   border-radius: var(--radius-sm);
-  background: var(--ok-soft);
-  color: var(--ok);
+  background: color-mix(in srgb, var(--money) 12%, transparent);
+  color: var(--money);
   font-size: 14px;
 }
 
@@ -67,13 +67,13 @@
   display: grid;
   gap: 14px;
   padding: 18px;
-  border: 1px solid var(--warn-line);
+  border: 1px solid color-mix(in srgb, var(--attention) 30%, transparent);
   border-radius: var(--radius);
-  background: var(--warn-soft);
+  background: var(--attention-soft);
 }
 
 .connection p {
-  color: var(--warn-ink);
+  color: var(--attention);
   font-size: 14px;
 }
 
@@ -106,16 +106,15 @@
   justify-content: center;
   gap: 28px;
   padding: 48px;
-  background: var(--stage);
+  background: var(--raised);
   overflow: hidden;
 }
 
 .authPhone {
   width: min(300px, 62%);
   overflow: hidden;
-  border-radius: 34px;
-  background: #111;
-  box-shadow: 0 0 0 9px #1d1c21, 0 40px 80px -30px rgba(23, 22, 27, 0.55);
+  border-radius: var(--radius);
+  background: var(--surface);
   aspect-ratio: 390 / 844;
 }
 

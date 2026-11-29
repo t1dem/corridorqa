@@ -1,0 +1,133 @@
+/* Step timeline and proof lines on the report. Rows are separated by space, not by lines. */
+
+.steps {
+  display: grid;
+  gap: 2px;
+  margin: 0 -10px;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  border-radius: var(--radius-sm);
+  transition: background-color 0.2s var(--ease);
+}
+
+.current {
+  background: var(--raised);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.row {
+  cursor: pointer;
+}
+
+button.row:hover {
+  background: var(--hover);
+}
+
+button.row:active {
+  background: var(--press);
+}
+
+.mark {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: var(--ink-3);
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 13px;
+}
+
+.pass { color: var(--ink); }
+
+.fail { color: var(--bad); }
+
+.unclear {
+  color: var(--attention);
+  font-family: var(--font-sans), sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.text {
+  display: grid;
+  gap: 2px;
+  padding-top: 1px;
+}
+
+.title {
+  font-weight: 500;
+}
+
+.fail + .text .title {
+  color: var(--bad);
+}
+
+.note {
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.time {
+  padding-top: 3px;
+  color: var(--ink-3);
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.current .time,
+button.row:hover .time {
+  color: var(--ink);
+}
+
+.proofs {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.proof {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.proofMark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  color: var(--ink-2);
+}
+
+.proofFail {
+  color: var(--bad);
+}
+
+.proofFail .proofMark {
+  color: var(--bad);
+}
+
+.proofUnknown {
+  color: var(--ink-3);
+}

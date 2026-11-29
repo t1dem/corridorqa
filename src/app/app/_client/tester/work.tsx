@@ -31,7 +31,7 @@ export function TesterWorkScreen() {
   return (
     <>
       <div className={s.pageBar}>
-        <h1 className={s.pageBarTitle}>My work</h1>
+        <h1 className={s.pageBarTitle}>Earnings</h1>
       </div>
 
       {empty ? (

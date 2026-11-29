@@ -1,16 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { IconCheck, IconDown } from "@/components/icons";
 import { errorMessage, type Tone } from "../data/format";
 import base from "./base.module.css";
 import form from "./form.module.css";
-import list from "./list.module.css";
 import page from "./page.module.css";
 import parts from "./task-parts.module.css";
 
 /** Shared workspace classes. Split by topic on disk, used as one map so screens just write `s.btn`. */
-export const s: Record<string, string> = { ...base, ...form, ...list, ...page, ...parts };
+export const s: Record<string, string> = { ...base, ...form, ...page, ...parts };
 
 export function cx(...names: (string | false | null | undefined)[]) {
   return names.filter(Boolean).join(" ");
@@ -18,6 +17,60 @@ export function cx(...names: (string | false | null | undefined)[]) {
 
 export function toneClass(tone: Tone) {
   return s[`tone_${tone}`];
+}
+
+export type ButtonVariant = "primary" | "secondary" | "quiet" | "danger";
+export type ButtonSize = "small" | "medium" | "large";
+
+const VARIANT: Record<ButtonVariant, string | undefined> = {
+  primary: base.btnPrimary, secondary: undefined, quiet: base.btnQuiet, danger: base.btnDanger,
+};
+const SIZE: Record<ButtonSize, string | undefined> = { small: base.btnSmall, medium: undefined, large: base.btnLarge };
+
+/** Class list for anything that looks like a button (links included). Medium is 36 px, 44 px on touch screens. */
+export function buttonClass(variant: ButtonVariant = "secondary", size: ButtonSize = "medium", className?: string) {
+  return cx(base.btn, VARIANT[variant], SIZE[size], className);
+}
+
+export function Button({ variant, size, className, type = "button", ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+}) {
+  return <button type={type} className={buttonClass(variant, size, className)} {...rest} />;
+}
+
+/** A selectable filter chip. Reads as a toggle to assistive tech. */
+export function Chip({ selected, className, children, ...rest }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, "type"> & { selected: boolean }) {
+  return (
+    <button type="button" aria-pressed={selected} className={cx(form.chip, selected && form.chipOn, className)} {...rest}>
+      {children}
+    </button>
+  );
+}
+
+/** One plain sentence about where something stands; amber only when it needs the reader. */
+export function StateLine({ tone = "neutral", children, aside, className }: {
+  tone?: Tone;
+  children: ReactNode;
+  aside?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <p className={cx(base.stateLine, toneClass(tone), className)}>
+      <span>{children}</span>
+      {aside ? <span className={base.stateAside}>{aside}</span> : null}
+    </p>
+  );
+}
+
+/** A block of the exact size of what replaces it, so the page doesn't move when data arrives. */
+export function Skeleton({ width, height, radius, className }: {
+  width?: CSSProperties["width"];
+  height: CSSProperties["height"];
+  radius?: CSSProperties["borderRadius"];
+  className?: string;
+}) {
+  return <span aria-hidden className={cx(base.skeleton, className)} style={{ width, height, borderRadius: radius }} />;
 }
 
 export function StatusText({ tone, children }: { tone: Tone; children: ReactNode }) {
@@ -105,30 +158,6 @@ export function StatusIcon({ kind }: { kind: StatusKind }) {
         </>
       )}
     </svg>
-  );
-}
-
-/** Regional-indicator flag from a two-letter country code. */
-export function flag(code: string) {
-  return String.fromCodePoint(...[...code].map((char) => 0x1f1a5 + char.charCodeAt(0)));
-}
-
-/** Compact view tabs above a list, like Linear's view switcher. */
-export function ViewTabs<Value extends string>({ label, value, options, onChange }: {
-  label: string;
-  value: Value;
-  options: readonly { value: NoInfer<Value>; label: ReactNode }[];
-  onChange(value: NoInfer<Value>): void;
-}) {
-  return (
-    <div className={s.viewTabs} role="tablist" aria-label={label}>
-      {options.map((option) => (
-        <button key={option.value} type="button" role="tab" aria-selected={option.value === value}
-          className={cx(s.viewTab, option.value === value && s.viewTabActive)} onClick={() => onChange(option.value)}>
-          {option.label}
-        </button>
-      ))}
-    </div>
   );
 }
 
