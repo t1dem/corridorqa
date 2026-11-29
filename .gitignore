@@ -33,3 +33,5 @@ uploads/
 .DS_Store
 Thumbs.db
 AGENTS.md
+.vinext/
+.wrangler/

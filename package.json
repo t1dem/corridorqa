@@ -17,7 +17,11 @@
     "session:revoke": "tsx --env-file=.env.local scripts/session-revoke.ts",
     "settle": "tsx --env-file=.env.local scripts/settle-mission.ts",
     "x402:check": "tsx --env-file=.env.local scripts/x402-check.ts",
-    "redteam": "tsx scripts/redteam-demo.ts"
+    "redteam": "tsx scripts/redteam-demo.ts",
+    "dev:vinext": "vite dev --port 3001",
+    "build:vinext": "vite build",
+    "start:vinext": "wrangler dev --config dist/server/wrangler.json",
+    "deploy:vinext": "vinext-cloudflare deploy --config dist/server/wrangler.json"
   },
   "dependencies": {
     "@altananetwork/sdk": "^1.2.0",
@@ -29,13 +33,23 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "viem": "^2.58.8",
-    "zod": "^3.24.2"
+    "zod": "^3.24.2",
+    "vinext": "1.4.6",
+    "react-server-dom-webpack": "19.3.1",
+    "@vinext/cloudflare": "1.4.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "tsx": "^4.19.3",
-    "typescript": "^5.8.2"
+    "typescript": "^5.8.2",
+    "vite": "8.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "@vitejs/plugin-rsc": "0.5.39",
+    "@cloudflare/vite-plugin": "1.70.1",
+    "wrangler": "4.166.0",
+    "vite-css-modules": "1.16.1",
+    "postcss": "8.5.33"
   }
 }
