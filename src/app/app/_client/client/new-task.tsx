@@ -46,6 +46,8 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
   const balance = backend.useBalance();
   const { rates } = useCorridorRates();
   const action = useAction();
+  const publishStarted = useRef(false);
+  const [publishLocked, setPublishLocked] = useState(false);
 
   const maxReward = Math.min(2, policy.maxPerTaskUsdt);
   const [url, setUrl] = useState(me.projectUrl ?? "");
@@ -66,8 +68,8 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
   const leftThisWeek = Math.max(0, policy.weeklyCapUsdt - policy.spentThisWeekUsdt);
   const filled = steps.map((step) => step.trim()).filter(Boolean);
   const meta: Omit<TaskMeta, "taskId"> = { kind, estMinutes: Number(minutes) as EstMinutes, requirements };
-  const blocked = policy.paused ? "paused" : balance && balance.availableUsdt < reward ? "balance"
-    : reward > leftThisWeek ? "week" : null;
+  const blocked = policy.paused ? "paused" : balance === undefined ? "loading"
+    : balance.availableUsdt < reward ? "balance" : reward > leftThisWeek ? "week" : null;
 
   function pickCountry(next: CorridorSymbol) {
     setCorridor(next);
@@ -82,7 +84,9 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (blocked) return;
+    if (blocked || publishStarted.current) return;
+    publishStarted.current = true;
+    setPublishLocked(true);
     void action.run(async () => {
       const taskId = await backend.createTask({
         title,
@@ -96,6 +100,11 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
         ...meta,
       });
       router.push(`/app/tasks/${taskId}`);
+    }).then((published) => {
+      if (!published) {
+        publishStarted.current = false;
+        setPublishLocked(false);
+      }
     });
   }
 
@@ -202,7 +211,7 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
 
         <aside className={css.aside}>
           {action.error ? <div className={s.formError} role="alert">{action.error}</div> : null}
-          {blocked ? (
+          {blocked && blocked !== "loading" ? (
             <p className={css.blocked} role="status">
               {blocked === "paused" ? <>Spending is paused. <Link href="/app/wallet" className={s.textLink}>Resume in Balance</Link></>
                 : blocked === "balance" ? <>{formatUsd(balance?.availableUsdt ?? 0)} available, this check needs {formatUsd(reward)}. <Link href="/app/wallet" className={s.textLink}>Add funds</Link></>
@@ -210,8 +219,8 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
             </p>
           ) : null}
           <button type="submit" className={buttonClass("primary", "large", css.publish)}
-            disabled={action.pending || blocked !== null} aria-busy={action.pending || undefined}>
-            {action.pending ? "Publishing…" : `Publish check · ${formatUsd(reward)}`}
+            disabled={action.pending || publishLocked || blocked !== null} aria-busy={action.pending || publishLocked || undefined}>
+            {action.pending || publishLocked ? "Publishing…" : `Publish check · ${formatUsd(reward)}`}
           </button>
           {balance && !blocked ? (
             <p className={css.afterPublish}>{formatUsd(balance.availableUsdt)} available · {formatUsd(reward)} is held until you decide</p>
