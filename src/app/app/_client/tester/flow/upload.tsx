@@ -10,6 +10,7 @@ import { useTesterBackend, type TesterTask } from "../../data/tester-backend";
 import { IconBack } from "@/components/icons";
 import { buttonClass, cx, s } from "../../ui/ui";
 import css from "./flow.module.css";
+import { verifyPreviewVideo } from "./preview-verification";
 import { PREVIEW_INLINE_BYTES, SAMPLE_VIDEO, type HeldClaim, type LastRun, type PickedVideo, type VerifyResponse } from "./shared";
 
 function readDuration(url: string) {
@@ -167,37 +168,46 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
       if (testerNotes.length < 5) throw new Error("Write a short note about what you saw (at least 5 characters).");
       if (testerHandle.length < 2) throw new Error("Enter your handle (at least 2 characters).");
 
-      const form = new FormData();
-      form.set("video", video.file);
-      form.set("missionNonce", claim.nonce);
-      form.set("missionExpiresAt", new Date(claim.expiresAt).toISOString());
-      form.set("expectedCountryCode", task.targetCountryCode);
-      form.set("targetUrl", task.targetUrl);
-      form.set("checklistPrompt", task.checklistPrompt);
-      form.set("corridor", task.corridor);
-      form.set("rewardUsdt", String(task.rewardUsdt));
-      form.set("testerWallet", testerWallet);
-      form.set("testerNotes", testerNotes);
-      form.set("videoDurationSec", String(video.duration));
-      const headers = new Headers();
+      let verification: VerifyResponse;
+      let verificationToken: string | null = null;
       if (backend.mode === "live") {
+        const form = new FormData();
+        form.set("video", video.file);
+        form.set("missionNonce", claim.nonce);
+        form.set("missionExpiresAt", new Date(claim.expiresAt).toISOString());
+        form.set("expectedCountryCode", task.targetCountryCode);
+        form.set("targetUrl", task.targetUrl);
+        form.set("checklistPrompt", task.checklistPrompt);
+        form.set("corridor", task.corridor);
+        form.set("rewardUsdt", String(task.rewardUsdt));
+        form.set("testerWallet", testerWallet);
+        form.set("testerNotes", testerNotes);
+        form.set("videoDurationSec", String(video.duration));
         form.set("claimId", claim._id);
         if (claimAccessToken) form.set("claimAccessToken", claimAccessToken);
+        const headers = new Headers();
         if (auth.firebaseUser) headers.set("Authorization", `Bearer ${await auth.firebaseUser.getIdToken()}`);
-      } else {
-        // Preview claims exist only in this browser; the server checks the video unsigned, from the form fields.
-        form.set("mode", "preview");
-      }
 
-      const response = await fetch("/api/tester/verify", { method: "POST", body: form, headers });
-      if (!response.ok) throw new Error(await verifyError(response));
-      const verification = await response.json() as VerifyResponse;
+        const response = await fetch("/api/tester/verify", { method: "POST", body: form, headers });
+        if (!response.ok) throw new Error(await verifyError(response));
+        verification = await response.json() as VerifyResponse;
+        verificationToken = response.headers.get(TESTER_VERIFICATION_HEADER);
+        if (!verificationToken) {
+          throw new Error("The server checked the video but can’t sign the result (video verification is not configured).");
+        }
+      } else {
+        verification = await verifyPreviewVideo({
+          file: video.file,
+          durationSec: video.duration,
+          missionNonce: claim.nonce,
+          missionExpiresAt: claim.expiresAt,
+          expectedCountryCode: task.targetCountryCode,
+          checklistPrompt: task.checklistPrompt,
+          testerWallet,
+        });
+      }
       if (!verification.hygiene.valid) {
         throw new Error(`This payout wallet can’t receive payments: ${verification.hygiene.blockedReason ?? "use your own personal wallet"}.`);
-      }
-      const verificationToken = response.headers.get(TESTER_VERIFICATION_HEADER);
-      if (backend.mode === "live" && !verificationToken) {
-        throw new Error("The server checked the video but can’t sign the result (video verification is not configured).");
       }
 
       setPhase("uploading");
