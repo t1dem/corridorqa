@@ -65,17 +65,25 @@ export function taskPolicyViolation(
   return null;
 }
 
+function hasSendEvidence(payout: Pick<Doc<"payouts">, "sendStartedAt" | "callsId" | "txHash">) {
+  return payout.sendStartedAt !== undefined || Boolean(payout.callsId || payout.txHash);
+}
+
 export async function committedPayoutUnits(ctx: Pick<QueryCtx, "db">, ownerId: Id<"users">, now: number) {
   const weekStartMs = startOfUtcWeekMs(now);
-  const [settling, paid] = await Promise.all([
+  const [settling, paid, failed] = await Promise.all([
     ctx.db.query("payouts").withIndex("by_owner_status_updatedAt", (q) =>
       q.eq("ownerId", ownerId).eq("status", "settling"),
     ).collect(),
     ctx.db.query("payouts").withIndex("by_owner_status_updatedAt", (q) =>
       q.eq("ownerId", ownerId).eq("status", "paid").gte("updatedAt", weekStartMs),
     ).collect(),
+    ctx.db.query("payouts").withIndex("by_owner_status_updatedAt", (q) =>
+      q.eq("ownerId", ownerId).eq("status", "failed"),
+    ).collect(),
   ]);
-  return [...settling, ...paid].reduce((sum, payout) => sum + Math.round(payout.rewardUsdt * 1e6), 0);
+  const uncertain = failed.filter(hasSendEvidence);
+  return [...settling, ...paid, ...uncertain].reduce((sum, payout) => sum + Math.round(payout.rewardUsdt * 1e6), 0);
 }
 
 export function getTaskPayout(ctx: Pick<QueryCtx, "db">, taskId: Id<"tasks">) {

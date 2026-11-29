@@ -107,3 +107,16 @@ test("weekly committed payouts use the current Monday UTC calendar week", async 
   ]);
   assert.equal(await committedPayoutUnits({ db }, ownerId, now), 2_750_000);
 });
+
+test("failed payouts with send evidence stay committed like settling payouts", async () => {
+  const ownerId = "owner" as Id<"users">;
+  const now = Date.UTC(2026, 11, 2, 12);
+  const monday = Date.UTC(2026, 10, 30);
+  const db = payoutDb([
+    { ownerId, status: "failed", updatedAt: monday - 60_000, sendStartedAt: monday - 60_000, rewardUsdt: 0.5 },
+    { ownerId, status: "failed", updatedAt: monday, callsId: "fake-calls", rewardUsdt: 0.75 },
+    { ownerId, status: "failed", updatedAt: now, txHash: `0x${"b".repeat(64)}`, rewardUsdt: 0.25 },
+    { ownerId, status: "failed", updatedAt: now, rewardUsdt: 2 },
+  ]);
+  assert.equal(await committedPayoutUnits({ db }, ownerId, now), 1_500_000);
+});
