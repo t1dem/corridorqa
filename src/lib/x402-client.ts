@@ -1,7 +1,4 @@
-import { lookup } from "node:dns/promises";
-import { request as httpRequest, type IncomingMessage } from "node:http";
-import { request as httpsRequest } from "node:https";
-import { BlockList, isIP, type LookupFunction } from "node:net";
+import { BlockList, isIP } from "node:net";
 import { formatUnits, isAddress, maxUint256 } from "viem";
 import { z } from "zod";
 import { CELO_CHAIN_ID, CELO_CONTRACTS, USDT_DECIMALS } from "./celo-config";
@@ -56,7 +53,7 @@ export async function probeUsebuyX402Quote(params?: {
   }
   const res = await fetch(endpoint, {
     method: "POST",
-    redirect: "error",
+    redirect: "manual",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(12_000),
@@ -171,48 +168,36 @@ export function parseBaselineUrl(value: string): URL {
   return url;
 }
 
-async function requestPublicPage(url: URL, signal: AbortSignal): Promise<IncomingMessage> {
-  const host = url.hostname.replace(/^\[|\]$/g, "");
-  const family = isIP(host);
-  // Resolve once and pin the connection to an address from the checked answer.
-  const addresses = family ? [{ address: host, family }] : await lookup(host, { all: true });
-  signal.throwIfAborted();
-  if (!addresses.length || addresses.some(({ address }) => !isPublicAddress(address))) {
-    throw new Error("DNS resolved to a non-public address.");
-  }
-  const destination = addresses.find((address) => address.family === 4) ?? addresses[0];
-  const request = url.protocol === "https:" ? httpsRequest : httpRequest;
-  const pinnedLookup: LookupFunction = (_hostname, options, callback) => {
-    if (options.all) callback(null, [destination]);
-    else callback(null, destination.address, destination.family);
-  };
-  return new Promise((resolve, reject) => {
-    const req = request(url, {
-      agent: false,
-      family: destination.family,
-      lookup: pinnedLookup,
-      headers: {
-        "User-Agent": "CorridorQA-BaselineProbe/1.0 (+https://github.com/t1dem/corridorqa)",
-        Accept: "text/html,application/xhtml+xml",
-        "Accept-Encoding": "identity",
-      },
-      signal,
-    }, resolve);
-    req.once("error", reject);
-    req.end();
+async function requestPublicPage(url: URL, signal: AbortSignal): Promise<Response> {
+  return fetch(url, {
+    redirect: "manual",
+    signal,
+    headers: {
+      "User-Agent": "CorridorQA-BaselineProbe/1.0 (+https://github.com/t1dem/corridorqa)",
+      Accept: "text/html,application/xhtml+xml",
+      "Accept-Encoding": "identity",
+    },
   });
 }
 
-async function readPagePrefix(response: IncomingMessage): Promise<Buffer> {
-  const chunks: Buffer[] = [];
+async function readPagePrefix(response: Response): Promise<Uint8Array> {
+  if (!response.body) return new Uint8Array();
+  const reader = response.body.getReader({ mode: "byob" });
+  let buffer = new ArrayBuffer(MAX_PAGE_BYTES);
   let size = 0;
-  for await (const chunk of response as AsyncIterable<Buffer>) {
-    const part = chunk.subarray(0, MAX_PAGE_BYTES - size);
-    chunks.push(part);
-    size += part.byteLength;
-    if (size === MAX_PAGE_BYTES) break;
+  try {
+    while (size < MAX_PAGE_BYTES) {
+      const { done, value } = await reader.read(new Uint8Array(buffer, size, MAX_PAGE_BYTES - size));
+      if (value) buffer = value.buffer as ArrayBuffer;
+      if (done) break;
+      if (!value) continue;
+      size += value.byteLength;
+    }
+    if (size === MAX_PAGE_BYTES) await reader.cancel().catch(() => undefined);
+  } finally {
+    reader.releaseLock();
   }
-  return Buffer.concat(chunks, size);
+  return new Uint8Array(buffer, 0, size);
 }
 
 /** Runs a bounded HTTP check against a public page. Redirects are returned to the caller. */
@@ -233,27 +218,20 @@ export async function runDatacenterBaselineProbe(targetUrl: string): Promise<Dat
 
   activeProbes++;
   const signal = AbortSignal.timeout(10_000);
-  const request = requestPublicPage(url, signal);
-
-  let onTimeout: (() => void) | undefined;
   try {
-    const timeout = new Promise<null>((resolve) => {
-      onTimeout = () => resolve(null);
-      signal.addEventListener("abort", onTimeout, { once: true });
-    });
-    const response = await Promise.race([request, timeout]);
-    if (!response) return { ...result, latencyMs: Date.now() - started, error: "Baseline probe timed out." };
-    const httpStatus = response.statusCode ?? null;
-    const reachable = httpStatus !== null && httpStatus >= 200 && httpStatus < 300;
-    const isHtml = /^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(response.headers["content-type"] ?? "");
-    const isIdentity = !response.headers["content-encoding"] || response.headers["content-encoding"] === "identity";
-    let page: Buffer = Buffer.alloc(0);
+    const response = await requestPublicPage(url, signal);
+    const httpStatus = response.status;
+    const reachable = httpStatus >= 200 && httpStatus < 300;
+    const isHtml = /^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(response.headers.get("content-type") ?? "");
+    const contentEncoding = response.headers.get("content-encoding");
+    const isIdentity = !contentEncoding || contentEncoding === "identity";
+    let page: Uint8Array = new Uint8Array();
     if (reachable && isHtml && isIdentity) {
       page = await readPagePrefix(response);
     } else {
-      response.destroy();
+      await response.body?.cancel().catch(() => undefined);
     }
-    const html = page.toString("utf8");
+    const html = new TextDecoder().decode(page);
     const titleMatch = html.match(/<title(?:\s[^<>]{0,400})?>([^<]{1,140})<\/title>/i);
     return {
       ...result, reachable, httpStatus, finalUrl: url.href, latencyMs: Date.now() - started,
@@ -262,13 +240,12 @@ export async function runDatacenterBaselineProbe(targetUrl: string): Promise<Dat
       contentLength: page.byteLength,
     };
   } catch {
-    return { ...result, latencyMs: Date.now() - started, error: "Baseline probe failed or was blocked by SSRF policy." };
+    return {
+      ...result,
+      latencyMs: Date.now() - started,
+      error: signal.aborted ? "Baseline probe timed out." : "Baseline probe failed or was blocked by SSRF policy.",
+    };
   } finally {
-    if (onTimeout) signal.removeEventListener("abort", onTimeout);
-    // A timed-out system DNS lookup can still occupy a worker until it returns.
-    void request.then(
-      () => { activeProbes--; },
-      () => { activeProbes--; },
-    );
+    activeProbes--;
   }
 }

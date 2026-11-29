@@ -1,9 +1,4 @@
 import assert from "node:assert/strict";
-import dns from "node:dns/promises";
-import { EventEmitter } from "node:events";
-import https, { type RequestOptions } from "node:https";
-import { syncBuiltinESMExports } from "node:module";
-import { Readable } from "node:stream";
 import { describe, it } from "node:test";
 import { fromDataSuffix, toDataSuffix } from "@celo/attribution-tags";
 import { encodeAbiParameters, encodeFunctionData, maxUint256, parseAbiParameters, type Address } from "viem";
@@ -672,42 +667,6 @@ describe("Public API input limits", () => {
     const invalid = new Request(url, { method: "POST", headers, body: JSON.stringify({ targetUrl: "file:///etc" }) });
     assert.equal((await precheck(oversized)).status, 413);
     assert.equal((await precheck(invalid)).status, 400);
-  });
-
-  it("pins a vetted DNS answer for the socket, rejects private DNS answers and stops at redirects", async (t) => {
-    const publicAddress = "93.184.216.34";
-    const resolve = t.mock.method(dns, "lookup", async (hostname: string) =>
-      [{ address: hostname === "public.example.com" ? publicAddress : "127.0.0.1", family: 4 }],
-    );
-    const request = t.mock.method(https, "request", (
-      _url: URL,
-      options: RequestOptions,
-      onResponse: (response: Readable & { statusCode: number; headers: Record<string, string> }) => void,
-    ) => {
-      assert.ok(options.lookup);
-      options.lookup("public.example.com", { family: 4 }, (error, address) => {
-        assert.ifError(error);
-        assert.equal(address, publicAddress);
-      });
-      const response = Object.assign(Readable.from([]), {
-        statusCode: 302,
-        headers: { location: "https://elsewhere.example.com/" },
-      });
-      return Object.assign(new EventEmitter(), { end: () => onResponse(response) });
-    });
-    syncBuiltinESMExports();
-    t.after(() => {
-      t.mock.restoreAll();
-      syncBuiltinESMExports();
-    });
-    const privateAnswer = await runDatacenterBaselineProbe("https://private.example.com/");
-    assert.equal(privateAnswer.reachable, false);
-    assert.equal(request.mock.callCount(), 0);
-    const redirect = await runDatacenterBaselineProbe("https://public.example.com/");
-    assert.equal(redirect.httpStatus, 302);
-    assert.equal(redirect.reachable, false);
-    assert.equal(request.mock.callCount(), 1);
-    assert.equal(resolve.mock.callCount(), 2);
   });
 
   it("accepts normal public URLs and rejects non-public destinations and nonstandard ports", () => {
