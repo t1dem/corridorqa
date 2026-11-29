@@ -1,0 +1,199 @@
+import { ConvexError, v } from "convex/values";
+import { internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
+import {
+  generateLinkSecret, requireOwnedTask, requireUser, validateHttpsUrl,
+} from "./lib/auth";
+import { checkTaskPolicy, fitsWeeklyCap, getTaskPayout, requireWalletPolicy } from "./lib/policy";
+import {
+  corridorValidator, countryCodeValidator, payoutModeValidator, proofRequirementValidator,
+  taskStatusValidator, visibilityValidator,
+} from "./lib/validators";
+
+const DEFAULT_TASK_LIFETIME_MS = 48 * 60 * 60 * 1000;
+
+function taskExpiry(now: number, requested?: number) {
+  const expiresAt = requested ?? now + DEFAULT_TASK_LIFETIME_MS;
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) {
+    throw new ConvexError("Task expiry must be in the future.");
+  }
+  return expiresAt;
+}
+
+async function getActiveClaim(ctx: QueryCtx, task: Doc<"tasks">) {
+  const claim = task.activeClaimId ? await ctx.db.get("claims", task.activeClaimId) : null;
+  if (!claim) return null;
+  const { _id, _creationTime, taskId, testerId, nonce, status, expiresAt, createdAt } = claim;
+  return { _id, _creationTime, taskId, testerId, nonce, status, expiresAt, createdAt };
+}
+
+function getTaskSubmissions(ctx: QueryCtx, taskId: Id<"tasks">) {
+  return ctx.db.query("submissions").withIndex("by_task", (q) => q.eq("taskId", taskId)).order("desc").collect();
+}
+
+export const listMine = query({
+  args: { status: v.optional(taskStatusValidator) },
+  handler: async (ctx, { status }) => {
+    const user = await requireUser(ctx);
+    const tasks = await (status
+      ? ctx.db.query("tasks").withIndex("by_owner_status", (q) => q.eq("ownerId", user._id).eq("status", status))
+      : ctx.db.query("tasks").withIndex("by_owner", (q) => q.eq("ownerId", user._id)))
+      .order("desc").collect();
+
+    return Promise.all(tasks.map(async (task) => {
+      const [activeClaim, submissions, latestPayout] = await Promise.all([
+        getActiveClaim(ctx, task),
+        getTaskSubmissions(ctx, task._id),
+        getTaskPayout(ctx, task._id),
+      ]);
+      const latest = submissions[0];
+      return {
+        ...task,
+        activeClaim,
+        submissionCount: submissions.length,
+        latestVerdict: latest ? {
+          submissionId: latest._id,
+          status: latest.verdictStatus,
+          reviewDecision: latest.reviewDecision,
+          createdAt: latest.createdAt,
+        } : null,
+        latestPayout,
+      };
+    }));
+  },
+});
+
+export const getMineById = query({
+  args: { taskId: v.id("tasks") },
+  handler: async (ctx, { taskId }) => {
+    const user = await requireUser(ctx);
+    const task = await requireOwnedTask(ctx, taskId, user._id);
+    const [activeClaim, submissions, payout] = await Promise.all([
+      getActiveClaim(ctx, task),
+      getTaskSubmissions(ctx, taskId),
+      getTaskPayout(ctx, taskId),
+    ]);
+    const submissionsWithUrls = await Promise.all(submissions.map(async (submission) => {
+      const [videoUrl, screenshotUrl] = await Promise.all([
+        ctx.storage.getUrl(submission.videoStorageId),
+        submission.screenshotStorageId ? ctx.storage.getUrl(submission.screenshotStorageId) : null,
+      ]);
+      return { ...submission, videoUrl, screenshotUrl };
+    }));
+    return { ...task, activeClaim, submissions: submissionsWithUrls, payout };
+  },
+});
+
+export const create = mutation({
+  args: {
+    title: v.string(),
+    targetUrl: v.string(),
+    targetCountryCode: countryCodeValidator,
+    corridor: corridorValidator,
+    checklistPrompt: v.string(),
+    rewardUsdt: v.number(),
+    visibility: visibilityValidator,
+    payoutMode: v.optional(payoutModeValidator),
+    proofRequirement: v.optional(proofRequirementValidator),
+    expiresAt: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx);
+    const policy = await requireWalletPolicy(ctx, user._id);
+    checkTaskPolicy(policy, args);
+    const title = args.title.trim();
+    const checklistPrompt = args.checklistPrompt.trim();
+    const targetUrl = validateHttpsUrl(args.targetUrl);
+    if (!title || !checklistPrompt) throw new ConvexError("Enter a title and checklist.");
+    if (checklistPrompt.length > 4_096 || targetUrl.length > 2_048) {
+      throw new ConvexError("Use at most 4,096 characters for the checklist and 2,048 for the target URL.");
+    }
+
+    const now = Date.now();
+    if (!await fitsWeeklyCap(ctx, policy, args.rewardUsdt, now)) {
+      throw new ConvexError("The task reward would exceed the remaining weekly cap.");
+    }
+    const expiresAt = taskExpiry(now, args.expiresAt);
+    const taskId = await ctx.db.insert("tasks", {
+      ownerId: user._id,
+      title,
+      targetUrl,
+      targetCountryCode: args.targetCountryCode,
+      corridor: args.corridor,
+      checklistPrompt,
+      rewardUsdt: args.rewardUsdt,
+      visibility: args.visibility,
+      linkSecret: generateLinkSecret(),
+      payoutMode: args.payoutMode ?? policy.defaultPayoutMode,
+      proofRequirement: "video_required",
+      status: "open",
+      expiresAt,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await ctx.scheduler.runAt(expiresAt, internal.tasks.expireTask, { taskId, expiresAt });
+    return taskId;
+  },
+});
+
+export const cancel = mutation({
+  args: { taskId: v.id("tasks") },
+  handler: async (ctx, { taskId }) => {
+    const user = await requireUser(ctx);
+    const task = await requireOwnedTask(ctx, taskId, user._id);
+    if (task.status === "cancelled") return;
+    if (task.status !== "open" && task.status !== "claimed") {
+      throw new ConvexError("Only open or claimed tasks can be cancelled.");
+    }
+    if (await getTaskPayout(ctx, taskId)) throw new ConvexError("This task already has a payout.");
+    const claim = await getActiveClaim(ctx, task);
+    if (claim?.status === "held") {
+      await ctx.db.patch("claims", claim._id, { status: "released" });
+    }
+    await ctx.db.patch("tasks", taskId, {
+      status: "cancelled",
+      activeClaimId: undefined,
+      updatedAt: Date.now(),
+    });
+  },
+});
+
+export const reopen = mutation({
+  args: { taskId: v.id("tasks"), expiresAt: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx);
+    const task = await requireOwnedTask(ctx, args.taskId, user._id);
+    if (task.status !== "cancelled" && task.status !== "expired") {
+      throw new ConvexError("Only cancelled or expired tasks can be reopened.");
+    }
+    if (await getTaskPayout(ctx, task._id)) throw new ConvexError("This task already has a payout.");
+    const policy = await requireWalletPolicy(ctx, user._id);
+    checkTaskPolicy(policy, task);
+    const now = Date.now();
+    if (!await fitsWeeklyCap(ctx, policy, task.rewardUsdt, now)) {
+      throw new ConvexError("The task reward would exceed the remaining weekly cap.");
+    }
+    const expiresAt = taskExpiry(now, args.expiresAt);
+    await ctx.db.patch("tasks", task._id, {
+      status: "open",
+      activeClaimId: undefined,
+      expiresAt,
+      updatedAt: now,
+    });
+    await ctx.scheduler.runAt(expiresAt, internal.tasks.expireTask, { taskId: task._id, expiresAt });
+  },
+});
+
+export const expireTask = internalMutation({
+  args: { taskId: v.id("tasks"), expiresAt: v.number() },
+  handler: async (ctx, { taskId, expiresAt }) => {
+    const task = await ctx.db.get("tasks", taskId);
+    const now = Date.now();
+    if (!task || task.expiresAt !== expiresAt || expiresAt > now ||
+      (task.status !== "open" && task.status !== "claimed")) return;
+    const claim = await getActiveClaim(ctx, task);
+    if (claim?.status === "held") await ctx.db.patch("claims", claim._id, { status: "expired" });
+    await ctx.db.patch("tasks", taskId, { status: "expired", activeClaimId: undefined, updatedAt: now });
+  },
+});
