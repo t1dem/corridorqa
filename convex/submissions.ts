@@ -278,6 +278,8 @@ export const reviewByOwner = mutation({
     if (decision === "approve" && payout?.submissionId === submissionId && !submission.reviewDecision) {
       return payout._id;
     }
+    // The note is the only place the tester learns why, so a rejection must carry one.
+    if (decision === "reject" && !reviewNote?.trim()) throw new ConvexError("Tell the tester why you’re rejecting the video.");
     if (payout) throw new ConvexError("This task already has a payout.");
     if (
       task.status !== "in_review" ||

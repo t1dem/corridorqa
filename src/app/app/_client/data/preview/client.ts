@@ -112,7 +112,7 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
     },
     usePayouts() {
       const state = useSnapshot(store);
-      return useMemo(() => [...state.payouts].sort((a, b) => b.createdAt - a.createdAt), [state]);
+      return useMemo(() => state.payouts.filter((payout) => payout.ownerId === state.me._id).sort((a, b) => b.createdAt - a.createdAt), [state]);
     },
 
     useBalance() {
@@ -264,6 +264,8 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
       const submission = state.submissions.find((entry) => entry._id === submissionId);
       if (!submission) throw new ConvexError("Submission not found.");
       const task = requireTask(state, submission.taskId);
+      // Same as convex/submissions.ts: the note is the only place the tester learns why.
+      if (decision === "reject" && !reviewNote?.trim()) throw new ConvexError("Tell the tester why you’re rejecting the video.");
       if (state.payouts.some((payout) => payout.taskId === task._id)) {
         throw new ConvexError("This task already has a payout.");
       }

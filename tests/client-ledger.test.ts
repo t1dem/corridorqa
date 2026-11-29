@@ -9,7 +9,7 @@ import type { ActionCtx, MutationCtx } from "../convex/_generated/server";
 import { claimTask, expireClaim, releaseClaim } from "../convex/claims";
 import { checkMyDeposit, scanCron, verifyWalletLink } from "../convex/celoDeposits";
 import {
-  advanceCursor, allowDepositCheck, balance, checkConsistency, getNextBlock, history, recordTransfers,
+  advanceCursor, allowDepositCheck, balance, checkConsistency, creditLiveTestClient, getNextBlock, history, recordTransfers,
 } from "../convex/clientLedger";
 import http from "../convex/http";
 import { hashAccessToken } from "../convex/lib/auth";
@@ -450,11 +450,14 @@ test("rejection keeps an open task funded, final rejection returns funds, and on
   assertBalance([2, 3, 0], await getBalance());
 
   const first = await submit(f, a, "needs_review");
-  await f.call(api.submissions.reviewByOwner, reviewByOwner, { submissionId: first.submissionId, decision: "reject" });
+  await assert.rejects(f.call(api.submissions.reviewByOwner, reviewByOwner, {
+    submissionId: first.submissionId, decision: "reject", reviewNote: "  ",
+  }), /why/);
+  await f.call(api.submissions.reviewByOwner, reviewByOwner, { submissionId: first.submissionId, decision: "reject", reviewNote: "No code on screen." });
   assertBalance([2, 3, 0], await getBalance());
   const final = await submit(f, a, "needs_review");
   await f.patch("tasks", a, { expiresAt: now - 1 });
-  await f.call(api.submissions.reviewByOwner, reviewByOwner, { submissionId: final.submissionId, decision: "reject" });
+  await f.call(api.submissions.reviewByOwner, reviewByOwner, { submissionId: final.submissionId, decision: "reject", reviewNote: "No code on screen." });
   assertBalance([3.5, 1.5, 0], await getBalance());
 
   const approved = await submit(f, b, "approved");
@@ -555,6 +558,27 @@ test("the consistency query includes signed adjustments and detects a stale bala
   assert.equal((await audit()).consistent, true);
   await f.patch("clientBalances", f.all("clientBalances")[0]._id, { reservedUnits: 1n });
   assert.equal((await audit()).consistent, false);
+});
+
+test("live test credit is gated, restricted to test accounts and applied only once", async (t) => {
+  const f = fixture(t);
+  const previousFlag = process.env.ENABLE_LIVE_TEST_CREDIT;
+  t.after(() => {
+    if (previousFlag === undefined) delete process.env.ENABLE_LIVE_TEST_CREDIT;
+    else process.env.ENABLE_LIVE_TEST_CREDIT = previousFlag;
+  });
+  const adjust = () => f.call(internal.clientLedger.creditLiveTestClient, creditLiveTestClient, { ownerId: owner });
+  process.env.ENABLE_LIVE_TEST_CREDIT = "true";
+  await assert.rejects(adjust, /disabled for this account/);
+  await f.patch("users", owner, { email: "cqa-client-test+ledger@example.com" });
+  delete process.env.ENABLE_LIVE_TEST_CREDIT;
+  await assert.rejects(adjust, /disabled for this account/);
+  process.env.ENABLE_LIVE_TEST_CREDIT = "true";
+  await adjust();
+  await adjust();
+  assertBalance([5, 0, 0], await f.call(api.clientLedger.balance, balance, {}));
+  assert.equal(f.all("ledgerEntries").length, 1);
+  assert.equal(f.all("ledgerEntries")[0].kind, "adjustment");
 });
 
 function mockPreviewStorage(t: TestContext) {
@@ -945,7 +969,7 @@ test("reputation, earnings, and the owner card stay in sync with reviews and pai
   const taskId = await f.call(api.tasks.create, create, taskArgs);
   const first = await submit(f, taskId, "needs_review");
   assert.equal((await earnings())?.pendingUsd, 1.5);
-  await f.call(api.submissions.reviewByOwner, reviewByOwner, { submissionId: first.submissionId, decision: "reject" });
+  await f.call(api.submissions.reviewByOwner, reviewByOwner, { submissionId: first.submissionId, decision: "reject", reviewNote: "No code on screen." });
   assert.equal((await earnings())?.pendingUsd, 0);
   const approvals: Id<"submissions">[] = [];
   for (let n = 1; n <= 4; n++) {

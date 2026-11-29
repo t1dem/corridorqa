@@ -76,6 +76,21 @@ export const checkConsistency = internalQuery({
   },
 });
 
+export const creditLiveTestClient = internalMutation({
+  args: { ownerId: v.id("users") },
+  handler: async (ctx, { ownerId }) => {
+    const user = await ctx.db.get("users", ownerId);
+    if (process.env.ENABLE_LIVE_TEST_CREDIT !== "true" ||
+      !/^cqa-client-test\+[a-z0-9]+@example\.com$/.test(user?.email ?? "")) {
+      throw new ConvexError("Live test credit is disabled for this account.");
+    }
+    const existing = await ctx.db.query("ledgerEntries").withIndex("by_owner_kind", (q) =>
+      q.eq("ownerId", ownerId).eq("kind", "adjustment"),
+    ).first();
+    if (!existing) await recordEntry(ctx, ownerId, { kind: "adjustment", amountUnits: 5_000_000n });
+  },
+});
+
 export const allowDepositCheck = internalMutation({
   args: {},
   handler: async (ctx) => {
