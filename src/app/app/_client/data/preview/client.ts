@@ -11,7 +11,7 @@ import { rewardToUnits, unitsToUsdt, walletLinkMessage } from "@/lib/ledger-mone
 import type { ActiveClientBackend, TaskDetail, TaskSummary } from "../backend";
 import type { PreviewState } from "./seed";
 import {
-  demoRate, patchTask, previewBalance, previewCommittedUnits, previewHistory, requirePreviewFunds,
+  createPreviewTelegramBackend, demoRate, patchTask, previewBalance, previewCommittedUnits, previewHistory, requirePreviewFunds,
   requireTask, settleLater, TASK_LIFETIME_MS, useSnapshot, type PreviewWorkspace, type Store,
 } from "./store";
 
@@ -60,6 +60,7 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
   let walletChallenge: { address: string; nonce: string; expiresAt: number; message: string } | undefined;
   return {
     mode: "preview",
+    ...createPreviewTelegramBackend(store),
     useMe: () => useSnapshot(store).me,
     useTasks() {
       const state = useSnapshot(store);

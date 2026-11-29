@@ -25,9 +25,28 @@ export default defineSchema({
     countryCode: v.optional(countryCodeValidator),
     connectedWallet: v.optional(v.string()),
     payoutAddress: v.optional(v.string()),
+    telegramTesterEnabled: v.optional(v.boolean()),
+    telegramClientEnabled: v.optional(v.boolean()),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_tokenIdentifier", ["tokenIdentifier"]),
+  })
+    .index("by_tokenIdentifier", ["tokenIdentifier"])
+    .index("by_country", ["countryCode"]),
+
+  telegramLinks: defineTable({
+    userId: v.id("users"),
+    chatId: v.string(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_chat", ["chatId"]),
+
+  telegramLinkCodes: defineTable({
+    userId: v.id("users"),
+    codeHash: v.string(),
+    expiresAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_codeHash", ["codeHash"]),
 
   walletPolicies: defineTable({
     ownerId: v.id("users"),
@@ -108,6 +127,7 @@ export default defineSchema({
     status: taskStatusValidator,
     activeClaimId: v.optional(v.id("claims")),
     rewardReserved: v.optional(v.boolean()),
+    reopenedAt: v.optional(v.number()),
     expiresAt: v.number(),
     createdAt: v.number(),
     updatedAt: v.number(),

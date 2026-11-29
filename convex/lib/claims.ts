@@ -1,18 +1,15 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
-import { getCurrentUser } from "./auth";
+import { getCurrentUser, hashAccessToken } from "./auth";
+
+export { hashAccessToken as hashClaimAccessToken };
 
 export const claimAccessArgs = {
   claimId: v.id("claims"),
   linkSecret: v.optional(v.string()),
   claimAccessToken: v.optional(v.string()),
 };
-
-export async function hashClaimAccessToken(token: string) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
 
 export async function canAccessClaim(
   claim: Doc<"claims">,
@@ -21,7 +18,7 @@ export async function canAccessClaim(
 ) {
   if (claim.testerId) return claim.testerId === testerId;
   if (!claim.guestAccessHash || !claimAccessToken || !/^[a-f0-9]{64}$/.test(claimAccessToken)) return false;
-  return claim.guestAccessHash === await hashClaimAccessToken(claimAccessToken);
+  return claim.guestAccessHash === await hashAccessToken(claimAccessToken);
 }
 
 export function isActiveClaim(task: Doc<"tasks">, claim: Doc<"claims">, now: number) {

@@ -6,7 +6,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import type { NetworkStatus } from "@/lib/network-telemetry";
 import { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
-import type { Me } from "./backend";
+import { pendingTelegram, useLiveTelegramBackend, type Me, type TelegramBackend } from "./backend";
 
 export type { NetworkStatus };
 export type CountryCode = NonNullable<Me["countryCode"]>;
@@ -34,7 +34,7 @@ export type VerifiedSubmission = Omit<SubmitForClaimArgs, "videoStorageId"> & {
   previewVideoUrl: string;
 };
 
-export interface TesterBackend {
+export interface TesterBackend extends Partial<TelegramBackend> {
   mode: "live" | "preview";
   useMe(): Me | null | undefined;
   useNetwork(): NetworkStatus | undefined;
@@ -47,10 +47,13 @@ export interface TesterBackend {
   submitVerified(args: VerifiedSubmission): Promise<SubmitResult>;
 }
 
-const TesterContext = createContext<TesterBackend | null>(null);
+export type ActiveTesterBackend = TesterBackend & TelegramBackend;
+
+const TesterContext = createContext<ActiveTesterBackend | null>(null);
 
 export function TesterBackendProvider({ value, children }: { value: TesterBackend; children: ReactNode }) {
-  return <TesterContext.Provider value={value}>{children}</TesterContext.Provider>;
+  const backend = useMemo(() => ({ ...pendingTelegram, ...value }), [value]);
+  return <TesterContext.Provider value={backend}>{children}</TesterContext.Provider>;
 }
 
 export function useTesterBackend() {
@@ -107,9 +110,11 @@ export function LiveTesterProvider({ children }: { children: ReactNode }) {
   const uploadUrl = useMutation(api.submissions.generateUploadUrlForClaim);
   const submit = useMutation(api.submissions.submitForClaim);
 
-  const backend = useMemo<TesterBackend>(() => ({
+  const telegram = useLiveTelegramBackend();
+  const backend = useMemo<ActiveTesterBackend>(() => ({
     mode: "live",
     ...liveQueries,
+    ...telegram,
     claimTask: (args) => claim(args),
     releaseClaim: async ({ claimAccessToken, ...args }) => { await release({ ...args, ...tokenArg(claimAccessToken) }); },
     async submitVerified({ file, previewVideoUrl: _previewOnly, claimAccessToken, ...args }) {
@@ -119,7 +124,7 @@ export function LiveTesterProvider({ children }: { children: ReactNode }) {
       const { storageId } = await response.json() as { storageId: Id<"_storage"> };
       return submit({ ...args, videoStorageId: storageId, ...tokenArg(claimAccessToken) });
     },
-  }), [claim, release, submit, uploadUrl]);
+  }), [claim, release, submit, telegram, uploadUrl]);
 
   return <TesterBackendProvider value={backend}>{children}</TesterBackendProvider>;
 }

@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import { CORRIDOR_TOKENS } from "../src/lib/celo-config";
 import { INSUFFICIENT_BALANCE } from "../src/lib/ledger-money";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -8,6 +9,7 @@ import { finishTaskReserve, reserveTaskReward, tryReserveTaskReward } from "./li
 import {
   checkTaskPolicy, committedPayoutUnits, findWalletPolicy, fitsWeeklyCap, requireWalletPolicy, taskPolicyViolation,
 } from "./lib/policy";
+import { scheduleTelegram, telegramReason } from "./lib/telegram";
 
 const SETTLEMENT_TIMEOUT_MS = 12 * 60_000;
 const MANUAL_CHECK = "The payout may have been sent. Check it manually before making another payment.";
@@ -24,18 +26,27 @@ function mayHaveSent(payout: Doc<"payouts">) {
   return payout.sendStartedAt !== undefined || Boolean(payout.callsId || payout.txHash);
 }
 
-function failAttempt(
+async function failAttempt(
   ctx: MutationCtx,
   payout: Doc<"payouts">,
   reason: string,
   relay?: { callsId?: string; txHash?: string },
 ) {
   const failureReason = mayHaveSent(payout) ? MANUAL_CHECK : reason;
-  return ctx.db.patch("payouts", payout._id, {
+  const newlyFailed = payout.status !== "failed";
+  await ctx.db.patch("payouts", payout._id, {
     status: "failed", failureReason, error: failureReason, updatedAt: Date.now(),
     callsId: relay?.callsId ?? payout.callsId,
     txHash: relay?.txHash ?? payout.txHash,
   });
+  if (newlyFailed) {
+    await scheduleTelegram(ctx, {
+      userId: payout.ownerId,
+      role: "client",
+      text: `Payout failed: ${telegramReason(failureReason, "Settlement failed.")}`,
+      path: `/app/tasks/${payout.taskId}`,
+    });
+  }
 }
 
 export const listMine = query({
@@ -189,6 +200,18 @@ export const finishPaid = internalMutation({
       ...result, status: "paid", failureReason: undefined, error: undefined, updatedAt: now,
     });
     await ctx.db.patch("tasks", payout.taskId, { status: "paid", updatedAt: now });
+    const submission = await ctx.db.get("submissions", payout.submissionId);
+    if (submission?.testerId) {
+      const { fiatCode } = CORRIDOR_TOKENS[payout.corridor];
+      const amount = result.localAmount.toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      await scheduleTelegram(ctx, {
+        userId: submission.testerId,
+        role: "tester",
+        text: `Payment sent: ${amount} ${fiatCode}.`,
+        txHash: result.txHash,
+        path: "/app/tester/work",
+      });
+    }
   },
 });
 

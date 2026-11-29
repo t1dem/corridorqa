@@ -11,14 +11,21 @@ import { checkMyDeposit, scanCron, verifyWalletLink } from "../convex/celoDeposi
 import {
   advanceCursor, allowDepositCheck, balance, checkConsistency, getNextBlock, history, recordTransfers,
 } from "../convex/clientLedger";
+import http from "../convex/http";
+import { hashAccessToken } from "../convex/lib/auth";
 import { recordEntry } from "../convex/lib/ledger";
 import { defaultWalletPolicy } from "../convex/lib/policy";
 import { finishFailed, finishPaid, retry, startAttempt, startSend } from "../convex/payouts";
 import { reviewByOwner, submitForClaim } from "../convex/submissions";
 import { cancel, create, expireTask, reopen } from "../convex/tasks";
+import {
+  createLink, notifyTaskOpened, recipient, setPreferences, startChat, status, stopChat, unlink, unlinkBlockedChat,
+} from "../convex/telegram";
+import { send } from "../convex/telegramSender";
 import { finishLink, getChallenge, requestChallenge } from "../convex/walletLinks";
 import { updateMine } from "../convex/walletPolicies";
 import { createPreviewBackend } from "../src/app/app/_client/data/preview/client";
+import { createPreviewTesterBackend } from "../src/app/app/_client/data/preview/tester";
 import { createStore, previewBalance, previewHistory } from "../src/app/app/_client/data/preview/store";
 import { CELO_CONTRACTS } from "../src/lib/celo-config";
 import { signTesterVerification } from "../src/lib/tester-verification";
@@ -41,6 +48,11 @@ const handlers = {
   "clientLedger:getNextBlock": getNextBlock,
   "clientLedger:recordTransfers": recordTransfers,
   "clientLedger:advanceCursor": advanceCursor,
+  "telegram:startChat": startChat,
+  "telegram:stopChat": stopChat,
+  "telegram:recipient": recipient,
+  "telegram:unlinkBlockedChat": unlinkBlockedChat,
+  "telegramSender:send": send,
 };
 
 function configure(t: TestContext) {
@@ -49,6 +61,10 @@ function configure(t: TestContext) {
     FIREBASE_PROJECT_ID: "ledger-test",
     CELO_DEPOSIT_START_BLOCK: "50",
     TESTER_VERIFICATION_SECRET: testSecret,
+    TELEGRAM_BOT_USERNAME: "CorridorQAbot",
+    TELEGRAM_WEBHOOK_SECRET: "fake-webhook-secret",
+    TELEGRAM_BOT_TOKEN: "fake-test-token",
+    APP_URL: "https://corridor.example",
   })) {
     const previous = process.env[key];
     process.env[key] = value;
@@ -93,6 +109,12 @@ function fixture(t: TestContext) {
         order(direction: string) { if (direction === "desc") ascending = false; return query; },
         collect: async () => matches(),
         take: async (limit: number) => matches().slice(0, limit),
+        paginate: async ({ cursor, numItems }: { cursor: string | null; numItems: number }) => {
+          const offset = Number(cursor);
+          const end = offset + numItems;
+          const matching = matches();
+          return { page: matching.slice(offset, end), continueCursor: String(end), isDone: matching.length <= end };
+        },
         first: async () => matches()[0] ?? null,
         unique: async () => {
           const result = matches();
@@ -133,7 +155,9 @@ function fixture(t: TestContext) {
       _handler(context: MutationCtx | ActionCtx, input: FunctionArgs<T>): Promise<FunctionReturnType<T>>;
     };
     const name = getFunctionName(ref);
-    if (name.startsWith("celoDeposits:")) return registered._handler(actionCtx, args);
+    if (name.startsWith("celoDeposits:") || name === "telegramSender:send") {
+      return registered._handler(actionCtx, args);
+    }
     const previous = structuredClone(rows);
     const jobCount = jobs.length;
     try {
@@ -150,7 +174,9 @@ function fixture(t: TestContext) {
     assert.ok(handlers[name], `No handler for ${name}`);
     return call(ref, handlers[name], args);
   };
-  const actionCtx = { runQuery: handleActionCall, runMutation: handleActionCall } as unknown as ActionCtx;
+  const actionCtx = {
+    runQuery: handleActionCall, runMutation: handleActionCall, runAction: handleActionCall,
+  } as unknown as ActionCtx;
 
   for (const user of [owner, other]) {
     db.insert("users", { tokenIdentifier: user }, user);
@@ -159,6 +185,16 @@ function fixture(t: TestContext) {
 
   return {
     call, ctx, jobs, as: (user?: Id<"users">) => { viewer = user; },
+    webhook(update: object, secret?: string) {
+      const route = http.lookup("/telegram/webhook", "POST");
+      assert.ok(route);
+      const handler = route[0] as unknown as { _handler(ctx: ActionCtx, request: Request): Promise<Response> };
+      const headers = new Headers({ "Content-Type": "application/json" });
+      if (secret !== undefined) headers.set("X-Telegram-Bot-Api-Secret-Token", secret);
+      return handler._handler(actionCtx, new Request("https://corridor.convex.site/telegram/webhook", {
+        method: "POST", headers, body: JSON.stringify(update),
+      }));
+    },
     put<T extends TableNames>(table: T, data: Omit<Doc<T>, "_id" | "_creationTime">) {
       return db.insert(table, data) as Id<T>;
     },
@@ -343,7 +379,9 @@ async function submit(f: Fixture, taskId: Id<"tasks">, verdictStatus: "approved"
   f.as(other);
   const task = f.all("tasks").find(({ _id }) => _id === taskId);
   assert.ok(task);
-  const claim = await f.call(api.claims.claimTask, claimTask, { taskId });
+  const claim = await f.call(api.claims.claimTask, claimTask, {
+    taskId, linkSecret: task.visibility === "link_only" ? task.linkSecret : undefined,
+  });
   const videoSha256 = f.all("claims").length.toString(16).padStart(64, "0");
   const videoMimeType = "video/mp4";
   const videoSizeBytes = 4;
@@ -498,7 +536,7 @@ test("the consistency query includes signed adjustments and detects a stale bala
   assert.equal((await audit()).consistent, false);
 });
 
-test("preview funding, reserving, and returns work with local data", async (t) => {
+function mockPreviewStorage(t: TestContext) {
   const storage = new Map<string, string>();
   const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
   Object.defineProperty(globalThis, "window", {
@@ -509,6 +547,10 @@ test("preview funding, reserving, and returns work with local data", async (t) =
     if (previous) Object.defineProperty(globalThis, "window", previous);
     else Reflect.deleteProperty(globalThis, "window");
   });
+}
+
+test("preview funding, reserving, and returns work with local data", async (t) => {
+  mockPreviewStorage(t);
   const store = createStore();
   const demo = createPreviewBackend(store, () => {});
   const initial = previewBalance(store.get());
@@ -528,4 +570,266 @@ test("preview funding, reserving, and returns work with local data", async (t) =
   assert.ok(previewHistory(store.get()).some((entry) => entry.kind === "return" && entry.taskId === taskId));
   store.reload();
   assert.deepEqual(previewBalance(store.get()), funded);
+});
+
+test("preview clients and testers share the simulated Telegram link and preferences", async (t) => {
+  mockPreviewStorage(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const store = createStore();
+  const client = createPreviewBackend(store, () => {});
+  const tester = createPreviewTesterBackend(store);
+
+  await client.createTelegramLink();
+  assert.equal(store.get().telegram.linked, false);
+  await tester.unlinkTelegram();
+  t.mock.timers.tick(1_000);
+  assert.equal(store.get().telegram.linked, false);
+
+  await tester.createTelegramLink();
+  t.mock.timers.tick(1_000);
+  assert.equal(store.get().telegram.linked, true);
+  await client.setTelegramPreferences({ clientEnabled: false });
+  await tester.setTelegramPreferences({ testerEnabled: false });
+  store.reload();
+  assert.deepEqual(store.get().telegram, {
+    linked: true, clientEnabled: false, testerEnabled: false, botUsername: "CorridorQAbot",
+  });
+});
+
+function telegramUpdate(text: string, id = 101, type = "private") {
+  return { message: { text, chat: { id, type } } };
+}
+
+function linkCode({ url }: { url: string }) {
+  const link = new URL(url);
+  assert.equal(link.origin + link.pathname, "https://t.me/CorridorQAbot");
+  const code = link.searchParams.get("start");
+  assert.ok(code);
+  assert.match(code, /^[a-f0-9]{64}$/);
+  return code;
+}
+
+test("the Telegram webhook rejects missing and wrong secrets and ignores non-private messages and other updates", async (t) => {
+  const f = fixture(t);
+  const fetch = t.mock.method(globalThis, "fetch", () => assert.fail("Unexpected Telegram send."));
+  const code = linkCode(await f.call(api.telegram.createLink, createLink, {}));
+
+  const start = telegramUpdate(`/start ${code}`);
+  assert.equal((await f.webhook(start)).status, 401);
+  assert.equal((await f.webhook(start, "fake-webhook-secreu")).status, 401);
+  assert.equal((await f.webhook(telegramUpdate(`/start ${code}`, 101, "group"), "fake-webhook-secret")).status, 200);
+  assert.equal((await f.webhook({ edited_message: start.message }, "fake-webhook-secret")).status, 200);
+  assert.equal((await f.webhook(telegramUpdate("/other"), "fake-webhook-secret")).status, 200);
+  delete process.env.TELEGRAM_WEBHOOK_SECRET;
+  assert.equal((await f.webhook(start, "fake-webhook-secret")).status, 401);
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.equal(f.all("telegramLinks").length, 0);
+  assert.equal(f.all("telegramLinkCodes").length, 1);
+});
+
+test("Telegram codes are hashed, expire after 15 minutes and link a private chat once", async (t) => {
+  const f = fixture(t);
+  const sent: { chat_id: string; text: string; parse_mode?: string }[] = [];
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    assert.equal(request.url, "https://api.telegram.org/botfake-test-token/sendMessage");
+    sent.push(await request.json());
+    return Response.json({ ok: true });
+  });
+
+  const currentStatus = () => f.call(api.telegram.status, status, {});
+  const webhook = (message: object) => f.webhook(message, "fake-webhook-secret");
+  assert.deepEqual(await currentStatus(), {
+    linked: false, botUsername: "CorridorQAbot", testerEnabled: true, clientEnabled: true,
+  });
+  await f.call(api.telegram.setPreferences, setPreferences, { clientEnabled: false });
+
+  const before = Date.now();
+  const link = await f.call(api.telegram.createLink, createLink, {});
+  const code = linkCode(link);
+  assert.ok(link.expiresAt >= before + 15 * 60_000 && link.expiresAt <= Date.now() + 15 * 60_000);
+  assert.deepEqual(f.all("telegramLinkCodes").map(({ userId, codeHash, expiresAt }) => ({ userId, codeHash, expiresAt })), [
+    { userId: owner, codeHash: await hashAccessToken(code), expiresAt: link.expiresAt },
+  ]);
+  assert.equal(JSON.stringify(f.all("telegramLinkCodes")).includes(code), false);
+  assert.equal((await webhook(telegramUpdate(`/start ${code}`))).status, 200);
+  const [bound] = f.all("telegramLinks");
+  assert.equal(bound.chatId, "101");
+  assert.equal(bound.userId, owner);
+  assert.equal(f.all("telegramLinkCodes").length, 0);
+  assert.match(sent[0].text, /is linked/);
+  assert.equal(sent[0].parse_mode, undefined);
+  assert.deepEqual(await currentStatus(), {
+    linked: true, botUsername: "CorridorQAbot", testerEnabled: true, clientEnabled: false,
+  });
+
+  await webhook(telegramUpdate(`/start ${code}`, 102));
+  assert.match(sent[1].text, /already been used/);
+  assert.deepEqual(f.all("telegramLinks"), [bound]);
+
+  const expired = linkCode(await f.call(api.telegram.createLink, createLink, {}));
+  await f.patch("telegramLinkCodes", f.all("telegramLinkCodes")[0]._id, { expiresAt: Date.now() - 1 });
+  await webhook(telegramUpdate(`/start ${expired}`, 102));
+  assert.deepEqual(f.all("telegramLinks"), [bound]);
+
+  const pending = linkCode(await f.call(api.telegram.createLink, createLink, {}));
+  const replacement = linkCode(await f.call(api.telegram.createLink, createLink, {}));
+  await webhook(telegramUpdate(`/start ${pending}`, 103));
+  assert.deepEqual(f.all("telegramLinks"), [bound]);
+  await webhook(telegramUpdate(`/start ${replacement}`, 103));
+  assert.equal(f.all("telegramLinks").length, 1);
+  assert.equal(f.all("telegramLinks")[0].chatId, "103");
+  assert.equal((await currentStatus())?.clientEnabled, false);
+
+  const revoked = linkCode(await f.call(api.telegram.createLink, createLink, {}));
+  await webhook(telegramUpdate("/stop", 101));
+  assert.equal((await currentStatus())?.linked, true);
+  assert.equal((await webhook(telegramUpdate("/stop", 103))).status, 200);
+  assert.match(sent.at(-1)?.text ?? "", /is unlinked/);
+  await webhook(telegramUpdate(`/start ${revoked}`, 104));
+  assert.equal((await currentStatus())?.linked, false);
+
+  const relink = linkCode(await f.call(api.telegram.createLink, createLink, {}));
+  await webhook(telegramUpdate(`/start ${relink}`));
+  await f.call(api.telegram.unlink, unlink, {});
+  assert.equal((await currentStatus())?.linked, false);
+  assert.equal((await currentStatus())?.clientEnabled, false);
+});
+
+test("Telegram delivery honors the role switch and a 403 unlinks only the connection used by the send", async (t) => {
+  const f = fixture(t);
+  const bind = async (chatId: string) => {
+    const code = linkCode(await f.call(api.telegram.createLink, createLink, {}));
+    return f.call(internal.telegram.startChat, startChat, { chatId, code });
+  };
+  await bind("101");
+
+  const attempts: { chat_id: string; text: string; parse_mode?: string }[] = [];
+  let resultStatus = 429;
+  let relinkDuringFetch = false;
+  t.mock.method(console, "warn", () => {});
+  t.mock.method(globalThis, "fetch", async (_url: RequestInfo | URL, init?: RequestInit) => {
+    attempts.push(JSON.parse(String(init?.body)));
+    if (relinkDuringFetch) await bind("102");
+    return new Response(null, { status: resultStatus });
+  });
+
+  const notification = { userId: owner, role: "tester", text: "Payment sent: 7.00 BRL.", txHash, path: "/app/tester/work" } as const;
+  const deliver = () => f.call(internal.telegramSender.send, send, { notification });
+  await f.call(api.telegram.setPreferences, setPreferences, { testerEnabled: false });
+  await deliver();
+  assert.equal(attempts.length, 0);
+  await f.call(api.telegram.setPreferences, setPreferences, { testerEnabled: true });
+
+  await deliver();
+  assert.equal(f.all("telegramLinks").length, 1);
+  assert.equal(attempts[0].parse_mode, undefined);
+  assert.deepEqual(attempts[0].text.split("\n"), [
+    "Payment sent: 7.00 BRL.", `https://celoscan.io/tx/${txHash}`, "https://corridor.example/app/tester/work",
+  ]);
+  resultStatus = 403;
+  relinkDuringFetch = true;
+  await deliver();
+  assert.equal(attempts[1].chat_id, "101");
+  assert.equal(f.all("telegramLinks")[0].chatId, "102");
+  relinkDuringFetch = false;
+  await deliver();
+  assert.equal(attempts[2].chat_id, "102");
+  assert.equal(f.all("telegramLinks").length, 0);
+});
+
+type TelegramNotice = Extract<FunctionArgs<typeof internal.telegramSender.send>, { notification: object }>["notification"];
+
+function telegramJobs(f: Fixture) {
+  return f.jobs.filter(({ name }) => name === "telegramSender:send")
+    .map(({ args }) => (args as { notification: TelegramNotice }).notification);
+}
+
+test("a public task alerts linked testers in its country in batches and skips active holds and disabled switches", async (t) => {
+  const f = fixture(t);
+  await credit(f, 5_000_000n);
+  const taskId = await f.call(api.tasks.create, create, {
+    ...taskArgs, title: "Check <b>checkout</b>\nhttps://outside.example @outside /stop", visibility: "public",
+  });
+  const createJob = f.jobs.find(({ name }) => name === "telegram:notifyTaskOpened");
+  assert.ok(createJob);
+
+  function signup(name: string, countryCode: "BR" | "NG", testerEnabled?: boolean) {
+    return f.put("users", {
+      tokenIdentifier: name, name, email: "", authProvider: "password", activeRole: "tester",
+      countryCode, telegramTesterEnabled: testerEnabled, createdAt: now, updatedAt: now,
+    });
+  }
+  function connect(userId: Id<"users">) {
+    f.put("telegramLinks", { userId, chatId: userId });
+  }
+  await f.patch("users", owner, { countryCode: "BR" });
+  connect(owner);
+  const busy = signup("busy", "BR");
+  connect(busy);
+  f.put("claims", { taskId, testerId: busy, status: "held", nonce: "hold", expiresAt: Date.now() + 60_000, createdAt: now });
+  connect(signup("wrong country", "NG"));
+  connect(signup("muted", "BR", false));
+  for (let i = 0; i < 25; i++) signup(`unlinked-${i}`, "BR");
+  const ready = signup("ready", "BR");
+  connect(ready);
+  f.put("claims", { taskId, testerId: ready, status: "held", nonce: "past", expiresAt: now - 1, createdAt: now });
+
+  const args = createJob.args as FunctionArgs<typeof internal.telegram.notifyTaskOpened>;
+  await f.call(internal.telegram.notifyTaskOpened, notifyTaskOpened, args);
+  const continuation = f.jobs.filter(({ name }) => name === "telegram:notifyTaskOpened").at(-1);
+  assert.ok(continuation && continuation !== createJob);
+  assert.equal(telegramJobs(f).length, 1); // Deposit only.
+  await f.call(internal.telegram.notifyTaskOpened, notifyTaskOpened, continuation.args as typeof args);
+  assert.deepEqual(telegramJobs(f).slice(1), [{
+    userId: ready, role: "tester", path: `/app/tester/tasks/${taskId}`,
+    text: "New check in your country: Check <b>checkout</b> https∶//outside․example ＠outside ／stop",
+  }]);
+
+  await f.call(api.tasks.cancel, cancel, { taskId });
+  await f.call(api.tasks.reopen, reopen, { taskId });
+  const reopenJob = f.jobs.filter(({ name }) => name === "telegram:notifyTaskOpened").at(-1);
+  assert.deepEqual(reopenJob?.args, { taskId, openedAt: f.all("tasks")[0].reopenedAt, cursor: null });
+});
+
+test("ledger, expiry, video decisions and payout transitions schedule the correct Telegram notifications", async (t) => {
+  const f = fixture(t);
+  await credit(f, 10_000_000n);
+  const linkOnly = { ...taskArgs, visibility: "link_only" } as const;
+  const empty = await f.call(api.tasks.create, create, linkOnly);
+  const manual = await f.call(api.tasks.create, create, linkOnly);
+  const auto = await f.call(api.tasks.create, create, { ...linkOnly, payoutMode: "auto" });
+  assert.ok(f.jobs.every(({ name }) => name !== "telegram:notifyTaskOpened"));
+
+  const expiresAt = now - 1;
+  await f.patch("tasks", empty, { expiresAt });
+  await f.call(internal.tasks.expireTask, expireTask, { taskId: empty, expiresAt });
+  await f.call(internal.tasks.expireTask, expireTask, { taskId: empty, expiresAt });
+
+  await submit(f, manual, "rejected_fraud");
+  const review = await submit(f, manual, "needs_review");
+  await f.patch("tasks", manual, { expiresAt });
+  const rejection = { submissionId: review.submissionId, decision: "reject", reviewNote: "The code is hidden. Check again." } as const;
+  await f.call(api.submissions.reviewByOwner, reviewByOwner, rejection);
+  await f.call(api.submissions.reviewByOwner, reviewByOwner, rejection);
+
+  const { payoutId } = await submit(f, auto, "approved");
+  assert.ok(payoutId);
+  const failure = { payoutId, attempt: 1, reason: "Relay unavailable." };
+  await f.call(internal.payouts.finishFailed, finishFailed, failure);
+  await f.call(internal.payouts.finishFailed, finishFailed, failure);
+  await f.call(api.payouts.retry, retry, { payoutId });
+  await settle(f, payoutId, 2);
+
+  const tasks = f.all("tasks");
+  const invite = `/t/${tasks.find(({ _id }) => _id === manual)?.linkSecret}`;
+  assert.deepEqual(telegramJobs(f), [
+    { userId: owner, role: "client", text: "Deposit credited: 10 USDT.", path: "/app/wallet" },
+    { userId: owner, role: "client", text: `Your check expired without a tester: ${taskArgs.title}`, path: `/app/tasks/${empty}` },
+    { userId: other, role: "tester", text: "Video rejected. The video did not pass verification. You can try again while the check is open.", path: invite },
+    { userId: owner, role: "client", text: `A video is ready for your review: ${taskArgs.title}`, path: `/app/tasks/${manual}` },
+    { userId: other, role: "tester", text: "Video rejected. The code is hidden. The check has expired.", path: invite },
+    { userId: owner, role: "client", text: "Payout failed: Relay unavailable.", path: `/app/tasks/${auto}` },
+    { userId: other, role: "tester", text: "Payment sent: 7.00 BRL.", path: "/app/tester/work", txHash },
+  ]);
 });

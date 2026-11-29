@@ -13,6 +13,7 @@ import { finishTaskReserve, reserveTaskReward, tryReserveTaskReward } from "./li
 import {
   checkTaskPolicy, findWalletPolicy, fitsWeeklyCap, getTaskPayout, requireWalletPolicy, taskPolicyViolation,
 } from "./lib/policy";
+import { scheduleTelegram, telegramReason, telegramText } from "./lib/telegram";
 import { countryCodeValidator } from "./lib/validators";
 import { scheduleSettlement } from "./payouts";
 
@@ -194,30 +195,56 @@ export const submitForClaim = mutation({
         // Keep the submitted video reviewable if a legacy task has no funds.
         if (!await tryReserveTaskReward(ctx, task)) {
           await ctx.db.patch("submissions", submissionId, { automaticPayoutBlockedReason: INSUFFICIENT_BALANCE });
-          return { submissionId, payoutId, taskStatus, verdictStatus };
+        } else {
+          payoutId = await ctx.db.insert("payouts", {
+            taskId: task._id,
+            submissionId,
+            ownerId: task.ownerId,
+            recipientWallet: testerWallet,
+            corridor: task.corridor,
+            rewardUsdt: task.rewardUsdt,
+            localAmount: args.localAmount,
+            fxRate: args.fxRate,
+            ripioUrl: args.ripioUrl ?? undefined,
+            status: "settling",
+            attempt: 1,
+            createdAt: now,
+            updatedAt: now,
+          });
+          await scheduleSettlement(ctx, payoutId, 1);
+          await ctx.db.patch("submissions", submissionId, { reviewDecision: "approved" });
         }
-        payoutId = await ctx.db.insert("payouts", {
-          taskId: task._id,
-          submissionId,
-          ownerId: task.ownerId,
-          recipientWallet: testerWallet,
-          corridor: task.corridor,
-          rewardUsdt: task.rewardUsdt,
-          localAmount: args.localAmount,
-          fxRate: args.fxRate,
-          ripioUrl: args.ripioUrl ?? undefined,
-          status: "settling",
-          attempt: 1,
-          createdAt: now,
-          updatedAt: now,
-        });
-        await scheduleSettlement(ctx, payoutId, 1);
-        await ctx.db.patch("submissions", submissionId, { reviewDecision: "approved" });
       }
+    }
+    if (rejected) {
+      if (claim.testerId) {
+        const failedCheck = verdictChecks.find((check) => !check.passed && check.severity === "hard");
+        const reason = telegramReason(failedCheck?.detail, "The video did not pass verification.");
+        await notifyVideoRejected(ctx, claim.testerId, task, reason, now);
+      }
+    } else if (!payoutId) {
+      await scheduleTelegram(ctx, {
+        userId: task.ownerId,
+        role: "client",
+        text: `A video is ready for your review: ${telegramText(task.title)}`,
+        path: `/app/tasks/${task._id}`,
+      });
     }
     return { submissionId, payoutId, taskStatus, verdictStatus };
   },
 });
+
+async function notifyVideoRejected(
+  ctx: MutationCtx, testerId: Id<"users">, task: Doc<"tasks">, reason: string, now: number,
+) {
+  const retry = task.expiresAt > now ? "You can try again while the check is open." : "The check has expired.";
+  await scheduleTelegram(ctx, {
+    userId: testerId,
+    role: "tester",
+    text: `Video rejected. ${/[.!?…]$/.test(reason) ? reason : `${reason}.`} ${retry}`,
+    path: task.visibility === "public" ? `/app/tester/tasks/${task._id}` : `/t/${task.linkSecret}`,
+  });
+}
 
 export const reviewByOwner = mutation({
   args: {
@@ -265,6 +292,10 @@ export const reviewByOwner = mutation({
         activeClaimId: undefined,
         updatedAt: now,
       });
+      if (submission.testerId) {
+        const reason = telegramReason(reviewNote, "The client declined the video.");
+        await notifyVideoRejected(ctx, submission.testerId, task, reason, now);
+      }
       return null;
     }
     await ctx.db.patch("tasks", task._id, { status: "in_review", updatedAt: now });

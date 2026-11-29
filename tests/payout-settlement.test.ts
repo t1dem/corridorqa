@@ -89,7 +89,8 @@ function fixture(initial: Partial<Doc<"payouts">> = {}) {
     },
     scheduler: {
       runAfter: async (delay: number, ref: Parameters<typeof getFunctionName>[0], args: typeof attempt) => {
-        jobs.push({ delay, name: getFunctionName(ref), args });
+        const name = getFunctionName(ref);
+        if (name !== "telegramSender:send") jobs.push({ delay, name, args });
       },
     },
   } as unknown as MutationCtx;

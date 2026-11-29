@@ -1,0 +1,155 @@
+import { ConvexError, v } from "convex/values";
+import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import { internalMutation, internalQuery, mutation, query, type MutationCtx } from "./_generated/server";
+import { generateLinkSecret, getCurrentUser, hashAccessToken, requireUser } from "./lib/auth";
+import {
+  findTelegramLink, LINK_CODE_LIFETIME_MS, scheduleTelegram, telegramBotUsername, telegramEnabled, telegramText,
+} from "./lib/telegram";
+import { roleValidator } from "./lib/validators";
+
+const TASK_ALERT_BATCH_SIZE = 25;
+const TASK_ALERT_SPACING_MS = 50;
+
+function findLinkCode(ctx: MutationCtx, userId: Id<"users">) {
+  return ctx.db.query("telegramLinkCodes").withIndex("by_user", (q) => q.eq("userId", userId)).unique();
+}
+
+function findChat(ctx: MutationCtx, chatId: string) {
+  return ctx.db.query("telegramLinks").withIndex("by_chat", (q) => q.eq("chatId", chatId)).unique();
+}
+
+async function unlinkUser(ctx: MutationCtx, userId: Id<"users">) {
+  const [link, code] = await Promise.all([findTelegramLink(ctx, userId), findLinkCode(ctx, userId)]);
+  if (link) await ctx.db.delete("telegramLinks", link._id);
+  if (code) await ctx.db.delete("telegramLinkCodes", code._id);
+}
+
+export const status = query({
+  args: {},
+  handler: async (ctx) => {
+    const user = await getCurrentUser(ctx);
+    if (!user) return null;
+    const link = await findTelegramLink(ctx, user._id);
+    return {
+      linked: link !== null,
+      botUsername: telegramBotUsername(),
+      testerEnabled: telegramEnabled(user, "tester"),
+      clientEnabled: telegramEnabled(user, "client"),
+    };
+  },
+});
+
+export const createLink = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const user = await requireUser(ctx);
+    const botUsername = telegramBotUsername();
+    if (!botUsername) throw new ConvexError("Telegram linking is unavailable.");
+    const previous = await findLinkCode(ctx, user._id);
+    if (previous) await ctx.db.delete("telegramLinkCodes", previous._id);
+    const code = generateLinkSecret();
+    const expiresAt = Date.now() + LINK_CODE_LIFETIME_MS;
+    await ctx.db.insert("telegramLinkCodes", { userId: user._id, codeHash: await hashAccessToken(code), expiresAt });
+    return { url: `https://t.me/${botUsername}?start=${code}`, expiresAt };
+  },
+});
+
+export const unlink = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const user = await requireUser(ctx);
+    await unlinkUser(ctx, user._id);
+  },
+});
+
+export const setPreferences = mutation({
+  args: { testerEnabled: v.optional(v.boolean()), clientEnabled: v.optional(v.boolean()) },
+  handler: async (ctx, { testerEnabled, clientEnabled }) => {
+    const user = await requireUser(ctx);
+    await ctx.db.patch("users", user._id, {
+      telegramTesterEnabled: testerEnabled ?? user.telegramTesterEnabled,
+      telegramClientEnabled: clientEnabled ?? user.telegramClientEnabled,
+    });
+  },
+});
+
+export const startChat = internalMutation({
+  args: { chatId: v.string(), code: v.string() },
+  handler: async (ctx, { chatId, code }) => {
+    const codeHash = await hashAccessToken(code);
+    const pending = await ctx.db.query("telegramLinkCodes")
+      .withIndex("by_codeHash", (q) => q.eq("codeHash", codeHash)).unique();
+    if (!pending || pending.expiresAt <= Date.now()) return null;
+
+    const [chat, previous] = await Promise.all([findChat(ctx, chatId), findTelegramLink(ctx, pending.userId)]);
+    if (chat && chat.userId !== pending.userId) {
+      return { text: "This chat is already linked. Send /stop before linking another account." };
+    }
+    // A fresh link ID lets the sender distinguish this connection from an older in-flight delivery.
+    await ctx.db.delete("telegramLinkCodes", pending._id);
+    if (previous) await ctx.db.delete("telegramLinks", previous._id);
+    const linkId = await ctx.db.insert("telegramLinks", { userId: pending.userId, chatId });
+    return { text: "Telegram is linked to your CorridorQA account.", linkId };
+  },
+});
+
+export const stopChat = internalMutation({
+  args: { chatId: v.string() },
+  handler: async (ctx, { chatId }) => {
+    const link = await findChat(ctx, chatId);
+    if (!link) return false;
+    await unlinkUser(ctx, link.userId);
+    return true;
+  },
+});
+
+export const recipient = internalQuery({
+  args: { userId: v.id("users"), role: roleValidator },
+  handler: async (ctx, { userId, role }) => {
+    const user = await ctx.db.get("users", userId);
+    return user && telegramEnabled(user, role) ? findTelegramLink(ctx, userId) : null;
+  },
+});
+
+export const unlinkBlockedChat = internalMutation({
+  args: { linkId: v.id("telegramLinks") },
+  handler: async (ctx, { linkId }) => {
+    if (await ctx.db.get("telegramLinks", linkId)) await ctx.db.delete("telegramLinks", linkId);
+  },
+});
+
+export const notifyTaskOpened = internalMutation({
+  args: { taskId: v.id("tasks"), openedAt: v.number(), cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, { taskId, openedAt, cursor }) => {
+    const task = await ctx.db.get("tasks", taskId);
+    const now = Date.now();
+    if (!task || task.visibility !== "public" || task.status !== "open" ||
+      (task.reopenedAt ?? task.createdAt) !== openedAt || task.expiresAt <= now) return;
+
+    const { page, continueCursor, isDone } = await ctx.db.query("users")
+      .withIndex("by_country", (q) => q.eq("countryCode", task.targetCountryCode))
+      .paginate({ cursor, numItems: TASK_ALERT_BATCH_SIZE });
+    let delay = 0;
+    for (const user of page) {
+      if (user._id === task.ownerId || !telegramEnabled(user, "tester") || !await findTelegramLink(ctx, user._id)) continue;
+      const held = await ctx.db.query("claims").withIndex("by_tester_status_expiry", (q) =>
+        q.eq("testerId", user._id).eq("status", "held").gt("expiresAt", now),
+      ).first();
+      if (held) continue;
+      await scheduleTelegram(ctx, {
+        userId: user._id,
+        role: "tester",
+        text: `New check in your country: ${telegramText(task.title)}`,
+        path: `/app/tester/tasks/${taskId}`,
+      }, delay);
+      delay += TASK_ALERT_SPACING_MS;
+    }
+
+    if (!isDone) {
+      await ctx.scheduler.runAfter(TASK_ALERT_BATCH_SIZE * TASK_ALERT_SPACING_MS, internal.telegram.notifyTaskOpened, {
+        taskId, openedAt, cursor: continueCursor,
+      });
+    }
+  },
+});

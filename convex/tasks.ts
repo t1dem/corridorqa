@@ -7,6 +7,7 @@ import {
 } from "./lib/auth";
 import { finishTaskReserve, reserveTaskReward } from "./lib/ledger";
 import { checkTaskPolicy, fitsWeeklyCap, getTaskPayout, requireWalletPolicy } from "./lib/policy";
+import { scheduleTaskOpened, scheduleTelegram, telegramText } from "./lib/telegram";
 import {
   corridorValidator, countryCodeValidator, payoutModeValidator, proofRequirementValidator,
   taskStatusValidator, visibilityValidator,
@@ -136,6 +137,7 @@ export const create = mutation({
     const taskId = await ctx.db.insert("tasks", task);
     await reserveTaskReward(ctx, { ...task, _id: taskId });
     await ctx.scheduler.runAt(expiresAt, internal.tasks.expireTask, { taskId, expiresAt });
+    if (task.visibility === "public") await scheduleTaskOpened(ctx, taskId, now);
     return taskId;
   },
 });
@@ -184,9 +186,11 @@ export const reopen = mutation({
       status: "open",
       activeClaimId: undefined,
       expiresAt,
+      reopenedAt: now,
       updatedAt: now,
     });
     await ctx.scheduler.runAt(expiresAt, internal.tasks.expireTask, { taskId: task._id, expiresAt });
+    if (task.visibility === "public") await scheduleTaskOpened(ctx, task._id, now);
   },
 });
 
@@ -201,5 +205,17 @@ export const expireTask = internalMutation({
     if (claim?.status === "held") await ctx.db.patch("claims", claim._id, { status: "expired" });
     await finishTaskReserve(ctx, task, "release");
     await ctx.db.patch("tasks", taskId, { status: "expired", activeClaimId: undefined, updatedAt: now });
+    if (task.status === "open") {
+      const latestClaim = await ctx.db.query("claims").withIndex("by_task", (q) => q.eq("taskId", taskId))
+        .order("desc").first();
+      if (!latestClaim || latestClaim.createdAt < (task.reopenedAt ?? task.createdAt)) {
+        await scheduleTelegram(ctx, {
+          userId: task.ownerId,
+          role: "client",
+          text: `Your check expired without a tester: ${telegramText(task.title)}`,
+          path: `/app/tasks/${taskId}`,
+        });
+      }
+    }
   },
 });

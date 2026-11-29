@@ -1,4 +1,6 @@
 import { ConvexError, v } from "convex/values";
+import { formatUnits } from "viem";
+import { USDT_DECIMALS } from "../src/lib/celo-config";
 import { unitsToUsdt } from "../src/lib/ledger-money";
 import { internalMutation, internalQuery, query } from "./_generated/server";
 import { requireUser } from "./lib/auth";
@@ -6,6 +8,7 @@ import {
   ensureDepositCursor, findDepositCursor, findVerifiedWallet, findWalletByAddress, requireTreasury, treasuryAddress,
 } from "./lib/deposits";
 import { applyEntry, EMPTY_BALANCE, findBalance, recordEntry, validBalance } from "./lib/ledger";
+import { scheduleTelegram } from "./lib/telegram";
 
 const HISTORY_LIMIT = 50;
 const CHECK_INTERVAL_MS = 60_000;
@@ -116,7 +119,15 @@ export const recordTransfers = internalMutation({
       const ownerId = wallet && transfer.amountUnits > 0n && transfer.blockNumber > wallet.linkedAfterBlock
         ? wallet.ownerId : undefined;
       await ctx.db.insert("treasuryTransfers", { ...transfer, txHash, sender, treasury, ownerId, recordedAt: Date.now() });
-      if (ownerId) await recordEntry(ctx, ownerId, { kind: "deposit", amountUnits: transfer.amountUnits, txHash });
+      if (ownerId) {
+        await recordEntry(ctx, ownerId, { kind: "deposit", amountUnits: transfer.amountUnits, txHash });
+        await scheduleTelegram(ctx, {
+          userId: ownerId,
+          role: "client",
+          text: `Deposit credited: ${formatUnits(transfer.amountUnits, USDT_DECIMALS)} USDT.`,
+          path: "/app/wallet",
+        });
+      }
     }
   },
 });

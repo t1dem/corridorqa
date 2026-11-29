@@ -24,6 +24,16 @@ export type CreateTaskArgs = FunctionArgs<typeof api.tasks.create>;
 export type ReviewArgs = FunctionArgs<typeof api.submissions.reviewByOwner>;
 export type UpdatePolicyArgs = FunctionArgs<typeof api.walletPolicies.updateMine>;
 export type UpdateProfileArgs = FunctionArgs<typeof api.users.updateProfile>;
+export type TelegramStatus = NonNullable<FunctionReturnType<typeof api.telegram.status>>;
+export type TelegramLink = FunctionReturnType<typeof api.telegram.createLink>;
+export type TelegramPreferences = FunctionArgs<typeof api.telegram.setPreferences>;
+
+export interface TelegramBackend {
+  useTelegramStatus(): TelegramStatus | null | undefined;
+  createTelegramLink(): Promise<TelegramLink>;
+  unlinkTelegram(): Promise<void>;
+  setTelegramPreferences(args: TelegramPreferences): Promise<void>;
+}
 
 interface ClientLedgerBackend {
   useBalance(): ClientBalance | undefined;
@@ -38,7 +48,7 @@ interface ClientLedgerBackend {
  * used while Firebase/Convex keys are missing. Screens only ever talk to this.
  * The hook members never change for a mounted provider, so calling them is rule-of-hooks safe.
  */
-export interface ClientBackend extends Partial<ClientLedgerBackend> {
+export interface ClientBackend extends Partial<ClientLedgerBackend>, Partial<TelegramBackend> {
   mode: "live" | "preview";
   useMe(): Me | null | undefined;
   useTasks(): TaskSummary[] | undefined;
@@ -55,7 +65,7 @@ export interface ClientBackend extends Partial<ClientLedgerBackend> {
   signOut(): Promise<void>;
 }
 
-export type ActiveClientBackend = ClientBackend & ClientLedgerBackend;
+export type ActiveClientBackend = ClientBackend & ClientLedgerBackend & TelegramBackend;
 
 const BackendContext = createContext<ActiveClientBackend | null>(null);
 
@@ -69,8 +79,31 @@ const pendingLedger: ClientLedgerBackend = {
   checkDeposit: notReady,
 };
 
+export const pendingTelegram: TelegramBackend = {
+  useTelegramStatus: () => undefined,
+  createTelegramLink: notReady,
+  unlinkTelegram: notReady,
+  setTelegramPreferences: notReady,
+};
+
+function useTelegramStatus() {
+  return useQuery(api.telegram.status);
+}
+
+export function useLiveTelegramBackend(): TelegramBackend {
+  const createLink = useMutation(api.telegram.createLink);
+  const unlink = useMutation(api.telegram.unlink);
+  const setPreferences = useMutation(api.telegram.setPreferences);
+  return useMemo(() => ({
+    useTelegramStatus,
+    createTelegramLink: () => createLink({}),
+    unlinkTelegram: async () => { await unlink({}); },
+    setTelegramPreferences: async (args: TelegramPreferences) => { await setPreferences(args); },
+  }), [createLink, unlink, setPreferences]);
+}
+
 export function BackendProvider({ value, children }: { value: ClientBackend; children: ReactNode }) {
-  const backend = useMemo(() => ({ ...pendingLedger, ...value }), [value]);
+  const backend = useMemo(() => ({ ...pendingLedger, ...pendingTelegram, ...value }), [value]);
   return <BackendContext.Provider value={backend}>{children}</BackendContext.Provider>;
 }
 
@@ -103,10 +136,12 @@ export function LiveBackendProvider({ children }: { children: ReactNode }) {
   const requestWalletLink = useMutation(api.walletLinks.requestChallenge);
   const linkWallet = useAction(api.celoDeposits.verifyWalletLink);
   const checkDeposit = useAction(api.celoDeposits.checkMyDeposit);
+  const telegram = useLiveTelegramBackend();
 
   const backend = useMemo<ActiveClientBackend>(() => ({
     mode: "live",
     ...liveQueries,
+    ...telegram,
     createTask: (args) => create(args),
     cancelTask: async (taskId) => { await cancel({ taskId }); },
     reopenTask: async (taskId) => { await reopen({ taskId }); },
@@ -118,7 +153,7 @@ export function LiveBackendProvider({ children }: { children: ReactNode }) {
     linkWallet,
     checkDeposit: () => checkDeposit({}),
     signOut,
-  }), [cancel, checkDeposit, create, linkWallet, reopen, requestWalletLink, retry, review, signOut, updatePolicy, updateProfile]);
+  }), [cancel, checkDeposit, create, linkWallet, reopen, requestWalletLink, retry, review, signOut, telegram, updatePolicy, updateProfile]);
 
   return <BackendProvider value={backend}>{children}</BackendProvider>;
 }

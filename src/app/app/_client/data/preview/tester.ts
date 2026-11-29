@@ -7,8 +7,10 @@ import { taskPolicyViolation, WEEK_MS } from "../../../../../../convex/lib/polic
 import { buildRipioOffRampUrl } from "@/lib/celo-config";
 import { rewardToUnits } from "@/lib/ledger-money";
 import type { PreviewState, PreviewSubmission } from "./seed";
-import type { MyWork, NetworkStatus, TesterBackend, TesterTask } from "../tester-backend";
-import { CLAIM_MS, demoRate, patchTask, previewCommittedUnits, settleLater, useSnapshot, type Store } from "./store";
+import type { ActiveTesterBackend, MyWork, NetworkStatus, TesterTask } from "../tester-backend";
+import {
+  CLAIM_MS, createPreviewTelegramBackend, demoRate, patchTask, previewCommittedUnits, settleLater, useSnapshot, type Store,
+} from "./store";
 
 // In the preview one browser plays both sides, so unlike Convex the tester may take the sample client's own tasks.
 
@@ -109,9 +111,10 @@ function requireHeldClaim(state: PreviewState, claimId: Id<"claims">) {
   return { claim, task };
 }
 
-export function createPreviewTesterBackend(store: Store): TesterBackend {
+export function createPreviewTesterBackend(store: Store): ActiveTesterBackend {
   return {
     mode: "preview",
+    ...createPreviewTelegramBackend(store),
     useMe: () => useSnapshot(store).me,
     useNetwork: () => previewNetwork,
     useOpenTasks(countryCode) {

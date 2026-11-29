@@ -5,7 +5,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import type { Doc, Id } from "../../../../../../convex/_generated/dataModel";
 import { MARKETS } from "@/components/model";
 import { INSUFFICIENT_BALANCE, rewardToUnits, unitsToUsdt } from "@/lib/ledger-money";
-import type { ClientBalance, LedgerEntry } from "../backend";
+import type { ClientBalance, LedgerEntry, TelegramBackend, TelegramLink, TelegramStatus } from "../backend";
 import { createPreviewSeed, type PreviewState } from "./seed";
 
 const STORAGE_KEY = "corridorqa.preview.v1";
@@ -21,7 +21,11 @@ type PreviewLedger = {
   lastDepositCheckAt?: number;
 };
 
-export type PreviewWorkspace = PreviewState & { ledger: PreviewLedger };
+const PREVIEW_TELEGRAM: TelegramStatus = {
+  linked: false, botUsername: "CorridorQAbot", testerEnabled: true, clientEnabled: true,
+};
+
+export type PreviewWorkspace = PreviewState & { ledger: PreviewLedger; telegram: TelegramStatus };
 
 function isReserved(task: Doc<"tasks">) {
   return task.status === "open" || task.status === "claimed" || task.status === "in_review";
@@ -42,9 +46,12 @@ function totalReservedUnits(state: PreviewState) {
   return state.tasks.filter(isReserved).reduce((sum, task) => sum + rewardToUnits(task.rewardUsdt), 0);
 }
 
-function withDemoLedger(state: PreviewState & { ledger?: PreviewLedger }): PreviewWorkspace {
+type SavedPreview = PreviewState & Partial<Pick<PreviewWorkspace, "ledger" | "telegram">>;
+
+function withPreviewDefaults(state: SavedPreview): PreviewWorkspace {
   return {
     ...state,
+    telegram: state.telegram ?? PREVIEW_TELEGRAM,
     ledger: state.ledger ?? {
       deposits: [{
         id: "demo_initial_deposit",
@@ -109,13 +116,13 @@ export function loadState(): PreviewWorkspace {
     if (saved) {
       const parsed: unknown = JSON.parse(saved);
       if (parsed && typeof parsed === "object" && "version" in parsed && parsed.version === 2) {
-        return withDemoLedger(parsed as PreviewState & { ledger?: PreviewLedger });
+        return withPreviewDefaults(parsed as SavedPreview);
       }
     }
   } catch {
     // Corrupt or blocked storage: start from the sample data.
   }
-  return withDemoLedger(createPreviewSeed(Date.now()));
+  return withPreviewDefaults(createPreviewSeed(Date.now()));
 }
 
 /** The preview runs task and claim expiry transitions when the local store is updated. */
@@ -139,6 +146,7 @@ function sweepExpirations(state: PreviewWorkspace, now = Date.now()): PreviewWor
 
 export function createStore() {
   let state = sweepExpirations(loadState());
+  let telegramTimer: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((listener) => listener());
   return {
@@ -151,6 +159,20 @@ export function createStore() {
         // Preview still works in memory when storage is full or disabled.
       }
       notify();
+    },
+    createTelegramLink(): TelegramLink {
+      clearTimeout(telegramTimer);
+      telegramTimer = setTimeout(() => {
+        this.set((current) => ({ ...current, telegram: { ...current.telegram, linked: true } }));
+      }, 800);
+      return { url: "https://t.me/CorridorQAbot?start=preview", expiresAt: Date.now() + 15 * 60_000 };
+    },
+    cancelTelegramLink() {
+      clearTimeout(telegramTimer);
+    },
+    unlinkTelegram() {
+      this.cancelTelegramLink();
+      this.set((current) => ({ ...current, telegram: { ...current.telegram, linked: false } }));
     },
     /** Another tab (client in one, tester in the other) wrote the shared state. */
     reload() {
@@ -170,6 +192,24 @@ export function createStore() {
 
 export type Store = ReturnType<typeof createStore>;
 
+export function createPreviewTelegramBackend(store: Store): TelegramBackend {
+  return {
+    useTelegramStatus: () => useSnapshot(store).telegram,
+    createTelegramLink: async () => store.createTelegramLink(),
+    unlinkTelegram: async () => { store.unlinkTelegram(); },
+    setTelegramPreferences: async ({ testerEnabled, clientEnabled }) => {
+      store.set((current) => ({
+        ...current,
+        telegram: {
+          ...current.telegram,
+          testerEnabled: testerEnabled ?? current.telegram.testerEnabled,
+          clientEnabled: clientEnabled ?? current.telegram.clientEnabled,
+        },
+      }));
+    },
+  };
+}
+
 // One store per page load, shared by the client workspace, the tester screens and /t/[linkSecret].
 let sharedStore: Store | null = null;
 
@@ -179,6 +219,7 @@ export function getStore() {
 }
 
 export function clearPreviewData() {
+  sharedStore?.cancelTelegramLink();
   window.localStorage.removeItem(STORAGE_KEY);
   sharedStore = null;
 }
