@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AppProviders } from "@/components/providers/AppProviders";
 import { LinkTaskScreen } from "../../app/_client/tester/link-task";
 
 export const metadata: Metadata = {
@@ -9,5 +10,5 @@ export const metadata: Metadata = {
 
 export default async function TesterLinkPage({ params }: { params: Promise<{ linkSecret: string }> }) {
   const { linkSecret } = await params;
-  return <LinkTaskScreen linkSecret={linkSecret} />;
+  return <AppProviders><LinkTaskScreen linkSecret={linkSecret} /></AppProviders>;
 }

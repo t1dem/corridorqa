@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { AppProviders } from "@/components/providers/AppProviders";
 import { ClientShell } from "./_client/shell/shell";
 
 export const metadata: Metadata = {
@@ -9,5 +10,5 @@ export const metadata: Metadata = {
 
 // Geist and JetBrains Mono come from the root layout (--font-sans, --font-mono); the workspace adds no fonts of its own.
 export default function AppLayout({ children }: { children: ReactNode }) {
-  return <ClientShell>{children}</ClientShell>;
+  return <AppProviders><ClientShell>{children}</ClientShell></AppProviders>;
 }

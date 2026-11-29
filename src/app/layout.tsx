@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, JetBrains_Mono } from "next/font/google";
 import Script from "next/script";
-import { AppProviders } from "@/components/providers/AppProviders";
 import { THEME_SCRIPT } from "./app/_client/shell/theme";
 import "./globals.css";
 
@@ -29,7 +28,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={`${sans.variable} ${mono.variable}`} data-scroll-behavior="smooth" suppressHydrationWarning>
       <body>
-        <AppProviders>{children}</AppProviders>
+        {children}
         {/* Sets the /app workspace theme before paint so dark mode doesn't flash white. Only /app reads it. */}
         <Script id="app-theme" strategy="beforeInteractive">{THEME_SCRIPT}</Script>
       </body>
