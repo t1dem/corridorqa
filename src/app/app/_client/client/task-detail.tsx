@@ -7,18 +7,17 @@ import { marketByCode } from "@/components/model";
 import { useBackend, type Submission, type TaskDetail, type TaskSummary } from "../data/backend";
 import { hostOf, marketFor, relativeTime, timeLeft } from "../data/format";
 import { useCorridorRates, useNow } from "../data/live-data";
-import { formatUsd } from "../data/money";
-import { useCheckReport, useClientTaskMeta, type CheckReport, LEVELS } from "../data/product";
-import { TaskCard } from "../tester/task-card";
+import { formatLocal, formatUsd } from "../data/money";
+import { osLabel, useCheckReport, useClientTaskMeta, useMatchingTesters, type CheckReport, LEVELS } from "../data/product";
 import { ProofList, StepTimeline, stepMarkers, type Proof } from "../ui/steps";
 import { usePlayer, VideoPlayer } from "../ui/video";
-import { Button, buttonClass, cx, Skeleton, StateLine, useAction } from "../ui/ui";
+import { BackLink, Button, buttonClass, cx, Skeleton, toneClass, useAction } from "../ui/ui";
 import type { Tone } from "../data/format";
 import { checklistOf, reviewable, verdictOf } from "./checks-model";
 import { DecisionBar, PaymentBlock, useDecision } from "./review";
 import css from "./task-detail.module.css";
 
-const CLAIM_MS = 20 * 60 * 1000;
+const NO_VIDEO_YET = ["open", "claimed", "cancelled", "expired"];
 
 /** The fields a list summary and the full detail share, so the report can paint from the list before detail lands. */
 type TaskBase = Omit<TaskDetail, "submissions" | "payout">;
@@ -44,7 +43,7 @@ export function TaskDetailScreen({ taskId }: { taskId: string }) {
 }
 
 function Back() {
-  return <Link href="/app" className={css.back}><span aria-hidden>←</span> Checks</Link>;
+  return <BackLink href="/app" className={css.back}>Checks</BackLink>;
 }
 
 function stateOf(task: TaskBase, submission: Submission | null, waiting: boolean, payout: TaskDetail["payout"] | undefined, now: number):
@@ -75,9 +74,10 @@ function proofsOf(submission: Submission, nonce: string | undefined): Proof[] {
     const found = submission.verdictChecks.filter((entry) => ids.includes(entry.id));
     return found.length ? found.every((entry) => entry.passed) : undefined;
   };
+  const localNetwork = check("asn_datacenter", "geo_consistency");
   return [
     { label: nonce ? `One-time code ${nonce} visible in the video` : "One-time code visible in the video", passed: check("nonce_in_frame") },
-    { label: "Local mobile network, not a VPN or server", passed: check("asn_datacenter", "geo_consistency") },
+    { label: "Local mobile network, not a VPN or server", passed: localNetwork === false || check("network_unverified") ? localNetwork : undefined },
     { label: "Video not used anywhere before", passed: check("duplicate_hash") },
     { label: "One continuous take", passed: check("tampering_check", "live_video_authenticity") },
   ];
@@ -107,44 +107,66 @@ function Report({ task, detail }: { task: TaskBase; detail: TaskDetail | undefin
   const hasVideo = Boolean(shown?.videoUrl);
   const player = usePlayer(shown?.videoDurationSec ?? 0);
   const verdict = shown ? verdictOf(shown, report?.steps, steps.length) : null;
+  // "Agent is checking" already says it; the decision bar says a decision is due.
+  const stateShown = shown?.verdictStatus !== "pending" && !waiting;
+  // Proofs only earn space when one of them didn't pass.
+  const doubtful = shown && shown.verdictStatus !== "pending"
+    ? proofsOf(shown, task.activeClaim?.nonce).filter((proof) => proof.passed !== true) : [];
+  const payoutFailed = detail?.payout?.status === "failed";
+  const payment = detail ? (
+    <PaymentBlock task={task} submission={shown} payout={detail.payout} approving={approving}
+      preview={backend.mode === "preview"} rate={rates[task.corridor]} />
+  ) : null;
+
+  // No recording to show: the page is about where the check is, not about a report.
+  if (detail ? !hasVideo : NO_VIDEO_YET.includes(task.status)) {
+    return (
+      <Waiting task={task} meta={meta} now={now} state={state} steps={steps} rate={rates[task.corridor]} />
+    );
+  }
 
   return (
     <div className={css.report}>
+      <Back />
       <aside className={css.media}>
-        {detail === undefined ? (
-          <Skeleton className={css.mediaSkeleton} height="auto" radius={12} />
-        ) : hasVideo && shown ? (
+        {hasVideo && shown ? (
           <VideoPlayer key={shown._id} player={player} src={shown.videoUrl!} poster={shown.screenshotUrl}
-            markers={stepMarkers(steps, report?.steps)} label={`Recording by @${shown.testerHandle}`} className={css.player} />
+            markers={stepMarkers(steps, report?.steps)} label={`Recording by @${shown.testerHandle}`} />
         ) : (
-          <NextPanel task={task} meta={meta} rate={rates[task.corridor]} now={now} />
+          <Skeleton className={css.mediaSkeleton} height="auto" radius={12} />
         )}
       </aside>
 
       <div className={css.body}>
-        <Back />
         <header className={css.head}>
-          <StateLine tone={state.tone} aside={state.aside}>{state.text}</StateLine>
           <h1 className={css.title}>{task.title}</h1>
+          <p className={css.verdict}>
+            {verdict ? <span className={css[`verdict_${verdict.tone}`]}>{verdict.text}</span> : null}
+            {stateShown ? (
+              <span className={toneClass(state.tone)}>
+                {state.text}{state.aside ? <span className={css.verdictAside}> {state.aside}</span> : null}
+              </span>
+            ) : null}
+          </p>
           <p className={css.facts}>
             <span>{place}</span>
             <a href={task.targetUrl} target="_blank" rel="noreferrer" className={css.site}>
               {hostOf(task.targetUrl)}<IconExternal size={13} />
             </a>
-            <span className={css.num}>{formatUsd(task.rewardUsdt)}</span>
-            <span>created {relativeTime(task.createdAt, now)}</span>
           </p>
-          {verdict ? <p className={cx(css.verdict, css[`verdict_${verdict.tone}`])}>{verdict.text}</p> : null}
+          <CheckActions task={task} />
         </header>
+
+        {payoutFailed && detail ? <div className={css.urgent}>{payment}</div> : null}
 
         <Section title="Steps">
           <StepTimeline steps={steps} results={report?.steps} time={hasVideo ? player.time : undefined}
             playing={player.playing} onSeek={hasVideo ? (seconds) => player.seek(seconds, true) : undefined} />
         </Section>
 
-        {shown && shown.verdictStatus !== "pending" ? (
+        {doubtful.length ? (
           <Section title="Proof">
-            <ProofList proofs={proofsOf(shown, task.activeClaim?.nonce)} />
+            <ProofList proofs={doubtful} />
           </Section>
         ) : null}
 
@@ -187,10 +209,7 @@ function Report({ task, detail }: { task: TaskBase; detail: TaskDetail | undefin
           </Section>
         ) : null}
 
-        {detail ? (
-          <PaymentBlock task={task} submission={shown} payout={detail.payout} approving={approving}
-            preview={backend.mode === "preview"} rate={rates[task.corridor]} />
-        ) : <Skeleton height={96} />}
+        {payoutFailed ? null : detail ? payment : <Skeleton height={96} />}
 
         {waiting && waitingSubmission ? (
           <DecisionBar reward={task.rewardUsdt} onDecide={(choice, note) => void decision.decide(choice, note)} />
@@ -217,7 +236,7 @@ function RecordedBy({ submission, report }: { submission: Submission; report: Ch
     <Section title="Recorded by">
       <p className={css.who}>
         <strong>@{submission.testerHandle}</strong>
-        {tester ? <span>{LEVELS[tester.level].label} · {Math.round(tester.approvalRate * 100)}% approved · {tester.videosApproved} videos</span> : null}
+        {tester ? <span>{LEVELS[tester.level].label} · {Math.round(tester.approvalRate * 100)}% approved · {tester.videosApproved} {tester.videosApproved === 1 ? "video" : "videos"}</span> : null}
       </p>
       <p className={css.whoFacts}>
         {[
@@ -232,79 +251,92 @@ function RecordedBy({ submission, report }: { submission: Submission; report: Ch
 }
 
 /**
- * Left column of a check with no video yet: the task exactly as testers see it in their list, and what happens
- * next. While a tester holds it, their timer and the code they must show are the biggest things here.
+ * A check with no recording yet: where it is on the way to a video, the actions right under it, then the brief.
+ * While a tester holds it, the timer and the code they must show sit in the status.
  */
-function NextPanel({ task, meta, rate, now }: {
+function Waiting({ task, meta, now, state, steps, rate }: {
   task: TaskBase;
   meta: ReturnType<typeof useClientTaskMeta>;
-  rate: number;
   now: number;
+  state: ReturnType<typeof stateOf>;
+  steps: string[];
+  /** Local units per USD₮, for the tester's amount. */
+  rate: number;
 }) {
-  const country = marketFor(task.corridor).country;
+  const market = marketFor(task.corridor);
+  const matching = useMatchingTesters(market.code, meta?.requirements ?? {});
   const claim = task.status === "claimed" && task.activeClaim?.status === "held" ? task.activeClaim : null;
   const closed = task.status === "cancelled" || task.status === "expired";
-  const stage = claim ? 1 : task.status === "open" ? 0 : -1;
-  const next = [
-    task.visibility === "public" ? `A tester in ${country} takes it and gets 20 minutes.` : "Someone opens your link and gets 20 minutes.",
-    "They record the steps on their phone, with a one-time code on screen.",
-    "The agent checks the video. You watch it here and decide.",
-  ];
+  const isPublic = task.visibility === "public";
+  const needs = meta ? [
+    ...(meta.requirements.os ? [osLabel(meta.requirements.os)] : []),
+    ...(meta.requirements.paymentMethods ?? []),
+  ] : [];
+
+  const country = market.country;
+  const headline = closed ? state.text : claim ? `A tester in ${country} is recording`
+    : task.status !== "open" ? state.text : isPublic ? `Looking for a tester in ${country}` : "Waiting for someone with your link";
+  const detail = closed
+    ? (task.status === "expired" ? "Nobody took it in 48 hours. The reward went back to your balance." : "You cancelled it. The reward went back to your balance.")
+    : claim ? <>The video must show the code <span className={css.holdCode}>{claim.nonce}</span>.</>
+      : task.status !== "open" ? null
+        : !isPublic ? "It is not in the public list. Only the person you send the link to can take it."
+          : matching === 0 ? `No tester in ${country} fits right now. It stays in their list until someone does.` : null;
+  const clock = claim ? timeLeft(claim.expiresAt, now) : task.status === "open" ? timeLeft(task.expiresAt, now) : null;
 
   return (
-    <div className={css.next}>
-      {claim ? (
-        <div className={css.hold}>
-          <span className={css.holdTime}>{timeLeft(claim.expiresAt, now)}</span>
-          <span className={css.holdLabel}>left to record</span>
-          <span className={css.holdCode}>{claim.nonce}</span>
-          <span className={css.holdLabel}>code that must be on screen</span>
-          <span className={css.meter} aria-hidden>
-            <span style={{ transform: `scaleX(${Math.min(1, Math.max(0, (now - claim.createdAt) / CLAIM_MS))})` }} />
-          </span>
-        </div>
-      ) : (
-        <div className={css.seen}>
-          <h2 className={css.nextTitle}>{closed ? "Testers saw it like this" : "Testers see it like this"}</h2>
-          <TaskCard task={task} rate={rate} now={now} meta={meta} />
-        </div>
-      )}
-
-      {closed ? (
-        <p className={css.closed}>
-          {task.status === "expired" ? "Nobody took it in 48 hours. The reward went back to your balance." : "You cancelled it. The reward went back to your balance."}
+    <div className={css.waiting}>
+      <Back />
+      <header className={css.head}>
+        <h1 className={css.title}>{task.title}</h1>
+        <p className={css.facts}>
+          <a href={task.targetUrl} target="_blank" rel="noreferrer" className={css.site}>
+            {hostOf(task.targetUrl)}<IconExternal size={13} />
+          </a>
+          <span>{country}</span>
+          {meta ? <span>{meta.estMinutes} min</span> : null}
+          {needs.map((label) => <span key={label}>{label}</span>)}
         </p>
-      ) : (
-        <div>
-          <h2 className={css.nextTitle}>What happens next</h2>
-          <ol className={css.nextSteps}>
-            {next.map((line, index) => (
-              <li key={index} className={cx(index === stage && css.nextNow, index < stage && css.nextDone)}>{line}</li>
-            ))}
-          </ol>
-        </div>
-      )}
+      </header>
 
-      <CheckActions task={task} />
+      <section className={css.status} aria-label="Status">
+        <p className={css.statusLine}>
+          <span className={css.statusTitle}>{headline}</span>
+          {clock ? <span className={css.clock}>{clock} left</span> : null}
+        </p>
+        {detail ? <p className={css.statusDetail}>{detail}</p> : null}
+        <CheckActions task={task} lead={task.status === "open" ? <CopyLink linkSecret={task.linkSecret} /> : null} />
+      </section>
+
+      <Section title="What the tester does">
+        <StepTimeline steps={steps} />
+      </Section>
+
+      {closed ? null : (
+        <p className={css.money}>
+          {formatUsd(task.rewardUsdt)} · ≈ {formatLocal(task.corridor, task.rewardUsdt * rate)} for the tester
+        </p>
+      )}
     </div>
   );
 }
 
-function CheckActions({ task }: { task: TaskBase }) {
+function CheckActions({ task, lead }: { task: TaskBase; lead?: ReactNode }) {
   const backend = useBackend();
   const action = useAction();
   const [confirming, setConfirming] = useState(false);
   const canCancel = task.status === "open" || task.status === "claimed";
   const canReopen = task.status === "cancelled" || task.status === "expired";
+  if (!canCancel && !canReopen) return null;
 
   return (
     <div className={css.actions}>
+      {lead}
       {canReopen ? (
         <Button variant="primary" disabled={action.pending} onClick={() => void action.run(() => backend.reopenTask(task._id))}>
           Reopen for 48 h
         </Button>
       ) : null}
-      {canCancel ? <CopyLink linkSecret={task.linkSecret} /> : null}
       {canCancel ? (confirming ? (
         <>
           <Button variant="danger" disabled={action.pending}
@@ -313,7 +345,7 @@ function CheckActions({ task }: { task: TaskBase }) {
           </Button>
           <Button variant="quiet" onClick={() => setConfirming(false)}>Keep it</Button>
         </>
-      ) : <Button variant="quiet" onClick={() => setConfirming(true)}>Cancel check</Button>) : null}
+      ) : <Button variant="quiet" className={css.cancel} onClick={() => setConfirming(true)}>Cancel check</Button>) : null}
       {action.error ? <p className={css.actionError} role="alert">{action.error}</p> : null}
     </div>
   );
@@ -338,9 +370,9 @@ function CopyLink({ linkSecret }: { linkSecret: string }) {
 function ReportSkeleton() {
   return (
     <div className={css.report} aria-busy>
+      <Back />
       <aside className={css.media}><Skeleton className={css.mediaSkeleton} height="auto" radius={12} /></aside>
       <div className={css.body}>
-        <Back />
         <div className={css.head}>
           <Skeleton width={180} height={22} />
           <Skeleton width="70%" height={30} />

@@ -57,7 +57,7 @@ const CHECK_COPY: Record<string, string> = {
   video_required: "Screen recording attached",
   video_duration: "Video length looks normal",
   duplicate_hash: "Video not reused from another task",
-  asn_datacenter: "Recorded on a mobile or home network, not a server",
+  asn_datacenter: "No known VPN or datacenter detected",
   network_unverified: "Network and country detected",
   geo_consistency: "Recorded in the target country",
   prompt_injection_text: "No hidden instructions in the tester's note",

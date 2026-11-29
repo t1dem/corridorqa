@@ -1,6 +1,6 @@
 /*
- * Balance: the three numbers across the page (available large), Add funds right under them,
- * then one history list, then limits folded away. Space and titles separate blocks, not boxes.
+ * Balance: one line like the head of Earnings (available large; reserved and this week on the right), Add funds
+ * under it, then one history list, then limits folded away. Space and titles separate blocks, not boxes.
  */
 
 .h1 {
@@ -24,81 +24,69 @@
   font-weight: 600;
 }
 
+/* Like the head of Earnings: what you can spend large on the left, what is held and this week's spend on the right. */
 .top {
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr);
-  align-items: start;
-  gap: 32px;
-  margin-bottom: 32px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px 48px;
+  margin-bottom: 24px;
 }
 
-.main,
-.stat {
-  display: grid;
-  justify-items: start;
-  gap: 6px;
-  min-width: 0;
+.main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+}
+
+.hero {
+  font-size: 64px;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .label {
   color: var(--ink-2);
-  font-size: 14px;
+  font-size: 16px;
 }
 
-.hero {
-  font-size: 44px;
-  line-height: 1.05;
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 40px;
+}
+
+.more div {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.more dt {
+  color: var(--ink-2);
+  font-size: 16px;
+}
+
+.more dd {
+  font-size: 16px;
   font-weight: 600;
-  letter-spacing: -0.03em;
-  font-variant-numeric: tabular-nums;
-}
-
-.add {
-  min-width: 120px;
-  margin-top: 14px;
-}
-
-/* The two smaller numbers line up with the hero's baseline area, not its top. */
-.stat {
-  padding-top: 4px;
-}
-
-.figure {
-  font-size: 22px;
-  line-height: 1.2;
-  font-weight: 600;
-  letter-spacing: -0.015em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .of {
   color: var(--ink-3);
-  font-weight: 500;
+  font-weight: 400;
 }
 
-.sub {
-  color: var(--ink-3);
-  font-size: 13px;
-}
-
-.meter {
-  position: relative;
-  width: 100%;
-  max-width: 260px;
-  height: 3px;
-  margin-top: 8px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: var(--line-strong);
-}
-
-.meter > span {
-  position: absolute;
-  inset: 0;
-  background: var(--ink);
-  transform-origin: left;
-  transition: transform 0.25s var(--ease);
+.add {
+  min-width: 140px;
+  margin-bottom: 48px;
 }
 
 /* ---------- Add funds ---------- */
@@ -112,6 +100,15 @@
   border-radius: var(--radius);
   background: var(--surface);
   animation: open 0.2s var(--ease);
+}
+
+.fundsSigned {
+  grid-template-columns: minmax(0, 720px);
+}
+
+.sendTitle {
+  font-size: 16px;
+  font-weight: 600;
 }
 
 .fundSteps {
@@ -348,15 +345,31 @@
   background: var(--surface);
 }
 
-.limitsBody > div + div {
-  border-top: 1px solid var(--line);
-}
-
 .countries {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
+}
+
+/* All five are on by default, so on must stay quiet: a soft fill and a tick, no outline. Off is a faint outline. */
+.countries > [aria-pressed="true"],
+.countries > [aria-pressed="true"]:hover {
+  gap: 5px;
+  padding-left: 10px;
+  border-color: transparent;
+  background: var(--press);
+  color: var(--ink);
+}
+
+.countries > [aria-pressed="false"] {
+  border-color: var(--line);
+  color: var(--ink-3);
+}
+
+.countries > [aria-pressed="false"]:hover {
+  border-color: var(--line-strong);
+  color: var(--ink-2);
 }
 
 .money {
@@ -382,36 +395,19 @@
   font-size: 14px;
   font-variant-numeric: tabular-nums;
   outline: none;
+  appearance: textfield;
 }
 
-.moneyHint {
-  padding-left: 10px;
-  border-left: 1px solid var(--line);
-  font-size: 13px;
-  white-space: nowrap;
+/* No stepper arrows: the amount is typed, and the arrows looked like a stray widget inside the field. */
+.money input::-webkit-inner-spin-button,
+.money input::-webkit-outer-spin-button {
+  margin: 0;
+  appearance: none;
 }
 
-.saveBar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  padding: 12px 18px;
-  color: var(--ink-2);
-  font-size: 14px;
-}
-
-.saveButtons {
-  display: flex;
-  gap: 8px;
-}
-
-.saved {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--money);
+/* Pause on its own card under the limits: set apart by space, not by a line. */
+.pausePanel {
+  margin-top: 16px;
 }
 
 @keyframes open {
@@ -423,24 +419,28 @@
 
 @media (max-width: 760px) {
   .top {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 24px 16px;
-  }
-
-  .main {
-    grid-column: 1 / -1;
+    display: grid;
+    gap: 14px;
+    margin-bottom: 20px;
   }
 
   .hero {
-    font-size: 40px;
+    font-size: 48px;
+  }
+
+  .more {
+    display: grid;
+    gap: 6px;
+  }
+
+  .more dt,
+  .more dd {
+    font-size: 15px;
   }
 
   .add {
     width: 100%;
-  }
-
-  .figure {
-    font-size: 19px;
+    margin-bottom: 36px;
   }
 
   .funds {

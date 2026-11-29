@@ -55,45 +55,12 @@
   gap: 4px 14px;
 }
 
-/* Two stacked lines in a one-line window: approving slides the USD line up and the local line in. */
-.flip {
-  display: inline-grid;
-  height: 1.15em;
-  overflow: hidden;
+.amount {
   font-size: 26px;
   line-height: 1.15;
   font-weight: 600;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
-}
-
-.flip > span {
-  transition: transform 0.25s var(--ease), opacity 0.25s var(--ease);
-}
-
-.flipped > span {
-  transform: translateY(-100%);
-}
-
-.flipUsd {
-  white-space: nowrap;
-}
-
-.flipped .flipUsd {
-  opacity: 0;
-}
-
-.flipLocal {
-  white-space: nowrap;
-  opacity: 0;
-}
-
-.flipped .flipLocal {
-  opacity: 1;
-}
-
-.paid {
-  color: var(--money);
 }
 
 .amountAside {
@@ -172,7 +139,7 @@
     display: none;
   }
 
-  .flip {
+  .amount {
     font-size: 24px;
   }
 }

@@ -29,8 +29,8 @@ export function Welcome() {
   );
 }
 
-/** Plays only while on screen, so a looping video never runs in the background. */
-function SampleVideo() {
+/** Plays only while on screen, so a looping video never runs in the background. The landing page shows it too. */
+export function SampleVideo({ className }: { className?: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const video = ref.current;
@@ -44,7 +44,7 @@ function SampleVideo() {
     return () => observer.disconnect();
   }, []);
   return (
-    <video ref={ref} className={css.video} src="/preview/feira-boa-pix.mp4" poster="/preview/feira-boa-pix.jpg"
+    <video ref={ref} className={className ?? css.video} src="/preview/feira-boa-pix.mp4" poster="/preview/feira-boa-pix.jpg"
       muted loop playsInline preload="metadata" />
   );
 }

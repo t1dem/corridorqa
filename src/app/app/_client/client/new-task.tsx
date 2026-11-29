@@ -13,15 +13,14 @@ import {
   type DeviceOs, type EstMinutes, type TaskKind, type TaskMeta, type TaskRequirements,
 } from "../data/product";
 import { KIND_LABEL } from "../tester/task-card";
-import { buttonClass, Chip, cx, Field, s, Segmented, Skeleton, useAction } from "../ui/ui";
-import { GlobeArt } from "./new-task-art";
+import { BackLink, buttonClass, Chip, cx, Field, s, Segmented, Skeleton, useAction } from "../ui/ui";
 import css from "./new-task.module.css";
 
 type Visibility = "public" | "link_only";
 type PayoutMode = "auto" | "manual";
 type OsChoice = "any" | DeviceOs;
 
-// Shown greyed in the fields and the preview until the client types their own.
+// Shown greyed in the fields until the client types their own.
 const EXAMPLE_TITLE = "Pay with Pix at checkout";
 const STEP_EXAMPLES = ["Add any product to the cart", "Enter a local address", "Pay and reach the confirmation page"];
 
@@ -45,7 +44,7 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
   const backend = useBackend();
   const router = useRouter();
   const balance = backend.useBalance();
-  const { rates, live } = useCorridorRates();
+  const { rates } = useCorridorRates();
   const action = useAction();
 
   const maxReward = Math.min(2, policy.maxPerTaskUsdt);
@@ -66,7 +65,6 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
   const matching = useMatchingTesters(market.code, requirements);
   const leftThisWeek = Math.max(0, policy.weeklyCapUsdt - policy.spentThisWeekUsdt);
   const filled = steps.map((step) => step.trim()).filter(Boolean);
-  const host = hostOf(url);
   const meta: Omit<TaskMeta, "taskId"> = { kind, estMinutes: Number(minutes) as EstMinutes, requirements };
   const blocked = policy.paused ? "paused" : balance && balance.availableUsdt < reward ? "balance"
     : reward > leftThisWeek ? "week" : null;
@@ -106,7 +104,7 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
 
   return (
     <>
-      <Link href="/app" className={s.crumbLink}><span aria-hidden>←</span>Checks</Link>
+      <BackLink href="/app">Checks</BackLink>
       <h1 className={css.title}>New check</h1>
 
       <form className={css.layout} onSubmit={submit}>
@@ -189,52 +187,20 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
           <Section title="Rules">
             <div className={css.pair} role="radiogroup" aria-label="Who can take it">
               <Option on={visibility === "public"} onClick={() => setVisibility("public")}
-                title={`Any tester in ${market.country}`} text="Listed for 48 hours. First to take it records." />
+                title={`Any tester in ${market.country}`} text="Listed for 48 hours." />
               <Option on={visibility === "link_only"} onClick={() => setVisibility("link_only")}
-                title="Only people with the link" text="Not listed. For your team or testers you trust." />
+                title="Only people with the link" text="Not listed." />
             </div>
             <div className={css.pair} role="radiogroup" aria-label="When the video arrives">
               <Option on={payoutMode === "manual"} onClick={() => setPayoutMode("manual")}
-                title="I review first" text="You watch the video and approve the payment." />
+                title="I review first" text="You approve each payment." />
               <Option on={payoutMode === "auto"} onClick={() => setPayoutMode("auto")}
-                title="Pay automatically" text="Paid as soon as the video passes every check." />
+                title="Pay automatically" text="Paid when the video passes." />
             </div>
           </Section>
         </div>
 
         <aside className={css.aside}>
-          <div className={css.preview} aria-label="Preview of the check for the tester">
-            <div className={css.previewStage}>
-              <span className={css.previewLabel}>Tester&apos;s view</span>
-              <GlobeArt corridor={corridor} />
-              <span className={css.place}>{market.city}, {market.country}</span>
-            </div>
-            <div className={css.previewBody}>
-              <div className={css.previewPay}>
-                <span className={css.payLocal}>{formatLocal(corridor, reward * rates[corridor])}</span>
-                <span className={css.payNote}>{formatUsd(reward)} · {corridor}{live ? "" : " · approximate rate"}</span>
-              </div>
-              <div>
-                <h2 className={cx(css.previewTitle, !title.trim() && css.empty)}>{title.trim() || EXAMPLE_TITLE}</h2>
-                <div className={css.previewFacts}>
-                  {meta.estMinutes} min · {KIND_LABEL[kind]} · <span className={cx(!host && css.empty)}>{host || "your-site.com"}</span>
-                </div>
-              </div>
-              <ol className={css.previewSteps}>
-                {(filled.length ? filled : STEP_EXAMPLES).map((step, index) => (
-                  <li key={index} className={filled.length ? undefined : css.empty}>{step}</li>
-                ))}
-              </ol>
-              {os !== "any" || methods.length ? (
-                <div className={css.previewChips}>
-                  {[...(os !== "any" ? [osLabel(os)] : []), ...methods].map((label) => (
-                    <span key={label} className={css.previewChip}>{label}</span>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          </div>
-
           {action.error ? <div className={s.formError} role="alert">{action.error}</div> : null}
           {blocked ? (
             <p className={css.blocked} role="status">
@@ -300,18 +266,10 @@ function FormSkeleton() {
             <Skeleton height={150} />
           </div>
         </div>
-        <div className={css.aside}><Skeleton height={520} radius={16} /></div>
+        <div className={css.aside}><Skeleton height={48} /></div>
       </div>
     </div>
   );
-}
-
-function hostOf(url: string) {
-  try {
-    return new URL(url).host;
-  } catch {
-    return "";
-  }
 }
 
 /** One input per step: Enter adds the next one, Backspace on an empty step removes it, a pasted list splits into steps. */

@@ -1,37 +1,4 @@
-/* Back link and the page-state block (error, not found). Shared by every screen. */
-
-/* Back link: plain text, no hover plate. The arrow nudges left on hover. */
-.crumbLink {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-  padding: 6px 0;
-  color: var(--ink-2);
-  font-size: 14px;
-  font-weight: 500;
-  transition: color 0.2s var(--ease);
-}
-
-.crumbLink > span:first-child {
-  transition: transform 0.25s var(--ease);
-}
-
-.crumbLink:hover {
-  color: var(--ink);
-}
-
-.crumbLink:hover > span:first-child {
-  transform: translateX(-3px);
-}
-
-/* A 44px tap target on phones without moving the heading under it. */
-@media (max-width: 760px) {
-  .crumbLink {
-    min-height: 44px;
-    margin: -5px 0;
-  }
-}
+/* The page-state block (error, not found). Shared by every screen. */
 
 /* Error, not found, workspace that didn't open: a heading, one sentence, the way out. No box around it. */
 .pageState {

@@ -38,7 +38,7 @@ export function reviewable(task: TaskDetail, submission: Submission) {
 export interface Verdict { text: string; tone: Tone }
 
 /**
- * The result in about three words. Step results say it best; without them (live mode today) the agent's
+ * The result in about three words. Step results say it best; without them the agent's
  * verdict status is used.
  */
 export function verdictOf(submission: Pick<Submission, "verdictStatus" | "verdictChecks">, steps: StepResult[] | undefined, total: number): Verdict {
@@ -50,9 +50,9 @@ export function verdictOf(submission: Pick<Submission, "verdictStatus" | "verdic
   if (steps?.length) {
     const failed = steps.filter((step) => step.passed === false);
     const unclear = steps.filter((step) => step.passed === null);
-    if (failed.length === 1) return { text: `Step ${failed[0].step + 1} failed`, tone: "bad" };
-    if (failed.length > 1) return { text: `${failed.length} steps failed`, tone: "bad" };
-    if (unclear.length) return { text: `${total - unclear.length} of ${total} steps pass`, tone: "attention" };
+    if (failed.length === 1) return { text: `Problem at step ${failed[0].step + 1}`, tone: "bad" };
+    if (failed.length > 1) return { text: `Problems at ${failed.length} steps`, tone: "bad" };
+    if (unclear.length) return { text: `${unclear.length} ${unclear.length === 1 ? "step" : "steps"} unclear`, tone: "attention" };
     return { text: total === 1 ? "The step passes" : `All ${total} steps pass`, tone: "neutral" };
   }
   const failedChecks = submission.verdictChecks.filter((check) => !check.passed).length;

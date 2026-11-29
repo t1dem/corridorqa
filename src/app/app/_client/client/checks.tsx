@@ -1,15 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useDeferredValue, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { MARKET_LIST } from "@/components/model";
 import { useBackend, type TaskSummary } from "../data/backend";
 import { marketFor, relativeTime, timeLeft } from "../data/format";
 import { useNow } from "../data/live-data";
-import { formatLocal, formatUsd } from "../data/money";
+import { formatUsd } from "../data/money";
 import { useCheckReports, type CheckReport } from "../data/product";
 import { VideoPoster } from "../ui/video";
-import { Button, cx, Dropdown, Segmented, Skeleton, StateLine, type DropdownOption } from "../ui/ui";
+import { Button, cx, Dropdown, s, Segmented, Skeleton, StateLine, type DropdownOption } from "../ui/ui";
 import { checklistOf, groupOf, needsDecision, payoutFailed, verdictOf, type Group } from "./checks-model";
 import { useDecision, useRetryPayout } from "./review";
 import { siteOf } from "../tester/task-card";
@@ -31,6 +31,19 @@ const GROUPS: { group: Group; title: string }[] = [
   { group: "progress", title: "In progress" },
   { group: "done", title: "Done" },
 ];
+
+const GROUP_ICON: Record<Group, ReactNode> = {
+  needs: <><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></>,
+  progress: <path d="M10.1 2.18a10 10 0 0 1 3.8 0M13.9 21.82a10 10 0 0 1-3.8 0M17.61 3.72a10 10 0 0 1 2.69 2.7M2.18 13.9a10 10 0 0 1 0-3.8M20.28 17.61a10 10 0 0 1-2.7 2.69M21.82 10.1a10 10 0 0 1 0 3.8M3.72 6.39a10 10 0 0 1 2.7-2.69M6.39 20.28a10 10 0 0 1-2.69-2.7" />,
+  done: <><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></>,
+};
+
+function GroupIcon({ group }: { group: Group }) {
+  return (
+    <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"
+      strokeLinejoin="round" aria-hidden className={cx(css.groupIcon, css[`groupIcon_${group}`])}>{GROUP_ICON[group]}</svg>
+  );
+}
 
 // Kept for the session so coming back from a report shows the list exactly as it was left.
 let remembered: Filters = { query: "", status: "all", country: "all", site: "all" };
@@ -97,25 +110,35 @@ export function ChecksScreen() {
       </div>
 
       {!mine ? <GridSkeleton /> : visible.length === 0 ? (
-        <div className={css.none}>
-          <p>No checks match.</p>
+        // One line under the toolbar, like Earnings: what didn't match, and the way back.
+        <p className={css.none}>
+          {filters.query.trim() ? <>Nothing matches “{filters.query.trim()}”.</> : "No checks match these filters."}
           {filtered ? (
-            <Button onClick={() => update({ query: "", status: "all", country: "all", site: "all" })}>Clear filters</Button>
+            <>
+              {" "}
+              <button type="button" className={css.noneClear} onClick={() => update({ query: "", status: "all", country: "all", site: "all" })}>
+                {filters.status === "all" && filters.country === "all" && filters.site === "all" ? "Clear search" : "Clear filters"}
+              </button>
+            </>
           ) : null}
-        </div>
+        </p>
       ) : GROUPS.map(({ group, title }) => {
         const items = visible.filter((task) => groupOf(task) === group).sort(order);
         if (!items.length) return null;
-        // Recordings first, then the checks still waiting for one, in one grid so the row reads as one block.
-        const cells = [...items.filter((task) => task.submissionCount > 0), ...items.filter((task) => task.submissionCount === 0)];
         return (
           <section key={group} className={css.group} aria-labelledby={`group-${group}`}>
-            <h2 id={`group-${group}`} className={cx(css.groupTitle, group === "needs" && css.groupNeeds)}>{title}</h2>
-            <div className={css.grid}>
-              {cells.map((task) => task.submissionCount > 0
-                ? <ResultCard key={task._id} task={task} reports={reports} now={now} />
-                : <StateCard key={task._id} task={task} now={now} />)}
-            </div>
+            <h2 id={`group-${group}`} className={cx(css.groupTitle, group === "needs" && css.groupNeeds)}>
+              <GroupIcon group={group} />{title}
+            </h2>
+            {group === "needs" ? (
+              <div className={css.grid}>
+                {items.map((task) => <ResultCard key={task._id} task={task} reports={reports} />)}
+              </div>
+            ) : (
+              <ul className={css.rows}>
+                {items.map((task) => <Row key={task._id} task={task} now={now} />)}
+              </ul>
+            )}
           </section>
         );
       })}
@@ -123,8 +146,8 @@ export function ChecksScreen() {
   );
 }
 
-/** A finished or recorded check: the recording's still, title, place, verdict, reward; decide right on it. */
-function ResultCard({ task, reports, now }: { task: TaskSummary; reports: Record<string, CheckReport> | undefined; now: number }) {
+/** A recording waiting on the client: the still, title, place, verdict, reward; decide right on it. */
+function ResultCard({ task, reports }: { task: TaskSummary; reports: Record<string, CheckReport> | undefined }) {
   const backend = useBackend();
   const detail = backend.useTask(task._id);
   const [hover, setHover] = useState(false);
@@ -139,38 +162,67 @@ function ResultCard({ task, reports, now }: { task: TaskSummary; reports: Record
   return (
     <article className={css.card} onPointerEnter={(event) => { if (event.pointerType === "mouse") setHover(true); }}
       onPointerLeave={() => setHover(false)}>
-      <Link href={href} className={css.cardLink} onFocus={() => setHover(false)}>
-        {submission?.screenshotUrl ? (
+      <Link href={href} className={css.posterLink} tabIndex={-1} aria-hidden>
+        {submission?.screenshotUrl || submission?.videoUrl ? (
           <VideoPoster poster={submission.screenshotUrl} src={submission.videoUrl} active={hover} className={css.poster} />
         ) : <Skeleton className={css.poster} height="auto" radius={12} />}
-        <span className={css.cardTitle}>{task.title}</span>
       </Link>
-      <span className={css.cardPlace}>{place}</span>
-      <span className={css.cardResult}>
-        {verdict ? <span className={css[`tone_${verdict.tone}`]}>{verdict.text}</span> : <Skeleton width="60%" height={18} />}
-        {payout?.status === "paid" ? (
-          <span className={css.paid}>{formatLocal(payout.corridor, payout.localAmount ?? payout.rewardUsdt * (payout.fxRate ?? 1))}</span>
-        ) : <span className={css.reward}>{formatUsd(task.rewardUsdt)}</span>}
-      </span>
-      {needsDecision(task) && task.latestVerdict ? (
-        <CardDecision submissionId={task.latestVerdict.submissionId} />
-      ) : payoutFailed(task) && payout ? (
-        <CardRetry payoutId={payout._id} />
-      ) : payout?.status === "settling" ? (
-        <StateLine className={css.cardState}>Paying the tester…</StateLine>
-      ) : task.status === "paid" && payout ? (
-        <StateLine tone="muted" className={css.cardState}>Paid {relativeTime(payout.updatedAt, now)}</StateLine>
-      ) : null}
+      <div className={css.cardBody}>
+        <Link href={href} className={css.cardTitle} onFocus={() => setHover(false)}>{task.title}</Link>
+        <span className={css.cardPlace}>{place}</span>
+        <span className={css.cardResult}>
+          {verdict ? <span className={css[`tone_${verdict.tone}`]}>{verdict.text}</span> : <Skeleton width="60%" height={18} />}
+          <span className={css.reward}>{formatUsd(task.rewardUsdt)}</span>
+        </span>
+        {needsDecision(task) && task.latestVerdict ? (
+          <CardDecision submissionId={task.latestVerdict.submissionId} />
+        ) : payoutFailed(task) && payout ? (
+          <CardRetry payoutId={payout._id} />
+        ) : null}
+      </div>
     </article>
   );
 }
 
+/**
+ * Approve in one tap; Reject first asks why, because that note is all the tester gets.
+ * Clicking or tabbing anywhere else, or Escape, backs out to the two buttons; what was typed stays for next time.
+ */
 function CardDecision({ submissionId }: { submissionId: NonNullable<TaskSummary["latestVerdict"]>["submissionId"] }) {
   const { decide, optimistic } = useDecision(submissionId);
+  const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState("");
+  const form = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    if (!asking) return;
+    function onPointer(event: PointerEvent) {
+      if (!form.current?.contains(event.target as Node)) setAsking(false);
+    }
+    document.addEventListener("pointerdown", onPointer);
+    return () => document.removeEventListener("pointerdown", onPointer);
+  }, [asking]);
+
+  if (asking) {
+    return (
+      <form ref={form} className={css.cardActions} onSubmit={(event) => {
+        event.preventDefault();
+        if (reason.trim()) void decide("reject", reason);
+      }} onBlur={(event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setAsking(false);
+      }}>
+        <input className={cx(s.input, css.cardReason)} autoFocus value={reason} maxLength={280}
+          placeholder="Why? The tester will see this" aria-label="Why you’re rejecting it"
+          onChange={(event) => setReason(event.target.value)}
+          onKeyDown={(event) => { if (event.key === "Escape") setAsking(false); }} />
+        <Button type="submit" variant="danger" size="small" disabled={!reason.trim() || optimistic !== null}>Reject</Button>
+      </form>
+    );
+  }
   return (
     <div className={css.cardActions}>
       <Button variant="primary" size="small" disabled={optimistic !== null} onClick={() => void decide("approve")}>Approve</Button>
-      <Button variant="danger" size="small" disabled={optimistic !== null} onClick={() => void decide("reject")}>Reject</Button>
+      <Button variant="danger" size="small" disabled={optimistic !== null} onClick={() => setAsking(true)}>Reject</Button>
     </div>
   );
 }
@@ -185,23 +237,27 @@ function CardRetry({ payoutId }: { payoutId: NonNullable<TaskSummary["latestPayo
   );
 }
 
-/** No video yet (or never): no poster, just where it stands and how long is left. */
-function StateCard({ task, now }: { task: TaskSummary; now: number }) {
+/** In progress or done: one line with the title, where it stands, the country and the reward. */
+function Row({ task, now }: { task: TaskSummary; now: number }) {
   const market = marketFor(task.corridor);
-  const state = task.status === "claimed"
-    ? { text: `Tester in ${market.country} recording`, aside: task.activeClaim ? `${timeLeft(task.activeClaim.expiresAt, now)} left` : undefined, tone: "progress" as const }
-    : task.status === "open"
-      ? { text: task.visibility === "public" ? "Looking for a tester" : "Waiting for your link", aside: `${timeLeft(task.expiresAt, now)} left`, tone: "neutral" as const }
-      : { text: task.status === "expired" ? "Expired, nobody took it" : "Cancelled", aside: relativeTime(task.updatedAt, now), tone: "muted" as const };
+  const payout = task.latestPayout;
+  const state = payout?.status === "settling" ? { text: "Paying the tester", tone: "progress" as const }
+    : task.status === "paid" ? { text: "Paid", aside: payout ? relativeTime(payout.updatedAt, now) : undefined, tone: "muted" as const }
+      : task.status === "in_review" ? { text: "Agent is checking", tone: "progress" as const }
+        : task.status === "claimed"
+          ? { text: "Tester recording", aside: task.activeClaim ? `${timeLeft(task.activeClaim.expiresAt, now)} left` : undefined, tone: "progress" as const }
+          : task.status === "open"
+            ? { text: task.visibility === "public" ? "Looking for a tester" : "Waiting for your link", aside: `${timeLeft(task.expiresAt, now)} left`, tone: "neutral" as const }
+            : { text: task.status === "expired" ? "Expired, nobody took it" : "Cancelled", aside: relativeTime(task.updatedAt, now), tone: "muted" as const };
   return (
-    <Link href={`/app/tasks/${task._id}`} className={cx(css.compact, state.tone === "muted" && css.compactClosed)}>
-      <StateLine tone={state.tone} aside={state.aside}>{state.text}</StateLine>
-      <span className={css.cardTitle}>{task.title}</span>
-      <span className={css.compactFoot}>
-        <span>{market.country}</span>
-        <span className={css.reward}>{formatUsd(task.rewardUsdt)}</span>
-      </span>
-    </Link>
+    <li>
+      <Link href={`/app/tasks/${task._id}`} className={cx(css.row, (task.status === "cancelled" || task.status === "expired") && css.rowClosed)}>
+        <span className={css.rowTitle}>{task.title}</span>
+        <StateLine tone={state.tone} aside={state.aside} className={css.rowState}>{state.text}</StateLine>
+        <span className={css.rowPlace}>{market.country}</span>
+        <span className={css.rowReward}>{formatUsd(task.rewardUsdt)}</span>
+      </Link>
+    </li>
   );
 }
 
@@ -214,8 +270,10 @@ function GridSkeleton() {
         {Array.from({ length: 4 }, (_, index) => (
           <div key={index} className={css.card}>
             <Skeleton className={css.poster} height="auto" radius={12} />
-            <Skeleton width="85%" height={20} />
-            <Skeleton width="50%" height={16} />
+            <div className={css.cardBody}>
+              <Skeleton width="85%" height={20} />
+              <Skeleton width="50%" height={16} />
+            </div>
           </div>
         ))}
       </div>

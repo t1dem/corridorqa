@@ -1,4 +1,4 @@
-/* New check: one column of fields in three titled sections, and a sticky preview of what the tester gets. */
+/* New check: one column of fields in three titled sections, and Publish that stays in reach. */
 
 .title {
   display: block;
@@ -9,10 +9,10 @@
   letter-spacing: -0.03em;
 }
 
-/* Fields on the left, a sticky preview of what the tester gets on the right. */
+/* Fields on the left, Publish and the balance sticky on the right. */
 .layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 380px;
+  grid-template-columns: minmax(0, 1fr) 320px;
   align-items: start;
   gap: 64px;
   margin-top: 32px;
@@ -274,142 +274,11 @@
   border: 5.5px solid var(--ink);
 }
 
-/* Preview: the globe sits on a sunk stage, the task reads like the tester's page under it. */
 .aside {
   position: sticky;
   top: 80px;
   display: grid;
   gap: 12px;
-}
-
-.preview {
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: calc(var(--radius) + 4px);
-  background: var(--surface);
-  box-shadow: var(--pop);
-}
-
-.previewStage {
-  position: relative;
-  display: grid;
-  justify-items: center;
-  padding: 16px 0 14px;
-  background: var(--raised);
-}
-
-.previewLabel {
-  position: absolute;
-  top: 14px;
-  left: 16px;
-  color: var(--ink-3);
-  font-size: 12.5px;
-  font-weight: 500;
-}
-
-.globe {
-  display: block;
-  width: 250px;
-  aspect-ratio: 1;
-  cursor: grab;
-  touch-action: none;
-}
-
-.globe:active {
-  cursor: grabbing;
-}
-
-.place {
-  color: var(--ink-2);
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.previewBody {
-  display: grid;
-  gap: 18px;
-  padding: 20px 22px 22px;
-}
-
-.previewTitle {
-  font-size: 18px;
-  line-height: 1.3;
-  font-weight: 600;
-  letter-spacing: -0.015em;
-  overflow-wrap: anywhere;
-}
-
-.previewFacts {
-  margin-top: 4px;
-  color: var(--ink-2);
-  font-size: 13.5px;
-  overflow-wrap: anywhere;
-}
-
-.previewChips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-/* Same look as the requirement chips on the tester's task card. */
-.previewChip {
-  display: inline-flex;
-  align-items: center;
-  min-height: 24px;
-  padding: 0 9px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  color: var(--ink-2);
-  font-size: 13px;
-}
-
-.previewSteps {
-  display: grid;
-  gap: 8px;
-  padding: 0;
-  font-size: 14px;
-  line-height: 1.45;
-  list-style: none;
-  counter-reset: step;
-}
-
-.previewSteps li {
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
-  overflow-wrap: anywhere;
-  counter-increment: step;
-}
-
-.previewSteps li::before {
-  content: counter(step);
-  color: var(--ink-3);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.previewPay {
-  display: grid;
-  gap: 2px;
-}
-
-.payLocal {
-  font-size: 28px;
-  line-height: 1.1;
-  font-weight: 650;
-  letter-spacing: -0.025em;
-  font-variant-numeric: tabular-nums;
-}
-
-.payNote {
-  color: var(--ink-2);
-  font-size: 13px;
-}
-
-.previewTitle.empty,
-.previewFacts .empty,
-.previewSteps .empty {
-  color: var(--ink-3);
 }
 
 .publish {
@@ -437,10 +306,6 @@
 
   .aside {
     position: static;
-  }
-
-  .globe {
-    width: 200px;
   }
 }
 
@@ -482,6 +347,18 @@
 
   .addStep {
     min-height: 44px;
+  }
+
+  /* Publish rides the bottom edge, so it is in reach from any field. */
+  .aside {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    gap: 8px;
+    margin: 0 -16px;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    background: var(--bg);
+    box-shadow: 0 -1px 0 var(--line);
   }
 }
 

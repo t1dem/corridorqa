@@ -1,18 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { stringToHex } from "viem";
 import { IconCheck, IconCopy, IconExternal, IconPause } from "@/components/icons";
 import { celoscanTxUrl, type CorridorSymbol } from "@/lib/celo-config";
 import { connectBrowserWallet } from "@/lib/firebase";
 import { useBackend, type ClientBalance, type LedgerEntry, type Policy, type TaskSummary, type WalletLinkChallenge } from "../data/backend";
-import { CORRIDORS, marketFor, shortAddress, shortDate } from "../data/format";
+import { CORRIDORS, errorMessage, marketFor, shortAddress, shortDate } from "../data/format";
 import { formatUsd } from "../data/money";
 import { PREVIEW_WALLET } from "../data/preview/product-seed";
-import { SettingRow } from "../ui/settings";
+import { SettingRow, type SaveStatus } from "../ui/settings";
 import { useToast } from "../ui/toast";
-import { Button, Chip, cx, Dropdown, s, Skeleton, useAction } from "../ui/ui";
+import { Button, Chip, cx, s, Segmented, Skeleton, useAction } from "../ui/ui";
 import css from "./wallet.module.css";
 
 export function WalletScreen() {
@@ -29,31 +29,32 @@ export function WalletScreen() {
       <h1 className={css.h1}>Balance</h1>
       {policy?.paused ? <Paused /> : null}
       <section className={css.top} aria-label="Your balance">
-        <div className={css.main}>
-          <span className={css.label}>Available</span>
-          {balance ? <span className={css.hero}>{formatUsd(balance.availableUsdt)}</span> : <Skeleton width={180} height={48} />}
-          <Button variant={adding ? "secondary" : "primary"} className={css.add} aria-expanded={adding}
-            onClick={() => setAdding((value) => !value)}>
-            {adding ? "Close" : "Add funds"}
-          </Button>
-        </div>
-        <div className={css.stat}>
-          <span className={css.label}>Reserved in open checks</span>
-          {balance ? <span className={css.figure}>{formatUsd(balance.reservedUsdt)}</span> : <Skeleton width={90} height={28} />}
-          <span className={css.sub}>
-            {holding === undefined ? " " : holding === 0 ? "No open checks" : `${holding} ${holding === 1 ? "check" : "checks"}, returned if nobody records`}
-          </span>
-        </div>
-        <div className={css.stat}>
-          <span className={css.label}>Spent this week</span>
-          {policy ? (
-            <span className={css.figure}>{formatUsd(policy.spentThisWeekUsdt)}<span className={css.of}> of {formatUsd(policy.weeklyCapUsdt)}</span></span>
-          ) : <Skeleton width={150} height={28} />}
-          <span className={css.meter} aria-hidden>
-            <span style={{ transform: `scaleX(${policy && policy.weeklyCapUsdt > 0 ? Math.min(1, policy.spentThisWeekUsdt / policy.weeklyCapUsdt) : 0})` }} />
-          </span>
-        </div>
+        {balance ? (
+          <p className={css.main}>
+            <span className={css.hero}>{formatUsd(balance.availableUsdt)}</span>
+            <span className={css.label}>available</span>
+          </p>
+        ) : <Skeleton width={260} height={60} />}
+        <dl className={css.more}>
+          <div title="Held for your open checks. It comes back if nobody records.">
+            <dt>Reserved</dt>
+            <dd>
+              {balance ? formatUsd(balance.reservedUsdt) : "…"}
+              {holding ? <span className={css.of}> in {holding} {holding === 1 ? "check" : "checks"}</span> : null}
+            </dd>
+          </div>
+          <div>
+            <dt>This week</dt>
+            <dd>
+              {policy ? <>{formatUsd(policy.spentThisWeekUsdt)}<span className={css.of}> of {formatUsd(policy.weeklyCapUsdt)}</span></> : "…"}
+            </dd>
+          </div>
+        </dl>
       </section>
+      <Button variant={adding ? "secondary" : "primary"} size="large" className={css.add} aria-expanded={adding}
+        onClick={() => setAdding((value) => !value)}>
+        {adding ? "Close" : "Add funds"}
+      </Button>
 
       {adding && balance ? <AddFunds balance={balance} /> : null}
 
@@ -101,8 +102,8 @@ function AddFunds({ balance }: { balance: ClientBalance }) {
   const linked = balance.linkedWalletAddress;
   const stage = linked ? 2 : challenge ? 1 : 0;
   const steps = [
-    linked ? `Connected ${shortAddress(linked)}` : challenge ? `Connected ${shortAddress(challenge.address)}` : "Connect the wallet you’ll send from",
-    linked ? "Signed, the wallet is yours" : "Sign a message to prove it’s yours",
+    challenge ? `Connected ${shortAddress(challenge.address)}` : "Connect the wallet you’ll send from",
+    "Sign a message to prove it’s yours",
     "Send USD₮ on Celo to your deposit address",
   ];
 
@@ -126,6 +127,18 @@ function AddFunds({ balance }: { balance: ClientBalance }) {
     setChallenge(null);
   });
 
+  // Once the wallet is signed only the sending is left: no finished steps, no numbers.
+  if (stage === 2) {
+    return (
+      <section className={cx(css.funds, css.fundsSigned)} aria-label="Add funds">
+        <div className={css.fundAction}>
+          <h2 className={css.sendTitle}>{steps[2]}</h2>
+          <Deposit from={linked!} to={balance.treasuryAddress ?? (preview ? PREVIEW_WALLET.treasury : null)} />
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className={css.funds} aria-label="Add funds">
       <ol className={css.fundSteps}>
@@ -144,7 +157,7 @@ function AddFunds({ balance }: { balance: ClientBalance }) {
               {action.pending ? "Waiting for the wallet…" : "Connect wallet"}
             </Button>
           </>
-        ) : stage === 1 ? (
+        ) : (
           <>
             <p>Your wallet shows a message with your account and a code. Signing it costs nothing and moves no money.</p>
             <div className={s.formActions}>
@@ -154,8 +167,6 @@ function AddFunds({ balance }: { balance: ClientBalance }) {
               <Button variant="quiet" disabled={action.pending} onClick={() => setChallenge(null)}>Use another wallet</Button>
             </div>
           </>
-        ) : (
-          <Deposit from={linked!} to={balance.treasuryAddress ?? (preview ? PREVIEW_WALLET.treasury : null)} />
         )}
         {action.error ? <p className={css.error} role="alert">{action.error}</p> : null}
       </div>
@@ -193,7 +204,6 @@ function Deposit({ from, to }: { from: string; to: string | null }) {
         })}>
           {action.pending ? "Checking…" : "Check now"}
         </Button>
-        <span>We also check every few minutes on our own.</span>
       </div>
       {action.error ? <p className={css.error} role="alert">{action.error}</p> : null}
     </>
@@ -212,7 +222,7 @@ function History() {
       {!entries ? (
         <div aria-busy>{[0, 1, 2].map((index) => <Skeleton key={index} height={20} className={css.rowSkeleton} />)}</div>
       ) : entries.length === 0 ? (
-        <p className={css.none}>No money in or out yet. Deposits, payments to testers and returned rewards show up here.</p>
+        <p className={css.none}>No money in or out yet.</p>
       ) : (
         <ul className={css.history}>
           {entries.map((entry) => (
@@ -247,40 +257,44 @@ const MODES = [
   { value: "auto", label: "Pay automatically" },
 ] as const satisfies readonly { value: Policy["defaultPayoutMode"]; label: string }[];
 
-/** Rarely touched, so closed by default; the summary line says what they are now. */
-function Limits({ policy }: { policy: Policy }) {
+/** Saves one policy field the moment it changes, like Settings: no Save button, and nothing to read unless it fails. */
+function usePolicySave() {
   const backend = useBackend();
-  const action = useAction();
-  const [maxPerTask, setMaxPerTask] = useState(policy.maxPerTaskUsdt);
-  const [weeklyCap, setWeeklyCap] = useState(policy.weeklyCapUsdt);
-  const [corridors, setCorridors] = useState<CorridorSymbol[]>(policy.allowedCorridors);
-  const [mode, setMode] = useState(policy.defaultPayoutMode);
-  const [saved, setSaved] = useState(false);
+  const [status, setStatus] = useState<SaveStatus>({ error: null });
+  const save = useCallback(async (patch: Parameters<typeof backend.updatePolicy>[0]) => {
+    setStatus({ error: null });
+    try {
+      await backend.updatePolicy(patch);
+      return true;
+    } catch (failure) {
+      setStatus({ error: errorMessage(failure) });
+      return false;
+    }
+  }, [backend]);
+  return { status, save };
+}
 
-  const dirty = maxPerTask !== policy.maxPerTaskUsdt || weeklyCap !== policy.weeklyCapUsdt
-    || mode !== policy.defaultPayoutMode
-    || corridors.length !== policy.allowedCorridors.length
-    || corridors.some((corridor) => !policy.allowedCorridors.includes(corridor));
-
-  function edit<T>(set: (value: T) => void) {
-    return (value: T) => {
-      setSaved(false);
-      set(value);
-    };
-  }
+/**
+ * Rarely touched, so closed by default; the summary line says what they are now. Each limit saves as soon as it
+ * changes. Pause sits apart under the card: it stops everything, so it isn't one more limit in the list.
+ */
+function Limits({ policy }: { policy: Policy }) {
+  const perCheck = usePolicySave();
+  const perWeek = usePolicySave();
+  const countries = usePolicySave();
+  const modeSave = usePolicySave();
+  // Shown at once while the save runs; the policy from the server takes over when it lands.
+  const [corridors, setCorridors] = useState<CorridorSymbol[] | null>(null);
+  const [mode, setMode] = useState<Policy["defaultPayoutMode"] | null>(null);
+  const shownCorridors = corridors ?? policy.allowedCorridors;
 
   function toggle(corridor: CorridorSymbol) {
-    setSaved(false);
-    setCorridors((current) => current.includes(corridor)
-      ? current.filter((entry) => entry !== corridor)
-      : CORRIDORS.filter((entry) => entry === corridor || current.includes(entry)));
-  }
-
-  function discard() {
-    setMaxPerTask(policy.maxPerTaskUsdt);
-    setWeeklyCap(policy.weeklyCapUsdt);
-    setCorridors(policy.allowedCorridors);
-    setMode(policy.defaultPayoutMode);
+    const next = shownCorridors.includes(corridor)
+      ? shownCorridors.filter((entry) => entry !== corridor)
+      : CORRIDORS.filter((entry) => entry === corridor || shownCorridors.includes(entry));
+    if (!next.length) return;
+    setCorridors(next);
+    void countries.save({ allowedCorridors: next }).finally(() => setCorridors(null));
   }
 
   const summary = [
@@ -298,44 +312,37 @@ function Limits({ policy }: { policy: Policy }) {
         <span className={css.limitsNow}>{summary}</span>
       </summary>
       <div className={css.limitsBody}>
-        <SettingRow label="Most per check" hint="A bigger reward can’t be published." htmlFor="limit-task">
-          <MoneyInput id="limit-task" min={1} max={2} step={0.1} value={maxPerTask}
-            onChange={edit((value: number) => setMaxPerTask(Math.round(value * 10) / 10))} />
+        <SettingRow label="Most per check" htmlFor="limit-task" status={perCheck.status} hint="Your wallet allows up to $2.00.">
+          <MoneyInput id="limit-task" min={1} max={2} step={0.1} value={policy.maxPerTaskUsdt}
+            onChange={(value) => void perCheck.save({ maxPerTaskUsdt: Math.round(value * 10) / 10 })} />
         </SettingRow>
-        <SettingRow label="Most per week" hint="Payments stop once the week’s total gets here." htmlFor="limit-week">
-          <MoneyInput id="limit-week" min={1} max={10} step={0.5} value={weeklyCap} onChange={edit(setWeeklyCap)} />
+        <SettingRow label="Most per week" htmlFor="limit-week" status={perWeek.status} hint="Your wallet allows up to $10.00.">
+          <MoneyInput id="limit-week" min={1} max={10} step={0.5} value={policy.weeklyCapUsdt}
+            onChange={(value) => void perWeek.save({ weeklyCapUsdt: value })} />
         </SettingRow>
-        <SettingRow label="Countries" hint={corridors.length ? undefined : "Pick at least one country."}>
+        <SettingRow label="Countries" status={countries.status}>
           <div className={css.countries} role="group" aria-label="Countries you pay in">
-            {CORRIDORS.map((corridor) => (
-              <Chip key={corridor} selected={corridors.includes(corridor)} onClick={() => toggle(corridor)}>
-                {marketFor(corridor).country}
-              </Chip>
-            ))}
+            {CORRIDORS.map((corridor) => {
+              const on = shownCorridors.includes(corridor);
+              return (
+                <Chip key={corridor} selected={on} onClick={() => toggle(corridor)}
+                  disabled={on && shownCorridors.length === 1} title={on && shownCorridors.length === 1 ? "Keep at least one country" : undefined}>
+                  {on ? <IconCheck size={13} strokeWidth={2.4} /> : null}
+                  {marketFor(corridor).country}
+                </Chip>
+              );
+            })}
           </div>
         </SettingRow>
-        <SettingRow label="New checks" htmlFor="default-mode">
-          <Dropdown id="default-mode" label="Default for new checks" value={mode} options={MODES} onChange={edit(setMode)} />
+        <SettingRow label="New checks" status={modeSave.status}>
+          <Segmented label="Default for new checks" value={mode ?? policy.defaultPayoutMode} options={MODES}
+            onChange={(next) => {
+              setMode(next);
+              void modeSave.save({ defaultPayoutMode: next }).finally(() => setMode(null));
+            }} />
         </SettingRow>
-        {dirty || saved || action.error ? (
-          <div className={css.saveBar}>
-            {action.error ? <span className={css.error} role="alert">{action.error}</span>
-              : dirty ? <span>Unsaved changes</span>
-                : <span className={css.saved} role="status"><IconCheck size={13} strokeWidth={2.4} />Saved</span>}
-            {dirty ? (
-              <span className={css.saveButtons}>
-                <Button variant="quiet" size="small" disabled={action.pending} onClick={discard}>Discard</Button>
-                <Button variant="primary" size="small" disabled={action.pending || !corridors.length}
-                  onClick={() => void action.run(async () => {
-                    await backend.updatePolicy({ maxPerTaskUsdt: maxPerTask, weeklyCapUsdt: weeklyCap, allowedCorridors: corridors, defaultPayoutMode: mode });
-                    setSaved(true);
-                  })}>
-                  {action.pending ? "Saving…" : "Save limits"}
-                </Button>
-              </span>
-            ) : null}
-          </div>
-        ) : null}
+      </div>
+      <div className={cx(css.limitsBody, css.pausePanel)}>
         <PauseRow policy={policy} />
       </div>
     </details>
@@ -365,7 +372,6 @@ function MoneyInput({ id, min, max, step, value, onChange }: {
       <input id={id} type="number" inputMode="decimal" min={min} max={max} step={step} value={draft}
         onChange={(event) => setDraft(event.target.value)} onBlur={commit}
         onKeyDown={(event) => { if (event.key === "Enter") commit(); }} />
-      <span className={css.moneyHint}>up to {formatUsd(max)}</span>
     </span>
   );
 }
@@ -375,8 +381,8 @@ function PauseRow({ policy }: { policy: Policy }) {
   const action = useAction();
   const paused = policy.paused;
   return (
-    <SettingRow label={paused ? "Spending is paused" : "Pause all spending"} status={{ state: "idle", error: action.error }}
-      hint={paused ? "Testers can’t take your checks and nothing gets paid." : "Stops new holds and payments at once. Checks stay as they are."}>
+    <SettingRow label={paused ? "Spending is paused" : "Pause all spending"} status={{ error: action.error }}
+      hint={paused ? "Testers can’t take your checks and nothing gets paid." : "Stops new holds and payments."}>
       <Button variant={paused ? "primary" : "danger"} size="small" disabled={action.pending}
         onClick={() => void action.run(() => backend.updatePolicy({ paused: !paused }))}>
         {paused ? null : <IconPause size={14} />}

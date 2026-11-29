@@ -1,4 +1,4 @@
-/* Checks home: filters, then results as a grid of recordings grouped by what the client has to do. */
+/* Checks home: filters, then the recordings that wait for a decision, then everything else as rows. */
 
 .h1 {
   margin-bottom: 20px;
@@ -80,38 +80,45 @@
 }
 
 .groupTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 15px;
   font-weight: 600;
 }
+
+/* Same glyphs as the Earnings filter: amber for what waits on you, a dashed ring while it moves, green when done. */
+.groupIcon {
+  display: grid;
+  flex: none;
+}
+
+.groupIcon_needs { color: var(--attention); }
+.groupIcon_progress { color: var(--ink-2); }
+.groupIcon_done { color: var(--money); }
 
 /* The one amber thing on the page: what waits for the client. */
 .groupNeeds {
   color: var(--attention);
 }
 
-/* Four wide columns on a 1200 px page, so a small account fills the row instead of hugging the left edge. */
+/* Four wide columns on a 1200 px page; every card stretches to the row so the buttons share one baseline. */
 .grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  align-items: start;
   gap: 40px 24px;
 }
 
 .card {
-  display: grid;
-  align-content: start;
-  gap: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   min-width: 0;
 }
 
-.cardLink {
-  display: grid;
-  gap: 12px;
+.posterLink {
+  display: block;
   border-radius: var(--radius);
-}
-
-.cardLink:focus-visible {
-  outline-offset: 4px;
 }
 
 .poster {
@@ -121,8 +128,16 @@
   transition: opacity 0.15s var(--ease);
 }
 
-.cardLink:hover .poster {
+.posterLink:hover .poster {
   opacity: 0.92;
+}
+
+.cardBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
 }
 
 .cardTitle {
@@ -135,7 +150,7 @@
   -webkit-line-clamp: 2;
 }
 
-.cardLink:hover .cardTitle {
+.cardTitle:hover {
   text-decoration: underline;
   text-decoration-color: var(--line-strong);
   text-underline-offset: 3px;
@@ -169,27 +184,29 @@
   white-space: nowrap;
 }
 
-.paid {
-  color: var(--money);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.cardState {
-  color: var(--ink-3);
-  font-size: 13px;
-  font-weight: 400;
-}
-
 .cardActions {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 6px;
+  margin-top: auto;
+  padding-top: 6px;
 }
 
 .cardActions > button {
   flex: 1;
+}
+
+/* The reason takes the room of Approve; Reject keeps its size next to it. */
+.cardReason {
+  flex: 1;
+  min-width: 0;
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
+.cardActions > .cardReason + button {
+  flex: none;
 }
 
 .cardStateInline {
@@ -202,59 +219,84 @@
   flex: 0 0 auto;
 }
 
-.compact {
+/* In progress and Done: full-width rows split by hairlines, no posters, no boxes. */
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+/* The highlight and the lines are the same width: the text sits 12 px in from both, so it never touches the fill. */
+.row {
   display: grid;
-  align-content: start;
-  gap: 8px;
-  min-width: 0;
-  padding: 16px;
-  border-radius: var(--radius);
-  background: var(--surface);
+  grid-template-columns: minmax(0, 1fr) 280px 140px 64px;
+  align-items: baseline;
+  gap: 4px 24px;
+  padding: 18px 12px;
+  border-bottom: 1px solid var(--line);
   font-size: 14px;
   transition: background-color 0.15s var(--ease);
 }
 
-.compact:hover {
-  background: color-mix(in srgb, var(--surface) 60%, var(--raised));
-}
-
-.compact .cardTitle {
-  font-size: 15px;
-}
-
-.compactClosed {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-
-.compactClosed:hover {
+.row:hover {
   background: var(--hover);
 }
 
-.compactClosed .cardTitle {
+.rowTitle {
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowClosed .rowTitle {
   color: var(--ink-2);
 }
 
-.compactFoot {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: auto;
+.rowState {
+  font-weight: 400;
+}
+
+.rowPlace {
   color: var(--ink-3);
-  font-size: 13px;
+}
+
+.rowReward {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 .none {
-  display: grid;
-  justify-items: start;
-  gap: 12px;
-  padding: 48px 0;
+  padding: 8px 0;
   color: var(--ink-2);
+}
+
+.noneClear {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.noneClear:hover {
+  text-decoration-color: var(--ink-2);
 }
 
 @media (max-width: 1040px) {
   .grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .row {
+    grid-template-columns: minmax(0, 1fr) 240px 110px 64px;
   }
 }
 
@@ -300,24 +342,58 @@
     min-height: 44px;
   }
 
+  /* One column; the poster sits left of the title, verdict and buttons. */
   .grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 28px 12px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .card {
+    flex-direction: row;
+    gap: 14px;
+  }
+
+  .posterLink {
+    flex: 0 0 112px;
   }
 
   .cardTitle {
-    font-size: 15px;
-  }
-
-  .cardActions {
-    flex-wrap: wrap;
+    font-size: 16px;
   }
 
   .cardActions > button {
     min-height: 44px;
   }
 
-  .compact {
-    padding: 14px;
+  /* 16 px keeps iOS from zooming into the field. */
+  .cardReason {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    padding: 14px 0;
+  }
+
+  .rowTitle {
+    white-space: normal;
+  }
+
+  .rowState {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .rowPlace {
+    grid-column: 2;
+    grid-row: 2;
+    text-align: right;
+  }
+
+  .rowReward {
+    grid-column: 2;
+    grid-row: 1;
   }
 }

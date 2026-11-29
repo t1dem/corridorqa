@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { IconExternal } from "@/components/icons";
 import { celoscanTxUrl } from "@/lib/celo-config";
 import { useBackend, type Payout, type Submission, type TaskDetail } from "../data/backend";
 import { errorMessage, shortAddress } from "../data/format";
-import { formatLocal, formatRate, formatUsd } from "../data/money";
+import { formatLocal, formatUsd } from "../data/money";
 import { useToast } from "../ui/toast";
 import { Button, cx, s } from "../ui/ui";
 import css from "./review.module.css";
@@ -19,14 +19,16 @@ export type Decision = "approve" | "reject";
 export function useDecision(submissionId: Submission["_id"]) {
   const backend = useBackend();
   const toast = useToast();
-  const [optimistic, setOptimistic] = useState<Decision | null>(null);
+  const [pending, setPending] = useState<{ submissionId: Submission["_id"]; decision: Decision } | null>(null);
+  const optimistic = pending?.submissionId === submissionId ? pending.decision : null;
   const decide = useCallback(async (decision: Decision, note?: string) => {
-    setOptimistic(decision);
+    const current = { submissionId, decision };
+    setPending(current);
     try {
       await backend.reviewSubmission({ submissionId, decision, reviewNote: note?.trim() || undefined });
       if (decision === "reject") toast("Rejected. The check is open for another tester.");
     } catch (error) {
-      setOptimistic(null);
+      setPending((pending) => pending === current ? null : pending);
       toast(errorMessage(error), "bad");
     }
   }, [backend, submissionId, toast]);
@@ -55,8 +57,9 @@ function typing(target: EventTarget | null) {
 }
 
 /**
- * The report's decision: Approve & pay, Reject and an optional note. Sticky at the bottom of the viewport while
+ * The report's decision: Approve & pay, Reject and a note. Sticky at the bottom of the viewport while
  * the decision is pending. A approves and R rejects when focus isn't in a text field.
+ * Rejecting needs the note: it is the only way the tester learns why, so Reject without one opens the field.
  */
 export function DecisionBar({ reward, onDecide }: {
   reward: number;
@@ -64,30 +67,62 @@ export function DecisionBar({ reward, onDecide }: {
 }) {
   const [note, setNote] = useState("");
   const [noteOpen, setNoteOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+
+  // Changed your mind: a click outside the bar puts an empty note field away again.
+  useEffect(() => {
+    if (!noteOpen || note) return;
+    function onPointer(event: PointerEvent) {
+      if (bar.current?.contains(event.target as Node)) return;
+      setNoteOpen(false);
+      setAsking(false);
+    }
+    document.addEventListener("pointerdown", onPointer);
+    return () => document.removeEventListener("pointerdown", onPointer);
+  }, [noteOpen, note]);
+
+  const reject = useCallback(() => {
+    if (note.trim()) return onDecide("reject", note);
+    setNoteOpen(true);
+    setAsking(true);
+    field.current?.focus();
+  }, [note, onDecide]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
       if (event.key === "a" || event.key === "A") onDecide("approve", note);
-      else if (event.key === "r" || event.key === "R") onDecide("reject", note);
+      else if (event.key === "r" || event.key === "R") {
+        event.preventDefault();
+        reject();
+      }
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [note, onDecide]);
+  }, [note, onDecide, reject]);
 
   return (
-    <div className={css.bar} role="region" aria-label="Your decision">
+    <div ref={bar} className={css.bar} role="region" aria-label="Your decision">
       {noteOpen ? (
-        <input className={cx(s.input, css.note)} autoFocus value={note} onChange={(event) => setNote(event.target.value)}
-          placeholder="Note to the tester" aria-label="Note to the tester" maxLength={280}
-          onKeyDown={(event) => { if (event.key === "Escape" && !note) setNoteOpen(false); }} />
+        <input ref={field} className={cx(s.input, css.note)} autoFocus value={note} onChange={(event) => setNote(event.target.value)}
+          placeholder={asking ? "Why are you rejecting it? The tester will see this" : "Note to the tester"}
+          aria-label={asking ? "Why you’re rejecting it" : "Note to the tester"} maxLength={280}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && asking && note.trim()) reject();
+            else if (event.key === "Escape" && !note) {
+              setNoteOpen(false);
+              setAsking(false);
+            }
+          }} />
       ) : null}
       <div className={css.buttons}>
         <Button variant="primary" size="large" className={css.approve} onClick={() => onDecide("approve", note)}
           aria-keyshortcuts="A" title="Approve and pay (A)">
           Approve & pay <span className={css.approveAmount}>{formatUsd(reward)}</span>
         </Button>
-        <Button variant="danger" size="large" onClick={() => onDecide("reject", note)} aria-keyshortcuts="R" title="Reject (R)">
+        <Button variant="danger" size="large" onClick={reject} aria-keyshortcuts="R" title="Reject (R)">
           Reject
         </Button>
         {!noteOpen ? (
@@ -117,8 +152,8 @@ function retrySafe(payout: Payout) {
 type PaymentState = "reserved" | "sending" | "paid" | "failed" | "released";
 
 /**
- * Amount → local amount, rate, where it goes, and the state. The one designed moment of the app lives here:
- * on approve, the USD figure turns into the tester's local amount in place, then settles on "Paid · tx".
+ * The reward in USD, the tester's local amount as a quiet note (the stored payout amount once one exists),
+ * where it goes, and the state.
  */
 export function PaymentBlock({ task, submission, payout, approving, preview, rate }: {
   task: Pick<TaskDetail, "rewardUsdt" | "corridor" | "status" | "payoutMode">;
@@ -135,26 +170,21 @@ export function PaymentBlock({ task, submission, payout, approving, preview, rat
     : payout?.status === "failed" ? "failed"
       : payout?.status === "settling" || approving ? "sending"
         : task.status === "cancelled" || task.status === "expired" ? "released" : "reserved";
-  const converted = state === "sending" || state === "paid" || state === "failed";
 
   return (
     <section className={css.payment} aria-labelledby="payment-title">
       <h2 id="payment-title" className={css.sectionTitle}>Payment</h2>
       <div className={css.amountRow}>
-        <span className={cx(css.flip, converted && css.flipped)} aria-live="polite">
-          <span className={css.flipUsd}>{formatUsd(task.rewardUsdt)}</span>
-          <span className={cx(css.flipLocal, state === "paid" && css.paid)}>{formatLocal(task.corridor, local)}</span>
-        </span>
+        <span className={css.amount}>{formatUsd(task.rewardUsdt)}</span>
         <span className={css.amountAside}>
-          {converted ? `${formatUsd(task.rewardUsdt)} at ${formatRate(payout?.fxRate ?? rate)} ${task.corridor}`
-            : `≈ ${formatLocal(task.corridor, local)} for the tester`}
+          {payout?.localAmount === undefined ? "≈ " : ""}{formatLocal(task.corridor, local)} for the tester
         </span>
       </div>
       <p className={cx(css.paymentState, state === "failed" && css.failed)}>
         {state === "reserved" && (task.payoutMode === "manual"
-          ? "Reserved from your balance. Paid when you approve."
-          : "Reserved from your balance. Paid on its own when the agent passes the video.")}
-        {state === "released" && "Nothing reserved. The amount went back to your balance."}
+          ? "Reserved. Paid when you approve."
+          : "Reserved. Paid automatically if the video passes.")}
+        {state === "released" && "Returned to your balance."}
         {state === "sending" && <>Sending to {submission ? `@${submission.testerHandle}` : "the tester"}<span className={css.dots} aria-hidden /></>}
         {state === "paid" && (payout?.txHash ? (
           <>Paid · <a className={s.extLink} href={celoscanTxUrl(payout.txHash)} target="_blank" rel="noreferrer">
