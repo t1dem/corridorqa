@@ -19,8 +19,11 @@ import {
   signUpWithEmail,
 } from "@/lib/firebase";
 import { PreviewProvider, usePreviewMode } from "./PreviewProvider";
+import { retryWithBackoff } from "./retry-with-backoff";
 
 const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL?.trim();
+const TOKEN_RETRY_DELAYS_MS = [1000, 2000, 4000] as const;
+const TOKEN_RECOVERY_DELAYS_MS = [10_000, 20_000, 40_000] as const;
 
 function initializeConvex() {
   if (!convexUrl) return { client: null, error: null };
@@ -42,24 +45,31 @@ function initializeConvex() {
 const { client: convex, error: convexInitializationError } = initializeConvex();
 
 function useFirebaseSession() {
-  const [session, setSession] = useState<{ firebaseUser: User | null; sessionVersion: number }>({
-    firebaseUser: null, sessionVersion: 0,
+  const [session, setSession] = useState<{ firebaseUser: User | null; sessionVersion: number; authEpoch: number }>({
+    firebaseUser: null, sessionVersion: 0, authEpoch: 0,
   });
   const [loading, setLoading] = useState(isFirebaseConfigured);
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const lastUser = useRef<User | null>(null);
+  const tokenRefreshFailed = useRef(false);
 
   useEffect(() => {
     if (!auth) {
       setLoading(false);
       return;
     }
-    const updateSession = (user: User | null) => {
+    const updateSession = (user: User | null, tokenEvent = false) => {
       if (lastUser.current !== user) {
         lastUser.current = user;
-        setSession((current) => ({ firebaseUser: user, sessionVersion: current.sessionVersion + 1 }));
+        tokenRefreshFailed.current = false;
+        setSession((current) => ({
+          firebaseUser: user, sessionVersion: current.sessionVersion + 1, authEpoch: current.authEpoch,
+        }));
         setError(null);
+      } else if (tokenEvent && tokenRefreshFailed.current) {
+        tokenRefreshFailed.current = false;
+        setSession((current) => ({ ...current, authEpoch: current.authEpoch + 1 }));
       }
       setLoading(false);
     };
@@ -70,7 +80,7 @@ function useFirebaseSession() {
       updateSession(firebaseAuth.currentUser);
     });
     const unsubscribeIdToken = onIdTokenChanged(firebaseAuth, (user) => {
-      if (firebaseAuth.currentUser === user) updateSession(user);
+      if (firebaseAuth.currentUser === user) updateSession(user, true);
     }, (error) => {
       updateSession(null);
       setError(error);
@@ -79,6 +89,10 @@ function useFirebaseSession() {
       unsubscribeBeforeAuthChange();
       unsubscribeIdToken();
     };
+  }, []);
+
+  const markTokenRefreshFailed = useCallback(() => {
+    tokenRefreshFailed.current = true;
   }, []);
 
   const run = useCallback(async <Result,>(operation: () => Promise<Result>) => {
@@ -115,6 +129,7 @@ function useFirebaseSession() {
     isConvexConfigured: convex !== null,
     error: error ?? firebaseInitializationError ?? convexInitializationError,
     setError,
+    markTokenRefreshFailed,
     ...actions,
   };
 }
@@ -133,24 +148,59 @@ function useAuthSession() {
 }
 
 export function useAuth() {
-  const { setError, sessionVersion, ...session } = useAuthSession();
+  const { setError, sessionVersion, authEpoch, markTokenRefreshFailed, ...session } = useAuthSession();
   return session;
 }
 
 function useFirebaseConvexAuth() {
-  const { firebaseUser, loading, setError } = useAuthSession();
+  const { firebaseUser, loading, setError, authEpoch, markTokenRefreshFailed } = useAuthSession();
+  const recoveryAttempt = useRef(0);
+  const recoveryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [recoveryEpoch, setRecoveryEpoch] = useState(0);
 
+  const stopRecovery = useCallback(() => {
+    recoveryAttempt.current = 0;
+    if (recoveryTimer.current !== null) {
+      clearTimeout(recoveryTimer.current);
+      recoveryTimer.current = null;
+    }
+  }, []);
+
+  const scheduleRecovery = useCallback(() => {
+    if (!firebaseUser || recoveryTimer.current !== null || recoveryAttempt.current >= TOKEN_RECOVERY_DELAYS_MS.length) return;
+    const delay = TOKEN_RECOVERY_DELAYS_MS[recoveryAttempt.current];
+    recoveryAttempt.current += 1;
+    recoveryTimer.current = setTimeout(() => {
+      recoveryTimer.current = null;
+      setRecoveryEpoch((epoch) => epoch + 1);
+    }, delay);
+  }, [firebaseUser]);
+
+  useEffect(() => () => stopRecovery(), [stopRecovery]);
+
+  // authEpoch and recoveryEpoch do not change the fetch itself; changing either reinstalls Convex auth.
   const fetchAccessToken = useCallback(async ({ forceRefreshToken }: { forceRefreshToken: boolean }) => {
     if (!firebaseUser) return null;
     try {
-      return await getCurrentFirebaseIdToken(firebaseUser, forceRefreshToken);
+      const token = await retryWithBackoff(
+        () => getCurrentFirebaseIdToken(firebaseUser, forceRefreshToken),
+        () => auth?.currentUser === firebaseUser,
+        TOKEN_RETRY_DELAYS_MS,
+      );
+      if (auth?.currentUser === firebaseUser) {
+        stopRecovery();
+        setError(null);
+      }
+      return token;
     } catch (error) {
       if (auth?.currentUser === firebaseUser) {
+        markTokenRefreshFailed();
+        scheduleRecovery();
         setError(error instanceof Error ? error : new Error("Could not refresh the Firebase session."));
       }
       return null;
     }
-  }, [firebaseUser, setError]);
+  }, [firebaseUser, setError, markTokenRefreshFailed, scheduleRecovery, stopRecovery, authEpoch, recoveryEpoch]);
 
   return { isLoading: loading, isAuthenticated: !loading && firebaseUser !== null, fetchAccessToken };
 }
