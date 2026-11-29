@@ -78,10 +78,48 @@ export function createCorridorAltanaClient(attributionTag = getActiveAttribution
 const TEXTILE_SIGNATURES = ["execute((bytes,bytes))", "executeBatch((bytes,bytes)[])"] as const;
 const APPROVE_SIGNATURE = "approve(address,uint256)";
 const TRANSFER_SIGNATURE = "transfer(address,uint256)";
+// Porto's mandatory session wildcard is a sentinel value, not a function signature.
+const ORCHESTRATOR_ANY_SELECTOR = "0x32323232" as Hex;
 const ALTANA_POLICY_ABI = parseAbi([
+  "function ORCHESTRATOR() view returns (address)",
   "function canExecutePackedInfos(bytes32 keyHash) view returns (bytes32[])",
   "function spendInfos(bytes32 keyHash) view returns ((address token, uint8 period, uint256 limit, uint256 spent, uint256 lastUpdated, uint256 currentSpent, uint256 current)[])",
 ]);
+
+function packCallPermission(target: Address, selector: Hex) {
+  return `${target.toLowerCase()}${"0".repeat(16)}${selector.slice(2).toLowerCase()}`;
+}
+
+function packFunctionCallPermission(target: Address, signature: string) {
+  return packCallPermission(target, toFunctionSelector(signature));
+}
+
+export function validateSettlementCallScope(params: {
+  packedCalls: readonly string[];
+  orchestrator: Address;
+  spend: readonly { token: Address; period: number; limit: bigint }[];
+  weeklyCapUsdtRaw: bigint;
+}) {
+  const permits = new Set(params.packedCalls.map((call) => call.toLowerCase()));
+  const orchestratorWildcard = packCallPermission(params.orchestrator, ORCHESTRATOR_ANY_SELECTOR);
+  const required = [
+    packFunctionCallPermission(CELO_CONTRACTS.USDT, APPROVE_SIGNATURE),
+    ...TEXTILE_SIGNATURES.map((signature) => packFunctionCallPermission(CELO_CONTRACTS.TEXTILE_REACTOR, signature)),
+    orchestratorWildcard,
+  ];
+  const known = new Set([
+    ...required, ...ACTIVE_CORRIDORS.map((corridor) => packFunctionCallPermission(CORRIDOR_TOKENS[corridor].address, TRANSFER_SIGNATURE)),
+  ]);
+  if (!required.every((call) => permits.has(call)) || [...permits].some((call) => !known.has(call))) {
+    throw new Error("The onchain Altana call scope is outdated. Revoke this session and grant a fresh key.");
+  }
+  return ACTIVE_CORRIDORS.filter((corridor) => {
+    const { address } = CORRIDOR_TOKENS[corridor];
+    const cap = params.spend.find(({ token, period }) => token.toLowerCase() === address.toLowerCase() && period === 3);
+    return permits.has(packFunctionCallPermission(address, TRANSFER_SIGNATURE)) && cap !== undefined &&
+      cap.limit > 0n && cap.limit <= maxCorridorPayoutRaw(corridor, params.weeklyCapUsdtRaw);
+  });
+}
 
 export async function readSettlementSessionBudget(
   walletAddress: Address,
@@ -89,12 +127,15 @@ export async function readSettlementSessionBudget(
   options?: { verifyCallScope?: boolean },
 ) {
   const client = createPublicClient({ transport: http(CELO_RPC_URL, CELO_RPC_OPTIONS) });
-  const [chainId, keyInfo, spend, packedCalls] = await Promise.all([
+  const [chainId, keyInfo, spend, packedCalls, orchestrator] = await Promise.all([
     client.getChainId(),
     getKeys(client, walletAddress),
     client.readContract({ address: walletAddress, abi: ALTANA_POLICY_ABI, functionName: "spendInfos", args: [keyHash] }),
     options?.verifyCallScope
       ? client.readContract({ address: walletAddress, abi: ALTANA_POLICY_ABI, functionName: "canExecutePackedInfos", args: [keyHash] })
+      : null,
+    options?.verifyCallScope
+      ? client.readContract({ address: walletAddress, abi: ALTANA_POLICY_ABI, functionName: "ORCHESTRATOR" })
       : null,
   ]);
   const index = keyInfo.keyHashes.findIndex((hash) => hash.toLowerCase() === keyHash.toLowerCase());
@@ -105,25 +146,12 @@ export async function readSettlementSessionBudget(
   const weekly = spend.find(({ token, period }) => token.toLowerCase() === CELO_CONTRACTS.USDT.toLowerCase() && period === 3);
   if (!weekly || weekly.limit <= 0n) throw new Error("Altana session has no onchain weekly USD₮ cap.");
   let allowedCorridors = ACTIVE_CORRIDORS;
-  if (packedCalls) {
-    const pack = (target: Address, signature: string) =>
-      `${target.toLowerCase()}${"0".repeat(16)}${toFunctionSelector(signature).slice(2)}`;
-    const permits = new Set(packedCalls.map((call) => call.toLowerCase()));
-    const required = [
-      pack(CELO_CONTRACTS.USDT, APPROVE_SIGNATURE),
-      ...TEXTILE_SIGNATURES.map((signature) => pack(CELO_CONTRACTS.TEXTILE_REACTOR, signature)),
-    ];
-    const known = new Set([
-      ...required, ...ACTIVE_CORRIDORS.map((corridor) => pack(CORRIDOR_TOKENS[corridor].address, TRANSFER_SIGNATURE)),
-    ]);
-    if (!required.every((call) => permits.has(call)) || [...permits].some((call) => !known.has(call))) {
-      throw new Error("The onchain Altana call scope is outdated. Revoke this session and grant a fresh key.");
-    }
-    allowedCorridors = ACTIVE_CORRIDORS.filter((corridor) => {
-      const { address } = CORRIDOR_TOKENS[corridor];
-      const cap = spend.find(({ token, period }) => token.toLowerCase() === address.toLowerCase() && period === 3);
-      return permits.has(pack(address, TRANSFER_SIGNATURE)) && cap !== undefined &&
-        cap.limit > 0n && cap.limit <= maxCorridorPayoutRaw(corridor, weekly.limit);
+  if (packedCalls && orchestrator) {
+    allowedCorridors = validateSettlementCallScope({
+      packedCalls,
+      orchestrator,
+      spend,
+      weeklyCapUsdtRaw: weekly.limit,
     });
   }
   return { weeklyCapUsdtRaw: weekly.limit, spentThisWeekUsdtRaw: weekly.currentSpent, allowedCorridors };
