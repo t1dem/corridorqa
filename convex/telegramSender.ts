@@ -19,17 +19,18 @@ function appLink(path: string) {
 }
 
 export const send = internalAction({
-  args: v.union(
-    v.object({ notification: telegramNotification }),
-    v.object({ reply: v.object({
+  // Convex requires an object validator for args, so "one of the two" is checked in the handler.
+  args: {
+    notification: v.optional(telegramNotification),
+    reply: v.optional(v.object({
       chatId: v.string(), text: v.string(), linkId: v.optional(v.id("telegramLinks")),
-    }) }),
-  ),
+    })),
+  },
   handler: async (ctx, args): Promise<void> => {
     try {
       const token = process.env.TELEGRAM_BOT_TOKEN;
       let delivery;
-      if ("notification" in args) {
+      if (args.notification) {
         const { userId, role, text, path, txHash } = args.notification;
         const link = await ctx.runQuery(internal.telegram.recipient, { userId, role });
         if (!link) return;
@@ -40,8 +41,10 @@ export const send = internalAction({
         }
         const txUrl = txHash && isTransactionHash(txHash) ? celoscanTxUrl(txHash) : undefined;
         delivery = { chatId: link.chatId, linkId: link._id, text: [text, txUrl, url].filter(Boolean).join("\n") };
-      } else {
+      } else if (args.reply) {
         delivery = args.reply;
+      } else {
+        return;
       }
 
       if (!token) {

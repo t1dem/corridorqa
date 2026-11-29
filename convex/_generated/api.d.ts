@@ -21,6 +21,7 @@ import type * as lib_firebase from "../lib/firebase.js";
 import type * as lib_ledger from "../lib/ledger.js";
 import type * as lib_policy from "../lib/policy.js";
 import type * as lib_telegram from "../lib/telegram.js";
+import type * as lib_testerStats from "../lib/testerStats.js";
 import type * as lib_validators from "../lib/validators.js";
 import type * as payoutSettlement from "../payoutSettlement.js";
 import type * as payouts from "../payouts.js";
@@ -53,6 +54,7 @@ declare const fullApi: ApiFromModules<{
   "lib/ledger": typeof lib_ledger;
   "lib/policy": typeof lib_policy;
   "lib/telegram": typeof lib_telegram;
+  "lib/testerStats": typeof lib_testerStats;
   "lib/validators": typeof lib_validators;
   payoutSettlement: typeof payoutSettlement;
   payouts: typeof payouts;
