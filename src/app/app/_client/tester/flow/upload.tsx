@@ -233,7 +233,8 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
   }
 
   const busy = phase !== "idle";
-  const known = Boolean(me?.payoutAddress && isAddress(me.payoutAddress)) && !editPayee;
+  const usableHandle = handle.trim().replace(/^@/, "").length >= 2;
+  const known = Boolean(me?.payoutAddress && isAddress(me.payoutAddress)) && usableHandle && !editPayee;
   const fileInput = (
     <input type="file" accept="video/mp4,video/webm,video/quicktime" className={css.srOnly} disabled={busy}
       onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void pick(file); }} />
@@ -280,7 +281,7 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
 
       {known ? (
         <p className={css.payee}>
-          <span>Paid to <span className={css.mono}>{shortAddress(wallet)}</span> as @{handle || "you"}</span>
+          <span>Paid to <span className={css.mono}>{shortAddress(wallet)}</span> as @{handle}</span>
           <button type="button" className={buttonClass("quiet", "small")} disabled={busy} onClick={() => setEditPayee(true)}>Change</button>
         </p>
       ) : (
