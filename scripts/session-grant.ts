@@ -24,7 +24,7 @@ import { usdtToRaw } from "../src/lib/textile-fx";
  *
  * Usage:
  *   tsx --env-file=.env.local scripts/session-grant.ts --quote
- *   tsx --env-file=.env.local scripts/session-grant.ts --execute --weekly-cap 10
+ *   tsx --env-file=.env.local scripts/session-grant.ts --execute --weekly-cap 10 --expiry-days 7
  */
 async function main() {
   const args = process.argv.slice(2);
@@ -35,6 +35,14 @@ async function main() {
     throw new Error("Provide exactly one value for --weekly-cap.");
   }
   const weeklyCapUsdt = capIdx === -1 ? "10.00" : args[capIdx + 1];
+  const expiryIdx = args.indexOf("--expiry-days");
+  if (expiryIdx !== -1 && (expiryIdx !== args.lastIndexOf("--expiry-days") || !args[expiryIdx + 1])) {
+    throw new Error("Provide exactly one value for --expiry-days.");
+  }
+  const expiryDays = Number(expiryIdx === -1 ? "14" : args[expiryIdx + 1]);
+  if (!Number.isInteger(expiryDays) || expiryDays < 1 || expiryDays > 90) {
+    throw new Error("--expiry-days must be an integer between 1 and 90.");
+  }
 
   const adminPk = process.env.ALTANA_ADMIN_PRIVATE_KEY as Hex | undefined;
   const sessionPk = process.env.ALTANA_SESSION_PRIVATE_KEY as Hex | undefined;
@@ -60,7 +68,7 @@ async function main() {
     throw new Error("The treasury admin and settlement session require separate keys.");
   }
 
-  const expiry = Math.floor(Date.now() / 1000) + 14 * 24 * 60 * 60; // 14 days
+  const expiry = Math.floor(Date.now() / 1000) + expiryDays * 24 * 60 * 60;
   const treasury = await readOnchainTreasuryProof(wallet.address);
 
   console.log("\nCorridorQA — Altana Session Key Grant");
@@ -68,6 +76,7 @@ async function main() {
   console.log(`  Attribution Tag: ${getActiveAttributionTag()}`);
   console.log(`  Onchain Balance: ${treasury.usdtBalance} USD₮ | ${treasury.celoBalance} CELO`);
   console.log(`  Weekly Cap:      $${weeklyCapUsdt} USD₮ (allowlist: USD₮ approve + Textile Reactor + 5 corridor tokens)`);
+  console.log(`  Expiry:          ${expiryDays} day(s), until ${new Date(expiry * 1000).toISOString().slice(0, 10)}`);
 
   const quote = await client.quoteGrantSession({
     wallet,

@@ -39,7 +39,8 @@ Even under a **full application/LLM compromise**, the agent only holds a scoped 
   - `USD₮.approve(address,uint256)` (`0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e`)
   - Textile FX `LimitOrderReactor` (`0xa9AA0a64769cBed4d3B1Ceb4Df01CdE915C235b3`)
   - `transfer(address,uint256)` on the 5 verified corridor tokens only
-- **No arbitrary transfers:** The session key cannot transfer `USD₮` directly to an attacker wallet — funds must route through Textile FX or revert at the smart-account validation layer.
+- **Residual risk — bare `approve`:** Contract+selector permissions cannot bind call arguments, so the session's `USD₮.approve(address,uint256)` permission can be used to approve an arbitrary spender. A stolen session key can move `USD₮` outside Textile FX and outside the app's recipient checks; the loss is bounded by the session's onchain weekly `USD₮` cap and its expiry, not by Textile routing.
+- **Operational mitigation:** Grant with the lowest usable weekly cap and a short expiry (`pnpm session:grant -- --expiry-days <n>`), and revoke the session after the payout window.
 - **1-click revocation:** The builder's admin key can revoke the session on Celo Mainnet in one transaction (`pnpm session:revoke -- --execute`).
 
 ## 4. Anti-Sybil & Circular-Transfer Protection
