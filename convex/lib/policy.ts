@@ -4,6 +4,12 @@ import type { QueryCtx } from "../_generated/server";
 
 export const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
+export function startOfUtcWeekMs(now: number) {
+  const date = new Date(now);
+  const daysSinceMonday = (date.getUTCDay() + 6) % 7;
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() - daysSinceMonday);
+}
+
 export function defaultWalletPolicy(ownerId: Id<"users">, now: number) {
   return {
     ownerId,
@@ -60,12 +66,13 @@ export function taskPolicyViolation(
 }
 
 export async function committedPayoutUnits(ctx: Pick<QueryCtx, "db">, ownerId: Id<"users">, now: number) {
+  const weekStartMs = startOfUtcWeekMs(now);
   const [settling, paid] = await Promise.all([
     ctx.db.query("payouts").withIndex("by_owner_status_updatedAt", (q) =>
       q.eq("ownerId", ownerId).eq("status", "settling"),
     ).collect(),
     ctx.db.query("payouts").withIndex("by_owner_status_updatedAt", (q) =>
-      q.eq("ownerId", ownerId).eq("status", "paid").gte("updatedAt", now - WEEK_MS),
+      q.eq("ownerId", ownerId).eq("status", "paid").gte("updatedAt", weekStartMs),
     ).collect(),
   ]);
   return [...settling, ...paid].reduce((sum, payout) => sum + Math.round(payout.rewardUsdt * 1e6), 0);

@@ -2,6 +2,7 @@ import {
   CELO,
   createClient,
   getKeys,
+  startOfSpendPeriod,
   type Call,
   type CallPermission,
   type Client,
@@ -121,6 +122,11 @@ export function validateSettlementCallScope(params: {
   });
 }
 
+export function currentWeekSpentAmount(spend: { current: bigint; currentSpent: bigint }, nowMs = Date.now()) {
+  const weekStart = startOfSpendPeriod(Math.floor(nowMs / 1_000), "week");
+  return spend.current === BigInt(weekStart) ? spend.currentSpent : 0n;
+}
+
 export async function readSettlementSessionBudget(
   walletAddress: Address,
   keyHash: Hex,
@@ -154,7 +160,7 @@ export async function readSettlementSessionBudget(
       weeklyCapUsdtRaw: weekly.limit,
     });
   }
-  return { weeklyCapUsdtRaw: weekly.limit, spentThisWeekUsdtRaw: weekly.currentSpent, allowedCorridors };
+  return { weeklyCapUsdtRaw: weekly.limit, spentThisWeekUsdtRaw: currentWeekSpentAmount(weekly), allowedCorridors };
 }
 
 export function buildCorridorSessionPermissions(params: {

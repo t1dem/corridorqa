@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toFunctionSelector, type Address, type Hex } from "viem";
-import { validateSettlementCallScope } from "../src/lib/altana-policy";
+import type { Id } from "../convex/_generated/dataModel";
+import type { QueryCtx } from "../convex/_generated/server";
+import { committedPayoutUnits } from "../convex/lib/policy";
+import { currentWeekSpentAmount, validateSettlementCallScope } from "../src/lib/altana-policy";
 import { ACTIVE_CORRIDORS, CELO_CONTRACTS, CORRIDOR_TOKENS, maxCorridorPayoutRaw } from "../src/lib/celo-config";
 
 const orchestrator = "0x9999999999999999999999999999999999999999" as Address;
@@ -45,4 +48,62 @@ test("any other unknown wildcard permission is rejected", () => {
     () => scope(packedGrant([pack(CELO_CONTRACTS.USDT, anySelector)])),
     /onchain Altana call scope is outdated/,
   );
+});
+
+test("stale account spend is zero after the Monday UTC boundary", () => {
+  const nowMs = Date.UTC(2026, 11, 2, 12);
+  const weekStart = BigInt(Math.floor(Date.UTC(2026, 10, 30) / 1_000));
+  const lastWeekStart = weekStart - 7n * 24n * 60n * 60n;
+  assert.equal(currentWeekSpentAmount({ current: weekStart, currentSpent: 9n }, nowMs), 9n);
+  assert.equal(currentWeekSpentAmount({ current: lastWeekStart, currentSpent: 9n }, nowMs), 0n);
+});
+
+type TestPayout = {
+  ownerId: string;
+  status: "settling" | "paid" | "failed";
+  updatedAt: number;
+  rewardUsdt: number;
+  sendStartedAt?: number;
+  callsId?: string;
+  txHash?: string;
+};
+
+type Range = {
+  eq(field: string, value: unknown): Range;
+  gte(field: string, value: number): Range;
+};
+
+function payoutDb(payouts: TestPayout[]) {
+  return {
+    query: () => ({
+      withIndex(index: string, apply: (range: Range) => unknown) {
+        assert.equal(index, "by_owner_status_updatedAt");
+        let matching = payouts;
+        const range: Range = {
+          eq(field, value) {
+            matching = matching.filter((payout) => payout[field as keyof TestPayout] === value);
+            return range;
+          },
+          gte(field, value) {
+            matching = matching.filter((payout) => Number(payout[field as keyof TestPayout]) >= value);
+            return range;
+          },
+        };
+        apply(range);
+        return { collect: async () => matching };
+      },
+    }),
+  } as unknown as QueryCtx["db"];
+}
+
+test("weekly committed payouts use the current Monday UTC calendar week", async () => {
+  const ownerId = "owner" as Id<"users">;
+  const now = Date.UTC(2026, 11, 2, 12);
+  const monday = Date.UTC(2026, 10, 30);
+  const db = payoutDb([
+    { ownerId, status: "paid", updatedAt: monday, rewardUsdt: 1.25 },
+    { ownerId, status: "paid", updatedAt: monday - 1, rewardUsdt: 2 },
+    { ownerId, status: "settling", updatedAt: monday - 7 * 24 * 60 * 60 * 1000, rewardUsdt: 1.5 },
+  ]);
+  assert.equal(await committedPayoutUnits({ db }, ownerId, now), 2_750_000);
 });
