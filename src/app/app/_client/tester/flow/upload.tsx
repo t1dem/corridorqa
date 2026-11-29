@@ -13,6 +13,8 @@ import css from "./flow.module.css";
 import { verifyPreviewVideo } from "./preview-verification";
 import { PREVIEW_INLINE_BYTES, SAMPLE_VIDEO, type HeldClaim, type LastRun, type PickedVideo, type VerifyResponse } from "./shared";
 
+const MAX_VIDEO_MB = Math.round(MAX_VIDEO_BYTES / 1024 / 1024);
+
 function readDuration(url: string) {
   return new Promise<number>((resolve) => {
     const video = document.createElement("video");
@@ -42,7 +44,7 @@ function readDuration(url: string) {
 async function inspectVideo(file: File, sample: boolean): Promise<PickedVideo> {
   if (!VIDEO_MIME_TYPES.has(file.type)) throw new Error("Use an MP4, WebM or MOV video.");
   if (file.size > MAX_VIDEO_BYTES) {
-    throw new Error(`This video is ${(file.size / 1024 / 1024).toFixed(1)} MB. The limit is 25 MB, so record a shorter clip.`);
+    throw new Error(`This video is ${(file.size / 1024 / 1024).toFixed(1)} MB. The limit is ${MAX_VIDEO_MB} MB, so record a shorter clip.`);
   }
   const url = URL.createObjectURL(file);
   const duration = await readDuration(url);
@@ -272,7 +274,7 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
       ) : (
         <div className={css.pick}>
           <label className={buttonClass("primary", "large", css.primary)}>Choose recording{fileInput}</label>
-          <span className={css.pickHint}>3 to 60 seconds, up to 25 MB.</span>
+          <span className={css.pickHint}>3 to 60 seconds, up to {MAX_VIDEO_MB} MB.</span>
           {backend.mode === "preview" ? (
             <button type="button" className={buttonClass("quiet", "small")} disabled={loadingSample} onClick={() => void loadSample()}>
               {loadingSample ? "Loading sample…" : "Use sample phone recording"}
