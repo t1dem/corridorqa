@@ -177,7 +177,7 @@ export function PaymentBlock({ task, submission, payout, approving, preview, rat
       <div className={css.amountRow}>
         <span className={css.amount}>{formatUsd(task.rewardUsdt)}</span>
         <span className={css.amountAside}>
-          {payout?.localAmount === undefined ? "≈ " : ""}{formatLocal(task.corridor, local)} for the tester
+          {payout?.status === "paid" && payout.localAmount !== undefined ? "" : "≈ "}{formatLocal(task.corridor, local)} for the tester
         </span>
       </div>
       <p className={cx(css.paymentState, state === "failed" && css.failed)}>

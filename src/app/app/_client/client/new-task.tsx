@@ -186,7 +186,7 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
                   <button key={value} type="button" role="radio" aria-checked={reward === value}
                     className={cx(css.tile, css.reward, reward === value && css.on)} onClick={() => setReward(value)}>
                     <span>{formatUsd(value)}</span>
-                    <span className={css.rewardLocal}>{formatLocal(corridor, value * rates[corridor])}</span>
+                    <span className={css.rewardLocal}>≈ {formatLocal(corridor, value * rates[corridor])}</span>
                   </button>
                 ))}
               </div>

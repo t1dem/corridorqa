@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { CorridorSymbol } from "@/lib/celo-config";
+import { formatUnits } from "viem";
+import { CORRIDOR_TOKENS, type CorridorSymbol } from "@/lib/celo-config";
 import { MARKETS } from "@/components/model";
 import { CORRIDORS } from "./format";
 
@@ -16,7 +17,7 @@ const fallbackRates = Object.fromEntries(
 ) as Rates;
 
 interface CorridorsResponse {
-  corridors?: { corridor: CorridorSymbol; status: "preview" | "no_quote"; buyAmountHuman?: string }[];
+  corridors?: { corridor: CorridorSymbol; status: "preview" | "no_quote"; buyAmountRaw?: string }[];
 }
 
 // Textile quotes are slow (seconds), so every screen shares one request per page load.
@@ -29,7 +30,9 @@ function fetchRates() {
       const rates = { ...fallbackRates };
       let live = false;
       for (const quote of corridors) {
-        const amount = Number(quote.buyAmountHuman?.replace(/,/g, ""));
+        const amount = quote.buyAmountRaw
+          ? Number(formatUnits(BigInt(quote.buyAmountRaw), CORRIDOR_TOKENS[quote.corridor].decimals))
+          : 0;
         if (quote.status === "preview" && amount > 0) {
           rates[quote.corridor] = amount / QUOTE_USDT;
           live = true;
