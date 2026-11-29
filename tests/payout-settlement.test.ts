@@ -444,7 +444,72 @@ test("chain reconciliation waits while the order can still land and backs off", 
     knownTxHash: txHash as Hex,
     now,
   });
-  assert.equal(reverted.kind, "unsent");
+  assert.equal(reverted.kind, "pending");
+});
+
+test("chain reconciliation follows only a verified matching transfer", async () => {
+  const buyAmountRaw = 7_500_000_000_000_000_000n;
+  const base = {
+    corridor: "wBRL" as const,
+    recipient: recipientAddress,
+    treasury: treasuryAddress,
+    fromBlock: 100n,
+    buyAmountRaw: buyAmountRaw.toString(),
+    takerPaysRaw: "1400000",
+    now,
+  };
+  const successfulWithoutTransfer = successfulReceipt([]);
+  const successfulPending = await checkPayoutOnChain({
+    ...base,
+    chain: {
+      getLogs: async () => [],
+      getTransactionReceipt: async () => successfulWithoutTransfer,
+    },
+    orderDeadlineMs: now + 60_000,
+    knownTxHash: txHash as Hex,
+  });
+  assert.equal(successfulPending.kind, "pending");
+
+  const successfulExpired = await checkPayoutOnChain({
+    ...base,
+    chain: {
+      getLogs: async () => [],
+      getTransactionReceipt: async () => successfulWithoutTransfer,
+    },
+    orderDeadlineMs: now - 120_001,
+    knownTxHash: txHash as Hex,
+  });
+  assert.equal(successfulExpired.kind, "unsent");
+
+  const paidHash = `0x${"b".repeat(64)}` as Hex;
+  const paidReceipt = successfulReceipt([
+    transferLog(CORRIDOR_TOKENS.wBRL.address, treasuryAddress, recipientAddress, buyAmountRaw),
+    transferLog(CELO_CONTRACTS.USDT, treasuryAddress, makerAddress, 1_400_000n),
+  ], paidHash);
+  const revertedKnown = { status: "reverted", transactionHash: txHash, logs: [] } as unknown as TransactionReceipt;
+  const paid = await checkPayoutOnChain({
+    ...base,
+    chain: {
+      getLogs: async () => [{ transactionHash: paidHash, args: { value: buyAmountRaw } }],
+      getTransactionReceipt: async ({ hash }) => hash === paidHash ? paidReceipt : revertedKnown,
+    },
+    orderDeadlineMs: now + 60_000,
+    knownTxHash: txHash as Hex,
+  });
+  if (paid.kind !== "paid") assert.fail(`expected paid, got ${paid.kind}`);
+  assert.equal(paid.txHash, paidHash);
+
+  const receiptMissing = await checkPayoutOnChain({
+    ...base,
+    chain: {
+      getLogs: async () => [{ transactionHash: paidHash, args: { value: buyAmountRaw } }],
+      getTransactionReceipt: async () => {
+        throw new Error("RPC unavailable");
+      },
+    },
+    orderDeadlineMs: now - 120_001,
+  });
+  assert.equal(receiptMissing.kind, "pending");
 });
 
 test("retry checks current policy and weekly cap, counting settling and recent paid rows", async (t) => {

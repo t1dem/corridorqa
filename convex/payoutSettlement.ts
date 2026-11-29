@@ -92,8 +92,7 @@ export function reconcileRetryDelay(step: number): number | undefined {
 export type PayoutChainCheck =
   | { kind: "paid"; txHash: Hex; verification: ReturnType<typeof verifySettlementReceipt> }
   | { kind: "unsent" }
-  | { kind: "pending" }
-  | { kind: "manual" };
+  | { kind: "pending" };
 
 export async function checkPayoutOnChain(params: {
   chain: SettlementChainReader;
@@ -115,39 +114,40 @@ export async function checkPayoutOnChain(params: {
   const knownReceipt = knownTxHash
     ? await chain.getTransactionReceipt({ hash: knownTxHash }).catch(() => null)
     : null;
-  const logs = await chain.getLogs({
-    address: CORRIDOR_TOKENS[corridor].address,
-    event: TRANSFER_EVENT,
-    args: { from: treasury, to: recipient },
-    fromBlock,
-    toBlock: "latest",
-  });
+  let logs: SettlementTransferLog[];
+  try {
+    logs = await chain.getLogs({
+      address: CORRIDOR_TOKENS[corridor].address,
+      event: TRANSFER_EVENT,
+      args: { from: treasury, to: recipient },
+      fromBlock,
+      toBlock: "latest",
+    });
+  } catch {
+    return { kind: "pending" };
+  }
   const expectedBuyRaw = BigInt(buyAmountRaw);
-  const matching = logs.find((log) => log.transactionHash && log.args?.value === expectedBuyRaw);
-  if (matching?.transactionHash) {
-    const receipt = matching.transactionHash === knownTxHash && knownReceipt
+  const matching = logs.filter((log) => log.transactionHash && log.args?.value === expectedBuyRaw);
+  let receiptMissing = false;
+  for (const log of matching) {
+    const logHash = log.transactionHash;
+    if (!logHash) continue;
+    const receipt = logHash === knownTxHash && knownReceipt
       ? knownReceipt
-      : await chain.getTransactionReceipt({ hash: matching.transactionHash }).catch(() => null);
-    if (!receipt) return { kind: "manual" };
+      : await chain.getTransactionReceipt({ hash: logHash }).catch(() => null);
+    if (!receipt) {
+      receiptMissing = true;
+      continue;
+    }
     try {
       const verification = verifySettlementReceipt({ receipt, quote, corridor, recipient });
-      return { kind: "paid", txHash: matching.transactionHash, verification };
+      return { kind: "paid", txHash: logHash, verification };
     } catch {
-      return { kind: "manual" };
+      // A log that does not verify is not payment evidence; the deadline rule below decides.
     }
   }
-
-  if (knownReceipt?.status === "success") {
-    try {
-      const verification = verifySettlementReceipt({ receipt: knownReceipt, quote, corridor, recipient });
-      return { kind: "paid", txHash: knownTxHash as Hex, verification };
-    } catch {
-      return { kind: "manual" };
-    }
-  }
-  if (knownReceipt?.status === "reverted" || orderDeadlineMs + ORDER_DEADLINE_SAFETY_MS <= now) {
-    return { kind: "unsent" };
-  }
+  if (receiptMissing) return { kind: "pending" };
+  if (orderDeadlineMs + ORDER_DEADLINE_SAFETY_MS <= now) return { kind: "unsent" };
   return { kind: "pending" };
 }
 
@@ -314,6 +314,7 @@ export const reconcile = internalAction({
       if (delay !== undefined) {
         await ctx.scheduler.runAfter(delay, internal.payoutSettlement.reconcile, { payoutId: args.payoutId, step: step + 1 });
       }
+      // When backoff is exhausted, Retry schedules reconcile again after the order deadline, so it can end paid or unsent.
     };
     if (!payout.firmBuyAmountRaw || !payout.firmTakerPaysRaw || !payout.textileOrderDeadlineMs ||
         payout.sendBlockNumber === undefined || payout.attempt === undefined) return;
