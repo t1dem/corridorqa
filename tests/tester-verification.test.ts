@@ -273,7 +273,7 @@ test("step results fail closed on invalid indexes, times, notes, injection, or s
   assert.deepEqual(validateStepResults([first, second], 2), unclear);
 });
 
-test("vision timecodes are bounded by the MP4 duration even when the submitted duration is longer", async () => {
+test("vision timecodes are bounded by the MP4 duration", async () => {
   function box(type: string, content: Buffer) {
     const header = Buffer.alloc(8);
     header.writeUInt32BE(content.length + 8);
@@ -299,7 +299,7 @@ test("vision timecodes are bounded by the MP4 duration even when the submitted d
     testerNotes: "Checked the checkout.",
     proofVideoBase64: proof.toString("base64"),
     proofVideoMimeType: "video/mp4",
-    proofVideoDurationSec: 30,
+    proofVideoDurationSec: 5,
     existingProofHashes: new Set(),
     networkTelemetry: { countryCode: "BR", asnOrg: "Vivo Brasil" },
     visionExtractorOverride: async () => ({ ...vision, stepResults: [{ step: 0, passed: true, atSec }] }),

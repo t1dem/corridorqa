@@ -411,20 +411,45 @@ export async function verifyGeoQaSubmission(
   });
 
   const duration = input.proofVideoDurationSec;
-  const durationOk = duration !== undefined && Number.isFinite(duration) &&
+  const declaredDurationOk = duration !== undefined && Number.isFinite(duration) &&
     duration >= MIN_VIDEO_DURATION_SEC && duration <= MAX_VIDEO_DURATION_SEC;
-  // The signed browser duration can narrow the bound, but cannot extend the container timestamp.
-  const timecodeLimitSec = video?.duration && Number.isFinite(video.duration)
-    ? Math.min(video.duration, durationOk ? duration : MAX_VIDEO_DURATION_SEC)
+  const containerDuration = video?.duration !== undefined && Number.isFinite(video.duration) && video.duration > 0
+    ? video.duration
     : undefined;
+  const containerDurationOk = containerDuration !== undefined &&
+    containerDuration >= MIN_VIDEO_DURATION_SEC && containerDuration <= MAX_VIDEO_DURATION_SEC;
+  const timecodeLimitSec = containerDuration;
+  const declaredOutsideBounds = duration !== undefined && !declaredDurationOk;
+  let durationPassed = false;
+  let durationSeverity: FraudCheckItem["severity"] = "soft";
+  let durationDetail: string;
+  if (containerDuration === undefined) {
+    durationSeverity = declaredOutsideBounds ? "hard" : "soft";
+    durationDetail = declaredOutsideBounds
+      ? "Declared duration is outside the allowed bounds."
+      : "Video container duration could not be parsed.";
+  } else if (!containerDurationOk) {
+    durationSeverity = "hard";
+    durationDetail = `Container duration ${containerDuration.toFixed(2)}s is outside the allowed bounds.`;
+  } else if (duration === undefined) {
+    durationDetail = "Video duration was not provided.";
+  } else if (declaredOutsideBounds) {
+    durationSeverity = "hard";
+    durationDetail = "Declared duration is outside the allowed bounds.";
+  } else if (Math.abs(containerDuration - duration) > 0.75) {
+    durationSeverity = "hard";
+    durationDetail = `Declared duration ${duration}s does not match container duration ${containerDuration.toFixed(2)}s.`;
+  } else {
+    durationPassed = true;
+    durationSeverity = "hard";
+    durationDetail = `Container duration ${containerDuration.toFixed(2)}s matches the declared duration.`;
+  }
   checks.push({
     id: "video_duration",
-    label: `Declared video duration within ${MIN_VIDEO_DURATION_SEC}-${MAX_VIDEO_DURATION_SEC}s`,
-    passed: durationOk,
-    severity: duration === undefined ? "soft" : "hard",
-    detail: duration === undefined
-      ? "Video duration was not provided."
-      : durationOk ? `Declared duration ${duration}s is within bounds.` : "Declared duration is outside the allowed bounds.",
+    label: `Video duration verified from container within ${MIN_VIDEO_DURATION_SEC}-${MAX_VIDEO_DURATION_SEC}s`,
+    passed: durationPassed,
+    severity: durationSeverity,
+    detail: durationDetail,
   });
 
   const proofSha256 = hashProofBytes(decodedVideo?.buffer ?? Buffer.alloc(0));
