@@ -18,6 +18,7 @@ import {
   signOutFirebase,
   signUpWithEmail,
 } from "@/lib/firebase";
+import { PreviewProvider, usePreviewMode } from "./PreviewProvider";
 
 const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL?.trim();
 
@@ -204,7 +205,8 @@ function AuthenticatedConvex({ children, deploymentUrl }: { children: ReactNode;
 
 function ConvexSession({ children }: { children: ReactNode }) {
   const { firebaseUser, sessionVersion } = useAuthSession();
-  if (!convex) return children;
+  const { preview } = usePreviewMode();
+  if (!convex || preview !== false) return children;
   if (firebaseUser) {
     // Every signed-in session has its own subscriptions and cached query results.
     return <AuthenticatedConvex key={sessionVersion} deploymentUrl={convex.url}>{children}</AuthenticatedConvex>;
@@ -214,8 +216,10 @@ function ConvexSession({ children }: { children: ReactNode }) {
 
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
-    <AuthProvider>
-      <ConvexSession>{children}</ConvexSession>
-    </AuthProvider>
+    <PreviewProvider>
+      <AuthProvider>
+        <ConvexSession>{children}</ConvexSession>
+      </AuthProvider>
+    </PreviewProvider>
   );
 }

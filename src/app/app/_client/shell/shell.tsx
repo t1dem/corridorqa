@@ -2,14 +2,15 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { BrandMark, IconContrast, IconGear, IconMonitor, IconMoon, IconPlus, IconSignOut, IconSun, IconSwap, IconWallet } from "@/components/icons";
 import { useAuth } from "@/components/providers/AppProviders";
+import { usePreviewMode } from "@/components/providers/PreviewProvider";
 import { LiveBackendProvider, useBackend, type Me } from "../data/backend";
 import { errorMessage } from "../data/format";
 import { NetworkProvider, PendingProvider } from "../data/pending";
 import { PreviewBackendProvider } from "../data/preview/provider";
-import { clearPreviewData, PREVIEW_FLAG } from "../data/preview/store";
+import { clearPreviewData } from "../data/preview/store";
 import { SignIn } from "../auth/sign-in";
 import { LiveTesterProvider, useTesterBackend } from "../data/tester-backend";
 import { applyTheme, watchSystemTheme } from "./theme";
@@ -22,14 +23,6 @@ import css from "./shell.module.css";
 
 type Role = Me["activeRole"];
 
-/* The preview choice lives in localStorage. The server (and hydration) see `null`: "don't know yet". */
-function subscribePreview(onChange: () => void) {
-  window.addEventListener("storage", onChange);
-  return () => window.removeEventListener("storage", onChange);
-}
-const readPreview = () => window.localStorage.getItem(PREVIEW_FLAG) === "1";
-const unknownOnServer = () => null;
-
 /**
  * The workspace frame. It renders on the server with the bar, tabs and the page's skeleton, and never waits
  * for localStorage or auth: until the mode is known, screens get a backend whose queries are still loading.
@@ -37,10 +30,7 @@ const unknownOnServer = () => null;
 export function ClientShell({ children }: { children: ReactNode }) {
   const auth = useAuth();
   const router = useRouter();
-  const stored = useSyncExternalStore(subscribePreview, readPreview, unknownOnServer);
-  // Entering or leaving the preview in this tab doesn't fire "storage", so the tab keeps its own answer.
-  const [chosen, setChosen] = useState<boolean | null>(null);
-  const preview = chosen ?? stored;
+  const { preview, enterPreview, exitPreview: leavePreview } = usePreviewMode();
 
   // The layout script already set the theme on a full load; this covers client-side arrival from the landing.
   useEffect(() => {
@@ -48,26 +38,11 @@ export function ClientShell({ children }: { children: ReactNode }) {
     return watchSystemTheme();
   }, []);
 
-  const enterPreview = useCallback(() => {
-    window.localStorage.setItem(PREVIEW_FLAG, "1");
-    setChosen(true);
-  }, []);
-
-  // /app?demo opens the sample workspace straight away: a link that works on a phone with no account.
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    if (!url.searchParams.has("demo")) return;
-    url.searchParams.delete("demo");
-    window.history.replaceState(null, "", url);
-    enterPreview();
-  }, [enterPreview]);
-
   const exitPreview = useCallback(() => {
-    window.localStorage.removeItem(PREVIEW_FLAG);
+    leavePreview();
     clearPreviewData();
-    setChosen(false);
     router.push("/app");
-  }, [router]);
+  }, [leavePreview, router]);
 
   let content: ReactNode;
   if (preview === null || (!preview && auth.loading)) {
