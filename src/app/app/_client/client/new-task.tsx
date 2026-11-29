@@ -240,13 +240,13 @@ function MatchingLine({ count, country, os, methods, visibility }: {
   visibility: Visibility;
 }) {
   const needs = [...(os !== "any" ? [osLabel(os)] : []), ...methods];
-  const have = needs.length ? ` have ${needs.length > 1 ? `${needs.slice(0, -1).join(", ")} and ${needs.at(-1)}` : needs[0]}` : " can take it now";
+  const have = needs.length ? ` have ${needs.length > 1 ? `${needs.slice(0, -1).join(", ")} and ${needs.at(-1)}` : needs[0]}` : " match these requirements";
   if (count > 0) {
     return <p className={css.matching}><strong>{count} {count === 1 ? "tester" : "testers"}</strong> in {country}{have}</p>;
   }
   return (
     <p className={cx(css.matching, css.matchingNone)}>
-      No testers in {country}{have.replace(" can take it now", "")} right now.{" "}
+      No testers in {country}{have} right now.{" "}
       {visibility === "public" ? "Ask for less, or send your own tester a direct link." : "Your link still works for anyone you send it to."}
     </p>
   );
