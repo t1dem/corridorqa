@@ -309,6 +309,7 @@ test("chain reconciliation finishes a payout when the exact transfer is on chain
   ]);
   const result = await checkPayoutOnChain({
     chain: {
+      getBlockNumber: async () => 200n,
       getLogs: async () => [{ transactionHash: txHash as Hex, args: { value: buyAmountRaw } }],
       getTransactionReceipt: async () => receipt,
     },
@@ -373,6 +374,7 @@ test("chain reconciliation marks an expired unsent payout retryable with its aud
   });
   const result = await checkPayoutOnChain({
     chain: {
+      getBlockNumber: async () => 200n,
       getLogs: async () => [],
       getTransactionReceipt: async () => {
         throw new Error("not found");
@@ -412,6 +414,7 @@ test("chain reconciliation marks an expired unsent payout retryable with its aud
 test("chain reconciliation waits while the order can still land and backs off", async () => {
   const pending = await checkPayoutOnChain({
     chain: {
+      getBlockNumber: async () => 200n,
       getLogs: async () => [],
       getTransactionReceipt: async () => {
         throw new Error("not found");
@@ -431,6 +434,7 @@ test("chain reconciliation waits while the order can still land and backs off", 
 
   const reverted = await checkPayoutOnChain({
     chain: {
+      getBlockNumber: async () => 200n,
       getLogs: async () => [],
       getTransactionReceipt: async () => ({ status: "reverted", transactionHash: txHash, logs: [] }) as unknown as TransactionReceipt,
     },
@@ -445,6 +449,32 @@ test("chain reconciliation waits while the order can still land and backs off", 
     now,
   });
   assert.equal(reverted.kind, "pending");
+});
+
+test("chain reconciliation bounds the transfer log window", async () => {
+  let range: { fromBlock: bigint; toBlock: bigint } | undefined;
+  const result = await checkPayoutOnChain({
+    chain: {
+      getBlockNumber: async () => 1_000_000n,
+      getLogs: async (params) => {
+        range = { fromBlock: params.fromBlock, toBlock: params.toBlock };
+        return [];
+      },
+      getTransactionReceipt: async () => {
+        throw new Error("not found");
+      },
+    },
+    corridor: "wBRL",
+    recipient: recipientAddress,
+    treasury: treasuryAddress,
+    fromBlock: 100n,
+    buyAmountRaw: "7500000000000000000",
+    takerPaysRaw: "1400000",
+    orderDeadlineMs: now + 60_000,
+    now,
+  });
+  assert.equal(result.kind, "pending");
+  assert.deepEqual(range, { fromBlock: 100n, toBlock: 7_300n });
 });
 
 test("chain reconciliation follows only a verified matching transfer", async () => {
@@ -462,6 +492,7 @@ test("chain reconciliation follows only a verified matching transfer", async () 
   const successfulPending = await checkPayoutOnChain({
     ...base,
     chain: {
+      getBlockNumber: async () => 200n,
       getLogs: async () => [],
       getTransactionReceipt: async () => successfulWithoutTransfer,
     },
@@ -473,6 +504,7 @@ test("chain reconciliation follows only a verified matching transfer", async () 
   const successfulExpired = await checkPayoutOnChain({
     ...base,
     chain: {
+      getBlockNumber: async () => 200n,
       getLogs: async () => [],
       getTransactionReceipt: async () => successfulWithoutTransfer,
     },
@@ -490,6 +522,7 @@ test("chain reconciliation follows only a verified matching transfer", async () 
   const paid = await checkPayoutOnChain({
     ...base,
     chain: {
+      getBlockNumber: async () => 200n,
       getLogs: async () => [{ transactionHash: paidHash, args: { value: buyAmountRaw } }],
       getTransactionReceipt: async ({ hash }) => hash === paidHash ? paidReceipt : revertedKnown,
     },
@@ -502,6 +535,7 @@ test("chain reconciliation follows only a verified matching transfer", async () 
   const receiptMissing = await checkPayoutOnChain({
     ...base,
     chain: {
+      getBlockNumber: async () => 200n,
       getLogs: async () => [{ transactionHash: paidHash, args: { value: buyAmountRaw } }],
       getTransactionReceipt: async () => {
         throw new Error("RPC unavailable");

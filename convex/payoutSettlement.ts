@@ -67,6 +67,8 @@ class SettlementFailure extends Error {}
 
 const TRANSFER_EVENT = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
 const ORDER_DEADLINE_SAFETY_MS = 120_000;
+// Celo L2 has 1-second blocks; 7,200 blocks gives a two-hour post-send window, generously covering the order deadline plus safety margin.
+const SETTLEMENT_LOG_WINDOW_BLOCKS = 7_200n;
 const RECONCILE_DELAYS_MS = [30_000, 120_000, 300_000, 900_000] as const;
 
 type SettlementTransferLog = {
@@ -75,12 +77,13 @@ type SettlementTransferLog = {
 };
 
 type SettlementChainReader = {
+  getBlockNumber(): Promise<bigint>;
   getLogs(params: {
     address: Address;
     event: typeof TRANSFER_EVENT;
     args: { from: Address; to: Address };
     fromBlock: bigint;
-    toBlock: "latest";
+    toBlock: bigint;
   }): Promise<SettlementTransferLog[]>;
   getTransactionReceipt(params: { hash: Hex }): Promise<TransactionReceipt>;
 };
@@ -116,12 +119,14 @@ export async function checkPayoutOnChain(params: {
     : null;
   let logs: SettlementTransferLog[];
   try {
+    const latestBlock = await chain.getBlockNumber();
+    const windowEnd = fromBlock + SETTLEMENT_LOG_WINDOW_BLOCKS;
     logs = await chain.getLogs({
       address: CORRIDOR_TOKENS[corridor].address,
       event: TRANSFER_EVENT,
       args: { from: treasury, to: recipient },
       fromBlock,
-      toBlock: "latest",
+      toBlock: latestBlock < windowEnd ? latestBlock : windowEnd,
     });
   } catch {
     return { kind: "pending" };
