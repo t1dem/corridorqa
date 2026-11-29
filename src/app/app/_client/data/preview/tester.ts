@@ -47,6 +47,7 @@ function payoutDetails(payout: Doc<"payouts">) {
     localAmount: payout.localAmount,
     fxRate: payout.fxRate,
     txHash: payout.txHash,
+    failureReason: payout.failureReason ?? payout.error,
     ripioUrl: payout.ripioUrl,
   };
 }

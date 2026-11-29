@@ -208,6 +208,35 @@ export function createPreviewBackend(store: Store, onExit: () => void): ClientBa
       settleLater(store, payoutId, task._id);
     },
 
+    async retryPayout(payoutId) {
+      const { me, tasks, payouts, policy } = store.get();
+      const payout = payouts.find((entry) => entry._id === payoutId && entry.ownerId === me._id);
+      const task = tasks.find((entry) => entry._id === payout?.taskId && entry.ownerId === me._id);
+      if (!payout || !task) throw new ConvexError("Payout not found.");
+      if (payout.status !== "failed" || task.status !== "in_review") {
+        throw new ConvexError("This payout is unavailable for retry.");
+      }
+      if (payout.sendStartedAt !== undefined || payout.callsId || payout.txHash) {
+        throw new ConvexError("The payout may have been sent. Check it manually before making another payment.");
+      }
+      checkTaskPolicy(policy, payout);
+      const now = Date.now();
+      const committed = payouts
+        .filter((entry) => entry.ownerId === me._id &&
+          (entry.status === "settling" || (entry.status === "paid" && entry.updatedAt >= now - WEEK_MS)))
+        .reduce((sum, entry) => sum + Math.round(entry.rewardUsdt * 1e6), 0);
+      if (committed + Math.round(payout.rewardUsdt * 1e6) > Math.round(policy.weeklyCapUsdt * 1e6)) {
+        throw new ConvexError("This payout would exceed the weekly cap.");
+      }
+      store.set((state) => ({
+        ...state,
+        payouts: state.payouts.map((entry) => entry._id === payoutId
+          ? { ...entry, status: "settling", failureReason: undefined, error: undefined, updatedAt: now }
+          : entry),
+      }));
+      settleLater(store, payoutId, task._id);
+    },
+
     async updatePolicy({ linkedWalletAddress, ...settings }) {
       if (settings.maxPerTaskUsdt !== undefined) validateAmount(settings.maxPerTaskUsdt, 1, 2, "Per-task cap");
       if (settings.weeklyCapUsdt !== undefined) validateAmount(settings.weeklyCapUsdt, 1, 10, "Weekly cap");

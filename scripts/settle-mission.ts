@@ -2,19 +2,15 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   CELO,
-  deserializeSession,
   keyHashForSessionOrKey,
-  signerFromPrivateKey,
   type SerializedSession,
 } from "@altananetwork/sdk";
 import { verifyTx } from "@celo/attribution-tags";
 import {
   createPublicClient,
   erc20Abi,
-  formatUnits,
   http,
   isAddress,
-  parseEventLogs,
   type Hex,
 } from "viem";
 import { celo } from "viem/chains";
@@ -29,10 +25,8 @@ import {
   CELO_CONTRACTS,
   CELO_RPC_URL,
   CELO_RPC_OPTIONS,
-  CORRIDOR_TOKENS,
   DEFAULT_WEEKLY_CAP_USDT_RAW,
   MAX_PER_MISSION_USDT_RAW,
-  USDT_DECIMALS,
   buildRipioOffRampUrl,
   celoscanTxUrl,
   getActiveAttributionTag,
@@ -46,6 +40,7 @@ import {
   usdtToRaw,
 } from "../src/lib/textile-fx";
 import { readMainnetLedger, readWeeklyX402Spend, recordMainnetSettlement, reserveWalletSpend } from "../src/lib/mainnet-ledger";
+import { restoreSettlementSession, verifySettlementReceipt } from "../src/lib/settlement";
 import { checkRecipientHygiene } from "../src/lib/sybil-check";
 
 /**
@@ -139,11 +134,7 @@ async function main() {
   const sessionPk = process.env.ALTANA_SESSION_PRIVATE_KEY as Hex | undefined;
   if (!sessionPk) throw new Error("Missing ALTANA_SESSION_PRIVATE_KEY in .env.local.");
 
-  const session = deserializeSession(saved.session, signerFromPrivateKey(sessionPk));
-  if (!isAddress(session.walletAddress) || session.walletAddress.toLowerCase() !== walletAddress.toLowerCase() ||
-      !Number.isSafeInteger(session.expiry) || session.expiry * 1_000 <= Date.now()) {
-    throw new Error("The saved Altana session is expired or belongs to another wallet.");
-  }
+  const session = restoreSettlementSession(saved.session, sessionPk, walletAddress);
   const keyHash = keyHashForSessionOrKey(session);
   const budget = await readSettlementSessionBudget(walletAddress, keyHash, { verifyCallScope: true });
   const onchainPolicy = {
@@ -215,20 +206,7 @@ async function main() {
   }
   console.log(`  CeloScan: ${celoscanTxUrl(txHash)}`);
   const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash, timeout: 15_000 });
-  const token = CORRIDOR_TOKENS[corridor];
-  const paid = parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs: receipt.logs }).some((log) =>
-    log.address.toLowerCase() === token.address.toLowerCase() &&
-    log.args.from.toLowerCase() === walletAddress.toLowerCase() &&
-    log.args.to.toLowerCase() === recipient.toLowerCase() &&
-    log.args.value === BigInt(quote.buyAmountRaw),
-  );
-  if (receipt.status !== "success" || !paid) {
-    throw new Error(`Celo receipt ${txHash} does not confirm the expected payout. Check it before retrying.`);
-  }
-
-  const humanLocal = formatUnits(BigInt(quote.buyAmountRaw), token.decimals);
-  const spentUsdt = formatUnits(BigInt(quote.takerPaysRaw), USDT_DECIMALS);
-  const ripio = buildRipioOffRampUrl({ corridor, humanAmount: humanLocal, recipientAddress: recipient });
+  const { humanLocal, spentUsdt, ripioUrl: ripio } = verifySettlementReceipt({ receipt, quote, corridor, recipient });
   const tagVerification = await verifyTx({ client: publicClient, hash: txHash });
   const attributionCodes = tagVerification?.codes ?? [];
   recordMainnetSettlement({

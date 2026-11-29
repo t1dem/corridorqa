@@ -98,6 +98,7 @@ async function submissionAndPayout(ctx: QueryCtx, submission: Doc<"submissions">
       localAmount: payout.localAmount,
       fxRate: payout.fxRate,
       txHash: payout.txHash,
+      failureReason: payout.failureReason ?? payout.error,
       ripioUrl: payout.ripioUrl,
     } : null,
   };

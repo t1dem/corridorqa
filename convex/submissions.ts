@@ -12,6 +12,7 @@ import {
   checkTaskPolicy, findWalletPolicy, fitsWeeklyCap, getTaskPayout, requireWalletPolicy, taskPolicyViolation,
 } from "./lib/policy";
 import { countryCodeValidator } from "./lib/validators";
+import { scheduleSettlement } from "./payouts";
 
 async function hasAcceptedEvidence(ctx: MutationCtx, hash: string, except?: Id<"submissions">) {
   const candidates = ctx.db.query("submissions").withIndex("by_videoSha256", (q) => q.eq("videoSha256", hash))
@@ -198,9 +199,11 @@ export const submitForClaim = mutation({
           fxRate: args.fxRate,
           ripioUrl: args.ripioUrl ?? undefined,
           status: "settling",
+          attempt: 1,
           createdAt: now,
           updatedAt: now,
         });
+        await scheduleSettlement(ctx, payoutId, 1);
         await ctx.db.patch("submissions", submissionId, { reviewDecision: "approved" });
       }
     }
@@ -266,7 +269,7 @@ export const reviewByOwner = mutation({
       throw new ConvexError("This payout would exceed the weekly cap.");
     }
 
-    return ctx.db.insert("payouts", {
+    const payoutId = await ctx.db.insert("payouts", {
       taskId: task._id,
       submissionId,
       ownerId: task.ownerId,
@@ -277,8 +280,11 @@ export const reviewByOwner = mutation({
       fxRate: submission.fxRate,
       ripioUrl: submission.ripioUrl,
       status: "settling",
+      attempt: 1,
       createdAt: now,
       updatedAt: now,
     });
+    await scheduleSettlement(ctx, payoutId, 1);
+    return payoutId;
   },
 });

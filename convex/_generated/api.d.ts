@@ -15,6 +15,7 @@ import type * as lib_evidenceLimits from "../lib/evidenceLimits.js";
 import type * as lib_firebase from "../lib/firebase.js";
 import type * as lib_policy from "../lib/policy.js";
 import type * as lib_validators from "../lib/validators.js";
+import type * as payoutSettlement from "../payoutSettlement.js";
 import type * as payouts from "../payouts.js";
 import type * as submissions from "../submissions.js";
 import type * as tasks from "../tasks.js";
@@ -36,6 +37,7 @@ declare const fullApi: ApiFromModules<{
   "lib/firebase": typeof lib_firebase;
   "lib/policy": typeof lib_policy;
   "lib/validators": typeof lib_validators;
+  payoutSettlement: typeof payoutSettlement;
   payouts: typeof payouts;
   submissions: typeof submissions;
   tasks: typeof tasks;

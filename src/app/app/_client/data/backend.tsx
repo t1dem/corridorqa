@@ -34,6 +34,7 @@ export interface ClientBackend {
   cancelTask(taskId: Id<"tasks">): Promise<void>;
   reopenTask(taskId: Id<"tasks">): Promise<void>;
   reviewSubmission(args: ReviewArgs): Promise<void>;
+  retryPayout(payoutId: Id<"payouts">): Promise<void>;
   updatePolicy(args: UpdatePolicyArgs): Promise<void>;
   updateProfile(args: UpdateProfileArgs): Promise<void>;
   signOut(): Promise<void>;
@@ -66,6 +67,7 @@ export function LiveBackendProvider({ children }: { children: ReactNode }) {
   const cancel = useMutation(api.tasks.cancel);
   const reopen = useMutation(api.tasks.reopen);
   const review = useMutation(api.submissions.reviewByOwner);
+  const retry = useMutation(api.payouts.retry);
   const updatePolicy = useMutation(api.walletPolicies.updateMine);
   const updateProfile = useMutation(api.users.updateProfile);
 
@@ -76,10 +78,11 @@ export function LiveBackendProvider({ children }: { children: ReactNode }) {
     cancelTask: async (taskId) => { await cancel({ taskId }); },
     reopenTask: async (taskId) => { await reopen({ taskId }); },
     reviewSubmission: async (args) => { await review(args); },
+    retryPayout: async (payoutId) => { await retry({ payoutId }); },
     updatePolicy: async (args) => { await updatePolicy(args); },
     updateProfile: async (args) => { await updateProfile(args); },
     signOut,
-  }), [cancel, create, reopen, review, signOut, updatePolicy, updateProfile]);
+  }), [cancel, create, reopen, retry, review, signOut, updatePolicy, updateProfile]);
 
   return <BackendProvider value={backend}>{children}</BackendProvider>;
 }

@@ -128,17 +128,24 @@ export default defineSchema({
     localAmount: v.optional(v.number()),
     fxRate: v.optional(v.number()),
     status: v.union(v.literal("settling"), v.literal("paid"), v.literal("failed")),
+    attempt: v.optional(v.number()),
+    attemptStartedAt: v.optional(v.number()),
+    sendStartedAt: v.optional(v.number()),
     callsId: v.optional(v.string()),
     txHash: v.optional(v.string()),
     ripioUrl: v.optional(v.string()),
     error: v.optional(v.string()),
+    failureReason: v.optional(v.string()),
+    spentUsdt: v.optional(v.number()),
+    attributionTagVerified: v.optional(v.boolean()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_task", ["taskId"])
     .index("by_submission", ["submissionId"])
     .index("by_owner_createdAt", ["ownerId", "createdAt"])
-    .index("by_owner_status_updatedAt", ["ownerId", "status", "updatedAt"]),
+    .index("by_owner_status_updatedAt", ["ownerId", "status", "updatedAt"])
+    .index("by_status_updatedAt", ["status", "updatedAt"]),
 
   evidenceLimits: defineTable({
     scope: v.string(),
