@@ -13,10 +13,12 @@ import {
   isCorridorSymbol,
   isTransactionHash,
   maxCorridorPayoutRaw,
+  minCorridorPayoutRaw,
   type CorridorSymbol,
 } from "./celo-config";
 
 export const TEXTILE_API_BASE = "https://api.textilecredit.com";
+export const TEXTILE_QUOTE_TOO_LOW = "Textile quoted a rate below the amount shown to the tester.";
 export const TEXTILE_REQUEST_TIMEOUT_MS = 75_000;
 export const TEXTILE_REACTOR_ABI = parseAbi([
   "function execute((bytes order, bytes sig) order) payable",
@@ -179,6 +181,27 @@ export function formatCorridorAmount(corridor: CorridorSymbol, rawAmount: string
   const precision = token.decimals <= 2 ? 2 : whole.length >= 3 ? 2 : 4;
   return frac ? `${whole}.${frac.slice(0, precision)}` : whole;
 }
+
+export function corridorHumanAmountToRaw(corridor: CorridorSymbol, amount: number): bigint {
+  const token = CORRIDOR_TOKENS[corridor];
+  if (!Number.isFinite(amount) || amount <= 0) throw new Error("Corridor amount must be a positive finite number.");
+  try {
+    return parseUnits(String(amount), token.decimals);
+  } catch {
+    return parseUnits(amount.toFixed(token.decimals), token.decimals);
+  }
+}
+
+export function meetsPreviewPayoutMinimum(
+  corridor: CorridorSymbol,
+  previewLocalAmount: number,
+  buyAmountRaw: string | bigint,
+): boolean {
+  const previewRaw = corridorHumanAmountToRaw(corridor, previewLocalAmount);
+  return BigInt(buyAmountRaw) * 100n >= previewRaw * 95n;
+}
+
+export class TextileQuoteTooLowError extends Error {}
 
 export async function fetchLiveTickers(): Promise<TextileTicker[]> {
   const res = await fetch(`${TEXTILE_API_BASE}/tickers`, {
@@ -349,6 +372,9 @@ export function validateFirmQuote(
       }
       signedSell += output.amount;
     }
+  }
+  if (signedBuy < minCorridorPayoutRaw(expected.corridor, takerPays)) {
+    throw new TextileQuoteTooLowError(TEXTILE_QUOTE_TOO_LOW);
   }
   if (signedBuy !== BigInt(quote.buyAmount) || signedBuy > maxCorridorPayoutRaw(expected.corridor, takerPays) ||
       signedSell + BigInt(quote.feeAmount) !== takerPays) {

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getFunctionName, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "convex/server";
-import { encodeEventTopics, numberToHex, parseAbiItem, type Address, type TransactionReceipt } from "viem";
+import {
+  encodeAbiParameters, encodeEventTopics, encodeFunctionData, numberToHex, parseAbiItem, parseAbiParameters,
+  type Address, type TransactionReceipt,
+} from "viem";
 import { api, internal } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 import type { ActionCtx, MutationCtx } from "../convex/_generated/server";
@@ -9,6 +12,9 @@ import { defaultWalletPolicy, WEEK_MS } from "../convex/lib/policy";
 import { settle } from "../convex/payoutSettlement";
 import { CELO_CONTRACTS, CORRIDOR_TOKENS } from "../src/lib/celo-config";
 import { verifySettlementReceipt } from "../src/lib/settlement";
+import {
+  meetsPreviewPayoutMinimum, TEXTILE_QUOTE_TOO_LOW, TEXTILE_REACTOR_ABI, TextileQuoteTooLowError, validateFirmQuote,
+} from "../src/lib/textile-fx";
 import {
   expireAttempt, finishFailed, finishPaid, getForSettlement, listPaidProofs, markLegacyUnscheduled, recordRelayResult, retry, startAttempt, startSend,
 } from "../convex/payouts";
@@ -99,6 +105,60 @@ function fixture(initial: Partial<Doc<"payouts">> = {}) {
   } as unknown as MutationCtx;
   return { ctx, row, task, policy, payouts, jobs, balance };
 }
+
+test("firm quotes cannot fall below the corridor floor or the preview shown to the tester", () => {
+  const treasury = "0x1111111111111111111111111111111111111111" as Address;
+  const maker = "0x3333333333333333333333333333333333333333" as Address;
+  const orderAbi = parseAbiParameters(
+    "((address reactor, address swapper, uint256 nonce, uint256 deadline, address validationContract, bytes validationData) info, (address token, uint256 amount, uint256 maxAmount) input, (address token, uint256 amount, address recipient)[] outputs) order",
+  );
+  const validatorAbi = parseAbiParameters("address[] fillers, uint256 exclusiveUntil");
+  const now = Date.now();
+  const deadline = BigInt(Math.floor(now / 1_000) + 60);
+  const info = {
+    reactor: CELO_CONTRACTS.TEXTILE_REACTOR,
+    swapper: maker,
+    nonce: 1n,
+    deadline,
+    validationContract: CELO_CONTRACTS.TEXTILE_PREFERRED_FILLER,
+    validationData: encodeAbiParameters(validatorAbi, [[treasury], deadline]),
+  };
+  const input = { token: CORRIDOR_TOKENS.IDRX.address, amount: 1n, maxAmount: 1n };
+  const encodedOrder = encodeAbiParameters(orderAbi, [{
+    info,
+    input,
+    outputs: [{ token: CELO_CONTRACTS.USDT, amount: 1_199_761n, recipient: maker }],
+  }]);
+  const data = encodeFunctionData({
+    abi: TEXTILE_REACTOR_ABI,
+    functionName: "executeBatch",
+    args: [[{ order: encodedOrder, sig: "0x1234" }]],
+  });
+  const response = {
+    data: {
+      status: "quoted",
+      rfqId: "rfq_dust",
+      quote: {
+        taker: treasury,
+        reactor: CELO_CONTRACTS.TEXTILE_REACTOR,
+        sellAmount: "1200000",
+        takerPays: "1200000",
+        buyAmount: "1",
+        feeAmount: "239",
+        expiresAt: new Date(now + 30_000).toISOString(),
+        orderDeadline: new Date(Number(deadline) * 1_000).toISOString(),
+      },
+      transactions: { swap: { chainId: 42220, data, to: CELO_CONTRACTS.TEXTILE_REACTOR, value: "0" } },
+    },
+  };
+
+  assert.throws(
+    () => validateFirmQuote(response, { corridor: "IDRX", sellAmountRaw: 1_200_000n, taker: treasury, maxTakerPaysRaw: 1_200_000n }),
+    (error: unknown) => error instanceof TextileQuoteTooLowError && error.message === TEXTILE_QUOTE_TOO_LOW,
+  );
+  assert.equal(meetsPreviewPayoutMinimum("wBRL", 8, "7600000000000000000"), true);
+  assert.equal(meetsPreviewPayoutMinimum("wBRL", 8, "7599999999999999999"), false);
+});
 
 test("receipt accounting includes the USDT relay fee that left the treasury", () => {
   const treasury = "0x1111111111111111111111111111111111111111" as Address;

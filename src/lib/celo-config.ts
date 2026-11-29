@@ -144,9 +144,20 @@ export const ACTIVE_CORRIDORS: CorridorSymbol[] = ["wBRL", "cNGN", "IDRX", "wCOP
 // Generous upper bounds on local units per USD, used to bound raw payout amounts.
 const MAX_LOCAL_PER_USD = { wBRL: 20n, cNGN: 10_000n, IDRX: 100_000n, wCOP: 25_000n, wARS: 20_000n };
 
-export function maxCorridorPayoutRaw(corridor: CorridorSymbol, usdtRaw: bigint): bigint {
+// Conservative catastrophe floors near half of recent market rates; these are not price oracles.
+const MIN_LOCAL_PER_USD = { wBRL: 2n, cNGN: 500n, IDRX: 5_000n, wCOP: 1_000n, wARS: 500n };
+
+function corridorPayoutRaw(corridor: CorridorSymbol, usdtRaw: bigint, localPerUsd: bigint): bigint {
   const token = CORRIDOR_TOKENS[corridor];
-  return usdtRaw * MAX_LOCAL_PER_USD[corridor] * 10n ** BigInt(token.decimals) / 10n ** BigInt(USDT_DECIMALS);
+  return usdtRaw * localPerUsd * 10n ** BigInt(token.decimals) / 10n ** BigInt(USDT_DECIMALS);
+}
+
+export function maxCorridorPayoutRaw(corridor: CorridorSymbol, usdtRaw: bigint): bigint {
+  return corridorPayoutRaw(corridor, usdtRaw, MAX_LOCAL_PER_USD[corridor]);
+}
+
+export function minCorridorPayoutRaw(corridor: CorridorSymbol, usdtRaw: bigint): bigint {
+  return corridorPayoutRaw(corridor, usdtRaw, MIN_LOCAL_PER_USD[corridor]);
 }
 
 export function isCorridorSymbol(value: string): value is CorridorSymbol {

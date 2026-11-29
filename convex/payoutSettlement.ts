@@ -15,7 +15,9 @@ import {
 } from "../src/lib/celo-config";
 import { restoreSettlementSession, verifySettlementReceipt } from "../src/lib/settlement";
 import { checkRecipientHygiene } from "../src/lib/sybil-check";
-import { assertTextileQuoteFresh, requestFirmQuote, submitFirmQuoteTx, usdtToRaw } from "../src/lib/textile-fx";
+import {
+  assertTextileQuoteFresh, meetsPreviewPayoutMinimum, requestFirmQuote, submitFirmQuoteTx, TextileQuoteTooLowError, usdtToRaw,
+} from "../src/lib/textile-fx";
 import { internal } from "./_generated/api";
 import { internalAction } from "./_generated/server";
 
@@ -102,7 +104,13 @@ export const settle = internalAction({
       if (!preflight.allowed) throw new SettlementFailure(preflight.reason);
 
       failureReason = "Textile did not provide an executable firm quote for this payout.";
-      const quote = await requestFirmQuote({ corridor, sellAmountUsdt: rewardUsdt, taker: treasury, apiKey });
+      const quote = await requestFirmQuote({ corridor, sellAmountUsdt: rewardUsdt, taker: treasury, apiKey }).catch((error: unknown) => {
+        if (error instanceof TextileQuoteTooLowError) throw new SettlementFailure(error.message);
+        throw error;
+      });
+      if (payout.localAmount !== undefined && !meetsPreviewPayoutMinimum(corridor, payout.localAmount, quote.buyAmountRaw)) {
+        throw new SettlementFailure("Textile quoted a rate below the amount shown to the tester. You can retry this payout.");
+      }
       const takerPaysRaw = BigInt(quote.takerPaysRaw);
       failureReason = "Could not prepare the atomic payout from the Textile quote.";
       const allowance = await publicClient.readContract({
