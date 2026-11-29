@@ -1,0 +1,284 @@
+import { ConvexError } from "convex/values";
+import { useMemo } from "react";
+import { isAddress } from "viem";
+import type { Doc, Id } from "../../../../../../convex/_generated/dataModel";
+import { validateEvmAddress } from "../../../../../../convex/lib/auth";
+import { WEEK_MS } from "../../../../../../convex/lib/policy";
+import { buildRipioOffRampUrl } from "@/lib/celo-config";
+import type { PreviewState, PreviewSubmission } from "./seed";
+import type { MyWork, NetworkStatus, TesterBackend, TesterTask } from "../tester-backend";
+import { CLAIM_MS, demoRate, patchTask, settleLater, useSnapshot, type Store } from "./store";
+
+// In the preview one browser plays both sides, so unlike Convex the tester may take the sample client's own tasks.
+
+const previewNetwork: NetworkStatus = { status: "ok", countryCode: "BR", observedCountry: "BR" };
+
+function publicTask(task: Doc<"tasks">) {
+  return {
+    _id: task._id,
+    title: task.title,
+    targetUrl: task.targetUrl,
+    targetCountryCode: task.targetCountryCode,
+    corridor: task.corridor,
+    checklistPrompt: task.checklistPrompt,
+    rewardUsdt: task.rewardUsdt,
+    payoutMode: task.payoutMode,
+    proofRequirement: task.proofRequirement,
+    expiresAt: task.expiresAt,
+    createdAt: task.createdAt,
+  };
+}
+
+function taskDetails(state: PreviewState, task: Doc<"tasks">) {
+  return { ...publicTask(task), visibility: task.visibility, status: task.status, ownerPaused: state.policy.paused };
+}
+
+function claimDetails(claim: Doc<"claims">) {
+  return { _id: claim._id, nonce: claim.nonce, expiresAt: claim.expiresAt, status: claim.status };
+}
+
+function payoutDetails(payout: Doc<"payouts">) {
+  return {
+    _id: payout._id,
+    taskId: payout.taskId,
+    submissionId: payout.submissionId,
+    status: payout.status,
+    rewardUsdt: payout.rewardUsdt,
+    localAmount: payout.localAmount,
+    fxRate: payout.fxRate,
+    txHash: payout.txHash,
+    ripioUrl: payout.ripioUrl,
+  };
+}
+
+function testerView(state: PreviewState, task: Doc<"tasks">, claimId?: Id<"claims">): TesterTask {
+  const me = state.me._id;
+  const claim = state.claims.find((entry) => entry._id === task.activeClaimId) ?? null;
+  const activeClaim = claim && (claim._id === claimId || claim.testerId === me)
+    ? claimDetails(claim)
+    : claim?.status === "held" ? { status: "held" as const } : null;
+  const submission = state.submissions
+    .filter((entry) => entry.taskId === task._id && (claimId ? entry.claimId === claimId : entry.testerId === me))
+    .sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
+  const payout = submission ? state.payouts.find((entry) => entry.submissionId === submission._id) : undefined;
+  return {
+    ...taskDetails(state, task),
+    activeClaim,
+    submission,
+    payout: payout ? payoutDetails(payout) : null,
+  };
+}
+
+function myWork(state: PreviewState, now: number): MyWork {
+  const me = state.me._id;
+  const claims = state.claims.flatMap((claim) => {
+    const task = state.tasks.find((entry) => entry._id === claim.taskId);
+    if (claim.testerId !== me || claim.status !== "held" || claim.expiresAt <= now) return [];
+    if (task?.status !== "claimed" || task.activeClaimId !== claim._id) return [];
+    return [{ ...claimDetails(claim), task: taskDetails(state, task) }];
+  });
+  const mine = state.submissions.filter((entry) => entry.testerId === me).sort((a, b) => b.createdAt - a.createdAt);
+  return {
+    claims,
+    submissions: mine.map((submission) => {
+      const task = state.tasks.find((entry) => entry._id === submission.taskId);
+      return { ...submission, task: task ? taskDetails(state, task) : null };
+    }),
+    payouts: mine.flatMap((submission) => {
+      const payout = state.payouts.find((entry) => entry.submissionId === submission._id);
+      return payout ? [payoutDetails(payout)] : [];
+    }),
+  };
+}
+
+function claimCode() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const code = Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => alphabet[byte % alphabet.length]).join("");
+  return `CQ-${code.slice(0, 4)}-${code.slice(4)}`;
+}
+
+function requireHeldClaim(state: PreviewState, claimId: Id<"claims">) {
+  const claim = state.claims.find((entry) => entry._id === claimId);
+  const task = claim && state.tasks.find((entry) => entry._id === claim.taskId);
+  if (!claim || claim.status !== "held" || claim.expiresAt <= Date.now()
+    || task?.status !== "claimed" || task.activeClaimId !== claimId) {
+    throw new ConvexError("This claim is no longer active.");
+  }
+  return { claim, task };
+}
+
+export function createPreviewTesterBackend(store: Store): TesterBackend {
+  return {
+    mode: "preview",
+    useMe: () => useSnapshot(store).me,
+    useNetwork: () => previewNetwork,
+    useOpenTasks(countryCode) {
+      const state = useSnapshot(store);
+      return useMemo(() => {
+        const now = Date.now();
+        if (state.policy.paused) return [];
+        return state.tasks
+          .filter((task) => task.visibility === "public" && task.status === "open" && task.expiresAt > now
+            && (!countryCode || task.targetCountryCode === countryCode))
+          .sort((a, b) => b.createdAt - a.createdAt)
+          .map(publicTask);
+      }, [state, countryCode]);
+    },
+    useTaskById(taskId) {
+      const state = useSnapshot(store);
+      return useMemo(() => {
+        const task = state.tasks.find((entry) => entry._id === taskId);
+        if (!task) return null;
+        const view = testerView(state, task);
+        const ownClaim = view.activeClaim && "nonce" in view.activeClaim;
+        if (task.visibility !== "public" && !ownClaim) return null;
+        // Like getPublicTaskById, someone else's hold is not shown on the public view.
+        return ownClaim ? view : { ...view, activeClaim: null };
+      }, [state, taskId]);
+    },
+    useTaskByLink(linkSecret, access) {
+      const state = useSnapshot(store);
+      const claimId = access?.claimId;
+      return useMemo(() => {
+        const task = state.tasks.find((entry) => entry.linkSecret === linkSecret);
+        return task ? testerView(state, task, claimId) : null;
+      }, [state, linkSecret, claimId]);
+    },
+    useMyWork() {
+      const state = useSnapshot(store);
+      return useMemo(() => myWork(state, Date.now()), [state]);
+    },
+
+    async claimTask({ taskId, linkSecret }) {
+      store.sweep();
+      const state = store.get();
+      const task = state.tasks.find((entry) => taskId ? entry._id === taskId : entry.linkSecret === linkSecret);
+      if (!task || (task.visibility === "link_only" && task.linkSecret !== linkSecret)) {
+        throw new ConvexError("Task not found.");
+      }
+      if (state.policy.paused) throw new ConvexError("Spending is paused for this task.");
+      const now = Date.now();
+      if (task.expiresAt <= now) throw new ConvexError("This task has expired.");
+      if (task.status !== "open") throw new ConvexError("This task is unavailable.");
+
+      const claimId = `demo_claim_${now}` as Id<"claims">;
+      const claim: Doc<"claims"> = {
+        _id: claimId,
+        _creationTime: now,
+        taskId: task._id,
+        testerId: state.me._id,
+        nonce: claimCode(),
+        status: "held",
+        expiresAt: now + CLAIM_MS,
+        createdAt: now,
+      };
+      store.set((current) => ({
+        ...patchTask(current, task._id, { status: "claimed", activeClaimId: claimId }),
+        claims: [claim, ...current.claims],
+      }));
+      // Preview has no guests to tell apart, so there is no claim access token.
+      return { claimId, taskId: task._id, nonce: claim.nonce, expiresAt: claim.expiresAt, claimAccessToken: undefined };
+    },
+
+    async releaseClaim({ claimId }) {
+      const { task } = requireHeldClaim(store.get(), claimId);
+      store.set((current) => ({
+        ...patchTask(current, task._id, {
+          status: task.expiresAt > Date.now() ? "open" : "expired",
+          activeClaimId: undefined,
+        }),
+        claims: current.claims.map((claim) => claim._id === claimId ? { ...claim, status: "released" } : claim),
+      }));
+    },
+
+    // Mirrors convex/submissions.ts submitForClaim, minus the file upload and the signed verification token.
+    async submitVerified(args) {
+      const state = store.get();
+      const { claim, task } = requireHeldClaim(state, args.claimId);
+      const testerWallet = validateEvmAddress(args.testerWallet);
+      const testerHandle = args.testerHandle.trim();
+      const testerNotes = args.testerNotes.trim();
+      if (testerHandle.length < 2) throw new ConvexError("Enter a tester handle of at least two characters.");
+      if (testerNotes.length < 5) throw new ConvexError("Enter at least five characters of tester notes.");
+
+      const now = Date.now();
+      const duplicate = state.submissions.some((entry) => entry.videoSha256 === args.videoSha256);
+      const verdictStatus = duplicate ? "rejected_fraud" : args.verdictStatus;
+      const verdictChecks = duplicate ? [
+        ...args.verdictChecks.filter((check) => check.id !== "duplicate_hash"),
+        {
+          id: "duplicate_hash",
+          label: "Unique evidence artifact (SHA-256 replay protection)",
+          passed: false,
+          severity: "hard" as const,
+          detail: "This video was already submitted.",
+        },
+      ] : args.verdictChecks;
+      const submissionId = `demo_submission_${now}` as Id<"submissions">;
+      const submission: PreviewSubmission = {
+        _id: submissionId,
+        _creationTime: now,
+        taskId: task._id,
+        claimId: claim._id,
+        testerId: claim.testerId,
+        testerHandle,
+        testerWallet,
+        testerNotes,
+        videoStorageId: `demo_video_${now}` as Id<"_storage">,
+        videoMimeType: args.videoMimeType,
+        videoSizeBytes: args.videoSizeBytes,
+        videoDurationSec: args.videoDurationSec,
+        videoSha256: args.videoSha256,
+        countryCode: args.countryCode,
+        asnOrg: args.asnOrg,
+        verdictStatus,
+        verdictChecks,
+        aiSummary: args.aiSummary,
+        createdAt: now,
+        videoUrl: args.previewVideoUrl,
+        screenshotUrl: null,
+      };
+
+      const rejected = verdictStatus === "rejected_fraud" || verdictStatus === "rejected_injection";
+      const taskStatus: Doc<"tasks">["status"] = rejected ? (task.expiresAt > now ? "open" : "expired") : "in_review";
+      const { policy } = state;
+      const reserved = state.payouts
+        .filter((payout) => payout.status !== "failed" && payout.createdAt >= now - WEEK_MS)
+        .reduce((sum, payout) => sum + payout.rewardUsdt, 0);
+      const autoPay = verdictStatus === "approved" && task.payoutMode === "auto" && !policy.paused
+        && !state.payouts.some((payout) => payout.taskId === task._id)
+        && task.rewardUsdt <= policy.maxPerTaskUsdt && policy.allowedCorridors.includes(task.corridor)
+        && reserved + task.rewardUsdt <= policy.weeklyCapUsdt;
+      const payoutId = autoPay ? `demo_payout_${now}` as Id<"payouts"> : null;
+      const localAmount = args.localAmount ?? Math.round(task.rewardUsdt * demoRate(task.corridor) * 100) / 100;
+
+      store.set((current) => ({
+        ...patchTask(current, task._id, { status: taskStatus, activeClaimId: rejected ? undefined : claim._id }),
+        claims: current.claims.map((entry) => entry._id === claim._id ? { ...entry, status: "submitted" } : entry),
+        submissions: [submission, ...current.submissions],
+        payouts: payoutId ? [{
+          _id: payoutId,
+          _creationTime: now,
+          taskId: task._id,
+          submissionId,
+          ownerId: task.ownerId,
+          recipientWallet: testerWallet,
+          corridor: task.corridor,
+          rewardUsdt: task.rewardUsdt,
+          localAmount,
+          fxRate: args.fxRate ?? demoRate(task.corridor),
+          ripioUrl: args.ripioUrl ?? (isAddress(testerWallet) ? buildRipioOffRampUrl({
+            corridor: task.corridor,
+            humanAmount: localAmount.toFixed(2),
+            recipientAddress: testerWallet,
+          }) ?? undefined : undefined),
+          status: "settling",
+          createdAt: now,
+          updatedAt: now,
+        }, ...current.payouts] : current.payouts,
+      }));
+      if (payoutId) settleLater(store, payoutId, task._id);
+      return { submissionId, payoutId, taskStatus, verdictStatus };
+    },
+  };
+}
