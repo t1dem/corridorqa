@@ -23,6 +23,8 @@
     "@altananetwork/sdk": "^1.2.0",
     "@celo/attribution-tags": "^0.7.0",
     "@google/genai": "^3.6.1",
+    "convex": "^1.51.0",
+    "firebase": "^13.4.0",
     "next": "^16.4.6",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
