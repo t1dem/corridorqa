@@ -28,21 +28,29 @@
   opacity: 1;
 }
 
+/*
+ * The player: picture and bar in one card. The page can narrow the picture (--frame-width; it sits centred and
+ * the bar keeps the card's full width for its 44 px targets) and give it the recording's exact shape
+ * (--frame-ratio). Under 260 px the time drops out so the track keeps room.
+ */
 .player {
-  display: grid;
-  gap: 8px;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
   min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
 }
 
-/* The page can narrow the frame (--frame-width) while the controls keep the full width for 44 px targets. */
 .frame {
   position: relative;
-  justify-self: center;
   width: var(--frame-width, 100%);
-  overflow: hidden;
-  border-radius: var(--radius);
+  margin-inline: auto;
+  aspect-ratio: var(--frame-ratio, 9 / 19);
   background: var(--raised);
-  aspect-ratio: 9 / 19;
   cursor: pointer;
 }
 
@@ -53,69 +61,94 @@
   object-fit: cover;
 }
 
-.frame:fullscreen {
-  border-radius: 0;
-  background: #000;
-  aspect-ratio: auto;
+.frame:focus-visible {
+  outline-offset: -2px;
 }
 
-.frame:fullscreen video {
+/* Until it plays: a large button over the picture, so a still reads as a video. */
+.bigPlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.bigPlay > span {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  padding-left: 3px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  backdrop-filter: blur(4px);
+}
+
+.full {
+  border: 0;
+  border-radius: 0;
+  background: #000;
+}
+
+.full .frame {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  aspect-ratio: auto;
+  background: #000;
+}
+
+.full .frame video {
   object-fit: contain;
 }
 
-.controls {
+.bar {
   display: flex;
   align-items: center;
-  gap: 4px;
-  min-width: 0;
-  height: 36px;
+  gap: 8px;
+  padding: 6px;
+  border-top: 1px solid var(--line);
 }
 
 .control {
   display: inline-grid;
   flex: none;
   place-items: center;
-  min-width: 32px;
+  width: 32px;
   height: 32px;
-  padding: 0 6px;
   border: 0;
   border-radius: 6px;
   background: none;
-  color: var(--ink);
+  color: var(--ink-2);
   cursor: pointer;
-  transition: background-color 0.15s var(--ease);
-}
-
-.control:hover {
-  background: var(--hover);
+  transition: background-color 0.15s var(--ease), color 0.15s var(--ease);
 }
 
 .control:active {
   background: var(--press);
 }
 
-.rate {
-  min-width: 40px;
-  color: var(--ink-2);
-  font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 12px;
-}
-
 .clock {
   flex: none;
-  padding: 0 6px 0 2px;
-  color: var(--ink-2);
-  font-family: var(--font-mono), ui-monospace, monospace;
+  color: var(--ink-3);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+@container (max-width: 260px) {
+  .clock {
+    display: none;
+  }
 }
 
 .scrubber {
   position: relative;
   flex: 1;
-  min-width: 60px;
-  height: 32px;
-  margin: 0 6px;
+  min-width: 0;
+  height: 28px;
+  margin: 0 4px;
   cursor: pointer;
   touch-action: none;
 }
@@ -125,63 +158,62 @@
   border-radius: 4px;
 }
 
-.track {
+.track,
+.fill {
   position: absolute;
   top: 50%;
-  right: 0;
   left: 0;
-  height: 3px;
-  overflow: hidden;
+  height: 4px;
   border-radius: 2px;
-  background: var(--line-strong);
   transform: translateY(-50%);
+}
+
+.track {
+  right: 0;
+  background: var(--line-strong);
 }
 
 .fill {
-  position: absolute;
-  inset: 0;
-  background: var(--ink);
-  transform-origin: left;
+  background: var(--ink-2);
 }
 
-/* One tick per step, coloured by its result: pass ink, fail red, unclear amber. */
-.marker {
+/* One dot where each step starts: grey when it passed, red when it failed, amber when unclear. */
+.dot {
   position: absolute;
   top: 50%;
-  width: 3px;
-  height: 11px;
-  margin-left: -1.5px;
-  border-radius: 1px;
-  background: var(--ink-2);
-  transform: translateY(-50%);
-  pointer-events: none;
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink-3);
+  box-shadow: 0 0 0 2px var(--surface);
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  transition: transform 0.15s var(--ease);
 }
 
-.pass { background: var(--ink-2); }
+/* Mice only: a tap would leave the dot stuck large. */
+@media (hover: hover) {
+  .dot:hover {
+    transform: translate(-50%, -50%) scale(1.5);
+  }
+
+  .control:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+}
+
+.pass { background: var(--ink-3); }
 
 .fail { background: var(--bad); }
 
 .unclear { background: var(--attention); }
 
-.thumb {
-  position: absolute;
-  top: 50%;
-  width: 11px;
-  height: 11px;
-  margin-left: -5.5px;
-  border-radius: 50%;
-  background: var(--ink);
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-
 @media (max-width: 760px) {
-  .controls {
-    height: 44px;
-  }
-
   .control {
-    min-width: 44px;
+    width: 44px;
     height: 44px;
   }
 

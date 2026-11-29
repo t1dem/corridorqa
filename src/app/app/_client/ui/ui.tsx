@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
-import { IconCheck, IconDown } from "@/components/icons";
+import Link from "next/link";
+import { IconBack, IconCheck, IconDown } from "@/components/icons";
 import { errorMessage, type Tone } from "../data/format";
 import base from "./base.module.css";
 import form from "./form.module.css";
@@ -60,6 +61,11 @@ export function StateLine({ tone = "neutral", children, aside, className }: {
       {aside ? <span className={base.stateAside}>{aside}</span> : null}
     </p>
   );
+}
+
+/** "Back to the list" above a page title: a chevron and the name of the place it goes to. */
+export function BackLink({ href, children, className }: { href: string; children: ReactNode; className?: string }) {
+  return <Link href={href} className={cx(base.backLink, className)}><IconBack size={16} strokeWidth={2} />{children}</Link>;
 }
 
 /** A block of the exact size of what replaces it, so the page doesn't move when data arrives. */

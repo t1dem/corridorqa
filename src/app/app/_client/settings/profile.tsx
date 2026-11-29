@@ -3,20 +3,19 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { isAddress } from "viem";
 import { IconGitHub, IconGoogle, IconLock, IconSignOut, IconUser } from "@/components/icons";
+import { MARKET_LIST } from "@/components/model";
 import { celoscanAddressUrl, CORRIDOR_TOKENS } from "@/lib/celo-config";
 import { connectBrowserWallet } from "@/lib/firebase";
 import { useBackend, type Me } from "../data/backend";
 import { errorMessage, marketFor } from "../data/format";
 import { formatLocal } from "../data/money";
-import { useCorridorRates } from "../data/live-data";
 import {
   LEVELS, osLabel, PAYMENT_METHODS, TRUSTED_AFTER, useEarnings, useTesterProfile,
   type CountryCode, type DeviceOs, type TesterProfile,
 } from "../data/product";
 import { useTesterBackend } from "../data/tester-backend";
-import type { ThemePref } from "../shell/theme";
-import { THEMES, useThemePref } from "../shell/theme-pref";
-import { buttonClass, Chip, cx, s, Segmented, Skeleton, useAction } from "../ui/ui";
+import { buttonClass, Chip, cx, Dropdown, s, Segmented, Skeleton, useAction } from "../ui/ui";
+import { Email, useHideEmail } from "../ui/private-email";
 import { SettingRow, settingInput, SettingsGroup, type SaveStatus } from "../ui/settings";
 import { useToast } from "../ui/toast";
 import css from "./profile.module.css";
@@ -81,7 +80,7 @@ export function ProfileScreen() {
       <TelegramGroup role={me.activeRole} />
 
       <SettingsGroup title="Account">
-        <ThemeSetting />
+        {me.email ? <HideEmailRow /> : null}
         <SignInRow me={me} />
       </SettingsGroup>
     </div>
@@ -102,7 +101,9 @@ function ClientHead({ me }: { me: Me }) {
       <Avatar me={me} />
       <div className={css.headText}>
         <h1 className={css.h1}>{me.name}</h1>
-        <p className={css.headSub}>{[me.projectName, me.email].filter(Boolean).join(" · ")}</p>
+        <p className={css.headSub}>
+          {me.projectName}{me.projectName && me.email ? " · " : null}{me.email ? <Email value={me.email} /> : null}
+        </p>
       </div>
     </header>
   );
@@ -112,7 +113,6 @@ function ClientHead({ me }: { me: Me }) {
 function TesterHead({ me }: { me: Me }) {
   const profile = useTesterProfile();
   const earnings = useEarnings();
-  const { rates } = useCorridorRates();
   const reputation = profile?.reputation;
   const left = reputation ? Math.max(0, TRUSTED_AFTER - reputation.videosApproved) : 0;
 
@@ -126,13 +126,12 @@ function TesterHead({ me }: { me: Me }) {
             <strong>{LEVELS[reputation.level].label} tester</strong>
             {" · "}{reputation.videosApproved} approved of {reputation.videosSent}
             {earnings && earnings.allTimeUsd > 0
-              ? ` · ${formatLocal(earnings.corridor, earnings.allTimeUsd * rates[earnings.corridor])} earned` : null}
+              ? ` · ${formatLocal(earnings.corridor, earnings.allTimeLocal)} earned` : null}
           </p>
         ) : <Skeleton width={260} height={20} />}
         {reputation && reputation.level === "new" ? (
           <p className={css.headNext}>
             {left === 0 ? "Keep approvals above 80% to reach Trusted" : `${left} more approved ${left === 1 ? "video" : "videos"} to Trusted`}
-            , which opens tasks up to ${LEVELS.trusted.maxRewardUsd.toFixed(2)}.
           </p>
         ) : null}
       </div>
@@ -153,24 +152,18 @@ function ProfileSkeleton() {
   );
 }
 
-/** Saves one field the moment it's committed: no Save buttons, a short "Saved" next to the label. */
+/** Saves one field the moment it's committed: no Save buttons, and nothing to read unless it fails. */
 function useFieldSave() {
   const backend = useBackend();
-  const [status, setStatus] = useState<SaveStatus>({ state: "idle", error: null });
-  const timer = useRef<number | undefined>(undefined);
-
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const [status, setStatus] = useState<SaveStatus>({ error: null });
 
   const save = useCallback(async (patch: () => ProfilePatch | Promise<ProfilePatch>) => {
-    window.clearTimeout(timer.current);
-    setStatus({ state: "saving", error: null });
+    setStatus({ error: null });
     try {
       await backend.updateProfile(await patch());
-      setStatus({ state: "saved", error: null });
-      timer.current = window.setTimeout(() => setStatus({ state: "idle", error: null }), 2000);
       return true;
     } catch (failure) {
-      setStatus({ state: "idle", error: errorMessage(failure) });
+      setStatus({ error: errorMessage(failure) });
       return false;
     }
   }, [backend]);
@@ -225,10 +218,18 @@ function TextSetting({ id, label, hint, value, placeholder, required, type, inpu
   );
 }
 
-type PhoneDraft = Pick<TesterProfile, "os" | "deviceModel" | "carrier" | "paymentMethods" | "languages">;
+type PhoneDraft = Pick<TesterProfile, "os" | "deviceModel" | "carrier" | "paymentMethods" | "languages"> & {
+  countryCode?: CountryCode;
+};
+
+const COUNTRY_OPTIONS = [
+  { value: "" as const, label: "Choose a country" },
+  ...MARKET_LIST.map(({ code, country }) => ({ value: code, label: country })),
+];
 
 function draftOf(profile: TesterProfile | undefined, country: CountryCode | undefined): PhoneDraft {
   return {
+    countryCode: country,
     os: profile?.os ?? "android",
     deviceModel: profile?.deviceModel ?? "",
     carrier: profile?.carrier ?? "",
@@ -244,10 +245,10 @@ function draftOf(profile: TesterProfile | undefined, country: CountryCode | unde
 function PhoneGroup({ me }: { me: Me }) {
   const backend = useTesterBackend();
   const profile = useTesterProfile();
-  const country = me.countryCode ?? undefined;
+  const savedCountry = me.countryCode ?? undefined;
   const action = useAction();
   const toast = useToast();
-  const [draft, setDraft] = useState<PhoneDraft>(() => draftOf(profile, country));
+  const [draft, setDraft] = useState<PhoneDraft>(() => draftOf(profile, savedCountry));
   const [saved, setSaved] = useState<PhoneDraft>(draft);
   const loaded = useRef(Boolean(profile));
 
@@ -255,11 +256,12 @@ function PhoneGroup({ me }: { me: Me }) {
   useEffect(() => {
     if (!profile || loaded.current) return;
     loaded.current = true;
-    const next = draftOf(profile, country);
+    const next = draftOf(profile, savedCountry);
     setDraft(next);
     setSaved(next);
-  }, [profile, country]);
+  }, [profile, savedCountry]);
 
+  const country = draft.countryCode;
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
   const set = <Key extends keyof PhoneDraft>(key: Key, value: PhoneDraft[Key]) => setDraft((current) => ({ ...current, [key]: value }));
   const toggle = (key: "paymentMethods" | "languages", value: string) => set(key,
@@ -269,7 +271,19 @@ function PhoneGroup({ me }: { me: Me }) {
 
   return (
     <SettingsGroup title="Phone and payments">
-      <SettingRow label="Phone" hint="Tasks that need an iPhone or Android match on this.">
+      <SettingRow label="Country" htmlFor="tester-country">
+        <Dropdown id="tester-country" label="Country" value={country ?? ""} options={COUNTRY_OPTIONS}
+          onChange={(value) => {
+            const next = value || undefined;
+            setDraft((current) => ({
+              ...current,
+              countryCode: next,
+              paymentMethods: next ? current.paymentMethods.filter((method) => PAYMENT_METHODS[next].includes(method)) : [],
+              languages: !current.countryCode && next ? [LANGUAGES[next][0]] : current.languages,
+            }));
+          }} />
+      </SettingRow>
+      <SettingRow label="Phone">
         <Segmented label="Phone system" value={draft.os} options={OS_OPTIONS} onChange={(os) => set("os", os)} />
       </SettingRow>
       <SettingRow label="Model" htmlFor="phone-model">
@@ -280,7 +294,7 @@ function PhoneGroup({ me }: { me: Me }) {
         <input id="phone-carrier" className={cx(s.input, settingInput)} placeholder={country === "BR" ? "Vivo" : "Your mobile network"}
           value={draft.carrier} onChange={(event) => set("carrier", event.target.value)} />
       </SettingRow>
-      <SettingRow label="I can pay with" hint={country ? `Methods used in ${countryName(country)}.` : "Set your country first."}>
+      <SettingRow label="I can pay with" hint={country ? undefined : "Set your country first."}>
         <span className={css.chips}>
           {methods.map((method) => (
             <Chip key={method} selected={draft.paymentMethods.includes(method)} onClick={() => toggle("paymentMethods", method)}>{method}</Chip>
@@ -300,7 +314,7 @@ function PhoneGroup({ me }: { me: Me }) {
           <span className={css.saveButtons}>
             <button type="button" className={buttonClass("quiet", "small")} disabled={action.pending}
               onClick={() => { setDraft(saved); action.setError(null); }}>Undo</button>
-            <button type="button" className={buttonClass("primary", "small")} disabled={action.pending || !dirty}
+            <button type="button" className={buttonClass("primary", "small")} disabled={action.pending || !dirty || !country}
               onClick={() => void action.run(async () => {
                 await backend.updateTesterProfile({ ...draft, deviceModel: draft.deviceModel.trim(), carrier: draft.carrier.trim() });
                 setSaved(draft);
@@ -385,15 +399,6 @@ function TelegramGroup({ role }: { role: Role }) {
   );
 }
 
-function ThemeSetting() {
-  const [theme, choose] = useThemePref();
-  return (
-    <SettingRow label="Theme" hint="On this device.">
-      <Segmented<ThemePref> label="Theme" value={theme} options={THEMES} onChange={choose} />
-    </SettingRow>
-  );
-}
-
 function WalletSetting({ me }: { me: Me }) {
   const { status, save } = useFieldSave();
   const [connecting, setConnecting] = useState(false);
@@ -420,13 +425,24 @@ function WalletSetting({ me }: { me: Me }) {
     <SettingRow label="Wallet" htmlFor="payout-address" status={status}
       hint={current ? (
         <>Every payment goes here, on Celo. <a className={s.textLink} href={celoscanAddressUrl(current)} target="_blank" rel="noreferrer">CeloScan</a></>
-      ) : "Your Celo address. Filled in each time you send a video."}>
+      ) : "Your Celo address."}>
       <input id="payout-address" className={cx(s.input, settingInput, s.mono)} value={field.draft} placeholder="0x…"
         autoComplete="off" spellCheck={false} onChange={(event) => field.setDraft(event.target.value)}
         onBlur={field.commit} onKeyDown={field.onKeyDown} />
       <button type="button" className={buttonClass("secondary", "small")} disabled={connecting} onClick={connect}>
         {connecting ? "Connecting…" : "Connect"}
       </button>
+    </SettingRow>
+  );
+}
+
+/** Blurs the address everywhere it shows, for screenshots and screen sharing. Kept in this browser only. */
+function HideEmailRow() {
+  const [hidden, setHidden] = useHideEmail();
+  return (
+    <SettingRow label="Hide email" htmlFor="hide-email" hint="Blurs it on screen, for screenshots and screen sharing.">
+      <input id="hide-email" type="checkbox" role="switch" className={css.switch} checked={hidden}
+        onChange={(event) => setHidden(event.target.checked)} />
     </SettingRow>
   );
 }
@@ -439,7 +455,8 @@ function SignInRow({ me }: { me: Me }) {
   return (
     <SettingRow icon={preview ? <IconUser size={16} /> : PROVIDER[me.authProvider].icon}
       label={preview ? "Sample account" : `Signed in with ${PROVIDER[me.authProvider].name}`}
-      hint={action.error ?? me.email}>
+      hint={action.error ?? (me.email ? <Email value={me.email} /> : undefined)}>
+      {/* Red like the same action in the account menu, icon included. */}
       <button type="button" className={buttonClass("danger", "small")} disabled={action.pending}
         onClick={() => void action.run(() => backend.signOut())}>
         <IconSignOut size={15} />

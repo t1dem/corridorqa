@@ -255,9 +255,9 @@
   border-color: var(--line-strong);
 }
 
+/* Open: one step lighter, no ring. The list under it already shows it is open. */
 .dropdownTrigger[aria-expanded="true"] {
-  border-color: var(--ink);
-  box-shadow: 0 0 0 3px var(--hover);
+  border-color: var(--line-strong);
 }
 
 .dropdownValue {
@@ -295,9 +295,9 @@
   padding: 4px;
   overflow-y: auto;
   list-style: none;
-  border: 1px solid var(--line);
+  /* Like the account menu: one hairline from --pop, no border on top of it. */
   border-radius: 10px;
-  background: var(--surface);
+  background: var(--raised);
   box-shadow: var(--pop);
   animation: menuIn 0.16s var(--ease);
 }
@@ -314,7 +314,7 @@
 }
 
 .dropdownOptionActive {
-  background: var(--raised);
+  background: var(--hover);
 }
 
 .dropdownCheck {

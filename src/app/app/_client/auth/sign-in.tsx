@@ -90,8 +90,7 @@ export function SignIn({ onPreview }: { onPreview(): void }) {
           <div>
             <h1 className={css.authTitle}>{TITLES[mode]}</h1>
             <p className={s.lede}>
-              Post a link to your site. A tester in Brazil, Nigeria, Indonesia, Colombia or Argentina
-              records it on their phone, and you pay them in local currency.
+              Real people in Brazil, Nigeria, Indonesia, Colombia and Argentina test your site on their phones.
             </p>
           </div>
 
@@ -154,6 +153,11 @@ export function SignIn({ onPreview }: { onPreview(): void }) {
                 </>
               )}
             </p>
+            {ready ? (
+              <p className={css.authSwitch}>
+                <button type="button" className={s.textLink} onClick={onPreview}>Try the demo, no account</button>
+              </p>
+            ) : null}
           </div>
         </div>
       </section>

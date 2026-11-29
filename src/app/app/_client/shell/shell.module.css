@@ -79,15 +79,47 @@
 .topEnd {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   margin-left: auto;
+}
+
+/* Everything on the right of the bar is 32 px tall, so the chip, the button, Balance and the avatar line up. */
+.topEnd .newCheck {
+  min-height: 32px;
+  margin-right: 4px;
+  padding: 0 12px 0 10px;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.iconLink {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  color: var(--ink-2);
+  transition: background-color 0.15s var(--ease), color 0.15s var(--ease);
+}
+
+/* Touch screens keep :hover after a tap, so the highlight is for mice only. */
+@media (hover: hover) {
+  .iconLink:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+}
+
+.iconLinkActive {
+  background: var(--press);
+  color: var(--ink);
 }
 
 .previewChip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
+  height: 32px;
   padding: 0 10px;
   border: 1px dashed var(--line-strong);
   border-radius: 999px;
@@ -115,13 +147,13 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   overflow: hidden;
   border-radius: 50%;
   background: var(--raised);
   color: var(--ink);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -219,37 +251,65 @@ button.avatarButton:hover .avatar {
   opacity: 0.45;
 }
 
-/* Theme: three small options on one line, so it takes one row of the menu, not three. */
+/* Theme: the label like any other row, and three icon buttons in one track on the right. */
 .menuTheme {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 12px;
   min-height: 34px;
   padding: 0 4px 0 8px;
+  font-size: 14px;
 }
 
-.menuTheme > svg {
-  flex: none;
+.menuThemeLabel {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.menuThemeLabel svg {
   color: var(--ink-3);
 }
 
+/*
+ * Three icons on a quiet track; the chosen one sits on a thumb shaped like a hovered menu row, and the thumb
+ * slides to the next choice and settles without overshooting the track. --i is the chosen index, --w one option's width.
+ */
 .menuThemeOptions {
+  --w: 30px;
+  position: relative;
   display: flex;
-  flex: 1;
   gap: 2px;
   padding: 2px;
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.menuThemeThumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: var(--w);
+  height: calc(100% - 4px);
   border-radius: 6px;
   background: var(--hover);
+  transform: translateX(calc(var(--i, 0) * (var(--w) + 2px)));
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .menuThemeOption {
-  flex: 1;
-  height: 26px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--w);
+  height: 24px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 6px;
   background: none;
-  color: var(--ink-2);
-  font-size: 12.5px;
+  color: var(--ink-3);
+  cursor: pointer;
+  transition: color 0.2s var(--ease);
 }
 
 .menuThemeOption:hover,
@@ -259,9 +319,7 @@ button.avatarButton:hover .avatar {
 }
 
 .menuThemeOn {
-  background: var(--surface);
   color: var(--ink);
-  font-weight: 500;
 }
 
 .menuItemDanger,
@@ -302,9 +360,12 @@ button.avatarButton:hover .avatar {
     min-height: 44px;
   }
 
+  .menuThemeOptions {
+    --w: 44px;
+  }
+
   .menuThemeOption {
     height: 36px;
-    font-size: 14px;
   }
 
   .topInner {
@@ -317,9 +378,26 @@ button.avatarButton:hover .avatar {
     display: none;
   }
 
-  .newCheck {
+  .topEnd .newCheck {
     width: 44px;
+    min-height: 44px;
+    margin-right: 0;
     padding: 0;
+  }
+
+  .iconLink {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* The 44 px targets carry their own space; a wider gap pushes the bar past 390 px. */
+  .topEnd {
+    gap: 0;
+  }
+
+  /* With no gap a lit square would touch New check; the page title already says where you are. */
+  .iconLinkActive {
+    background: none;
   }
 
   .newCheck span {

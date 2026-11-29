@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { BrandMark, IconContrast, IconGear, IconPlus, IconSignOut, IconSwap, IconWallet } from "@/components/icons";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { BrandMark, IconContrast, IconGear, IconMonitor, IconMoon, IconPlus, IconSignOut, IconSun, IconSwap, IconWallet } from "@/components/icons";
 import { useAuth } from "@/components/providers/AppProviders";
 import { LiveBackendProvider, useBackend, type Me } from "../data/backend";
 import { errorMessage } from "../data/format";
@@ -14,6 +14,7 @@ import { SignIn } from "../auth/sign-in";
 import { LiveTesterProvider, useTesterBackend } from "../data/tester-backend";
 import { applyTheme, watchSystemTheme } from "./theme";
 import { THEMES, useThemePref } from "./theme-pref";
+import { Email } from "../ui/private-email";
 import { needsYou } from "../client/checks-model";
 import { ToastProvider } from "../ui/toast";
 import { buttonClass, cx, PageState, s, useAction } from "../ui/ui";
@@ -51,6 +52,15 @@ export function ClientShell({ children }: { children: ReactNode }) {
     window.localStorage.setItem(PREVIEW_FLAG, "1");
     setChosen(true);
   }, []);
+
+  // /app?demo opens the sample workspace straight away: a link that works on a phone with no account.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("demo")) return;
+    url.searchParams.delete("demo");
+    window.history.replaceState(null, "", url);
+    enterPreview();
+  }, [enterPreview]);
 
   const exitPreview = useCallback(() => {
     window.localStorage.removeItem(PREVIEW_FLAG);
@@ -100,10 +110,12 @@ function WorkspaceError({ message, onSignOut }: { message: string; onSignOut(): 
   );
 }
 
+const THEME_ICON = { dark: IconMoon, light: IconSun, system: IconMonitor };
+
 const NAV: Record<Role, { href: string; label: string; icon: ReactNode }[]> = {
+  // Balance is an icon beside the avatar, not a tab: it's visited rarely, and Checks is where the work is.
   client: [
     { href: "/app", label: "Checks", icon: <IconGrid /> },
-    { href: "/app/wallet", label: "Balance", icon: <IconWallet size={20} /> },
   ],
   tester: [
     { href: "/app/tester", label: "Tasks", icon: <IconSearch /> },
@@ -189,7 +201,7 @@ function AccountMenu({ me, role, onExitPreview }: { me: Me; role: Role; onExitPr
         <div className={css.menu} role="menu">
           <div className={css.menuWho}>
             <strong>{me.name}</strong>
-            <span>{me.email}</span>
+            <Email value={me.email} />
           </div>
           <div className={css.menuSep} />
           <Link href="/app/profile" role="menuitem" className={css.menuItem}>
@@ -200,15 +212,21 @@ function AccountMenu({ me, role, onExitPreview }: { me: Me; role: Role; onExitPr
             <IconSwap size={16} />{other === "tester" ? "Switch to tester" : "Switch to client"}
           </button>
           <div className={css.menuTheme} role="group" aria-label="Theme">
-            <IconContrast size={16} />
-            <span className={css.menuThemeOptions}>
-              {THEMES.map((option) => (
-                <button key={option.value} type="button" role="menuitemradio" aria-checked={theme === option.value}
-                  className={cx(css.menuThemeOption, theme === option.value && css.menuThemeOn)}
-                  onClick={() => chooseTheme(option.value)}>
-                  {option.label}
-                </button>
-              ))}
+            <span className={css.menuThemeLabel}><IconContrast size={16} />Theme</span>
+            <span className={css.menuThemeOptions}
+              style={{ "--i": Math.max(0, THEMES.findIndex((option) => option.value === theme)) } as CSSProperties}>
+              <span className={css.menuThemeThumb} aria-hidden />
+              {THEMES.map((option) => {
+                const Icon = THEME_ICON[option.value];
+                return (
+                  <button key={option.value} type="button" role="menuitemradio" aria-checked={theme === option.value}
+                    aria-label={option.label} title={option.label}
+                    className={cx(css.menuThemeOption, theme === option.value && css.menuThemeOn)}
+                    onClick={() => chooseTheme(option.value)}>
+                    <Icon size={15} />
+                  </button>
+                );
+              })}
             </span>
           </div>
           <div className={css.menuSep} />
@@ -257,7 +275,7 @@ function Workspace({ children, onExitPreview }: { children: ReactNode; onExitPre
   const detail = /^\/app\/(tasks|tester\/tasks)\/|^\/app\/new$/.test(pathname);
 
   return (
-    <div className={cx(css.app, detail && css.detail)}>
+    <div className={cx(css.app, (detail || nav.length < 2) && css.detail)}>
       <header className={css.top}>
         <div className={css.topInner}>
           <Link href={ROLE_HOME[role]} className={css.brand}>
@@ -283,8 +301,14 @@ function Workspace({ children, onExitPreview }: { children: ReactNode; onExitPre
             ) : null}
             {role === "client" && pathname !== "/app/new" ? (
               <Link href="/app/new" className={buttonClass("primary", "medium", css.newCheck)} aria-label="New check">
-                <IconPlus size={16} strokeWidth={2} />
+                <IconPlus size={15} strokeWidth={2.25} />
                 <span>New check</span>
+              </Link>
+            ) : null}
+            {role === "client" ? (
+              <Link href="/app/wallet" className={cx(css.iconLink, pathname.startsWith("/app/wallet") && css.iconLinkActive)}
+                aria-label="Balance" title="Balance" aria-current={pathname.startsWith("/app/wallet") ? "page" : undefined}>
+                <IconWallet size={18} />
               </Link>
             ) : null}
             {me ? <AccountMenu me={me} role={role} onExitPreview={onExitPreview} />

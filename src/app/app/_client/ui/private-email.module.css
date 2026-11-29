@@ -1,0 +1,9 @@
+.email {
+  transition: filter 0.2s var(--ease);
+}
+
+/* Blurred enough that a screenshot can't be read back, and not selectable, so copy-paste can't leak it either. */
+.hidden {
+  filter: blur(5px);
+  user-select: none;
+}

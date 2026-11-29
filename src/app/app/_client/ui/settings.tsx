@@ -1,7 +1,6 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { IconCheck } from "@/components/icons";
 import { cx } from "./ui";
 import css from "./settings.module.css";
 
@@ -17,9 +16,10 @@ export function SettingsGroup({ title, children }: { title: string; children: Re
   );
 }
 
-export type SaveStatus = { state: "idle" | "saving" | "saved"; error: string | null };
+/** Fields save silently; only a failed save says something, in place of the hint. */
+export type SaveStatus = { error: string | null };
 
-/** One row: what the setting is on the left, the control on the right. Save state shows next to the label. */
+/** One row: what the setting is on the left, the control on the right. */
 export function SettingRow({ icon, label, hint, htmlFor, status, children }: {
   icon?: ReactNode;
   label: string;
@@ -34,9 +34,6 @@ export function SettingRow({ icon, label, hint, htmlFor, status, children }: {
       <div className={css.setText}>
         <div className={css.setLabelLine}>
           {htmlFor ? <label className={css.setLabel} htmlFor={htmlFor}>{label}</label> : <span className={css.setLabel}>{label}</span>}
-          <span className={cx(css.setStatus, status?.state === "saved" && css.setStatusOk)} role="status">
-            {status?.state === "saving" ? "Saving…" : status?.state === "saved" ? <><IconCheck size={13} strokeWidth={2.4} />Saved</> : null}
-          </span>
         </div>
         {status?.error ? <p className={css.setError} role="alert">{status.error}</p>
           : hint ? <p className={css.setHint}>{hint}</p> : null}

@@ -30,10 +30,6 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 320px);
 }
 
-.setRow + .setRow {
-  border-top: 1px solid var(--line);
-}
-
 .setText {
   min-width: 0;
 }
@@ -58,18 +54,6 @@
   font-size: 14px;
   font-weight: 500;
   color: var(--ink);
-}
-
-.setStatus {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  color: var(--ink-3);
-  font-size: 12.5px;
-}
-
-.setStatusOk {
-  color: var(--money);
 }
 
 .setHint,
