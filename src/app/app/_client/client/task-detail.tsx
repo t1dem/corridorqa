@@ -112,9 +112,13 @@ function Report({ task, detail }: { task: TaskBase; detail: TaskDetail | undefin
   // Proofs only earn space when one of them didn't pass.
   const doubtful = shown && shown.verdictStatus !== "pending"
     ? proofsOf(shown, task.activeClaim?.nonce).filter((proof) => proof.passed !== true) : [];
-  const payoutFailed = detail?.payout?.status === "failed";
+  const payout = detail?.payout ?? null;
+  const payoutFailed = payout?.status === "failed";
+  const paymentSubmission = payout
+    ? submissions.find((entry) => entry._id === payout.submissionId) ?? null
+    : waitingSubmission;
   const payment = detail ? (
-    <PaymentBlock task={task} submission={shown} payout={detail.payout} approving={approving}
+    <PaymentBlock task={task} submission={paymentSubmission} payout={detail.payout} approving={approving}
       preview={backend.mode === "preview"} rate={rates[task.corridor]} />
   ) : null;
 
@@ -211,7 +215,7 @@ function Report({ task, detail }: { task: TaskBase; detail: TaskDetail | undefin
 
         {payoutFailed ? null : detail ? payment : <Skeleton height={96} />}
 
-        {waiting && waitingSubmission ? (
+        {waiting && waitingSubmission && shown?._id === waitingSubmission._id ? (
           <DecisionBar reward={task.rewardUsdt} onDecide={(choice, note) => void decision.decide(choice, note)} />
         ) : null}
       </div>
