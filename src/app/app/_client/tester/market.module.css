@@ -1,0 +1,141 @@
+/* Tester task list: what you earn in your money, big, and one line on what the task is. */
+
+.lede {
+  margin: -16px 0 24px;
+  color: var(--ink-2);
+}
+
+.warn {
+  margin: -8px 0 24px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+}
+
+.list {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.task {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-height: 76px;
+  padding: 14px 20px;
+  transition: background-color 0.15s var(--ease);
+}
+
+.task + .task {
+  border-top: 1px solid var(--line);
+}
+
+.task:hover {
+  background: var(--hover);
+}
+
+.taskMain {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+}
+
+.taskTitle {
+  font-size: 15.5px;
+  font-weight: 600;
+}
+
+.taskMeta {
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pay {
+  display: grid;
+  flex: none;
+  justify-items: end;
+}
+
+.payLocal {
+  color: var(--ok);
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.payUsd {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.arrow {
+  flex: none;
+  color: var(--ink-3);
+  transition: transform 0.2s var(--ease), color 0.2s var(--ease);
+}
+
+.task:hover .arrow {
+  color: var(--ink);
+  transform: translateX(3px);
+}
+
+.foot {
+  margin-top: 12px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.gate {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  max-width: 560px;
+  margin: 48px auto 0;
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+}
+
+.gate h1 {
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.gate p {
+  color: var(--ink-2);
+}
+
+.gate button {
+  margin-top: 4px;
+}
+
+@media (max-width: 760px) {
+  .task {
+    align-items: flex-start;
+    gap: 12px;
+    padding: 14px 16px;
+  }
+
+  .taskMeta {
+    white-space: normal;
+  }
+
+  .arrow {
+    display: none;
+  }
+
+  .gate {
+    margin-top: 16px;
+    padding: 20px;
+  }
+}

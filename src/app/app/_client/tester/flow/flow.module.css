@@ -1,0 +1,280 @@
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ---------- Tester: task flow ---------- */
+
+.flow {
+  display: grid;
+  gap: 24px;
+}
+
+.stepper {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stepItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-top: 10px;
+  border-top: 3px solid var(--line);
+  color: var(--ink-3);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.stepCurrent {
+  border-top-color: var(--ink);
+  color: var(--ink);
+}
+
+.stepDone {
+  border-top-color: var(--ok);
+  color: var(--ink-2);
+}
+
+.stepDot {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--sunk);
+  font-size: 12px;
+}
+
+.stepCurrent .stepDot {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.stepDone .stepDot {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.stepLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flowHead {
+  min-width: 0;
+}
+
+.flowHead h1 {
+  overflow-wrap: anywhere;
+}
+
+.flowGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-areas: "main aside";
+  align-items: start;
+  gap: 24px;
+}
+
+.flowMain {
+  grid-area: main;
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+
+.flowAside {
+  grid-area: aside;
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+
+.rewardCard {
+  display: grid;
+  gap: 6px;
+}
+
+.rewardCard ul {
+  margin-top: 10px;
+}
+
+.rewardCard ul li > span:last-child {
+  white-space: normal;
+}
+
+.howList {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding-left: 22px;
+  list-style: decimal;
+}
+
+.inputRow {
+  display: flex;
+  gap: 8px;
+}
+
+.inputRow input {
+  min-width: 0;
+}
+
+.howList li::marker {
+  color: var(--ink-3);
+  font-weight: 600;
+}
+
+.btnLarge {
+  min-height: 52px;
+  font-size: 16px;
+}
+
+.codeBox {
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.dropzone {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 28px 18px;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--raised);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.25s var(--ease), background 0.25s var(--ease);
+}
+
+.dropzone:hover {
+  border-color: var(--ink-3);
+  background: var(--surface);
+}
+
+.dropzone:has(input:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.dropzone svg {
+  margin-bottom: 4px;
+}
+
+.pickedVideo {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+
+.pickedFrame {
+  margin: 6px;
+}
+
+.fileBtn {
+  justify-self: start;
+  cursor: pointer;
+}
+
+.prefixInput {
+  position: relative;
+}
+
+.prefixInput > span {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  color: var(--ink-3);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.prefixInput input {
+  padding-left: 30px;
+}
+
+.resultHead {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.resultIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+
+.result_ok .resultIcon { background: var(--ok-soft); color: var(--ok); }
+
+.result_attention .resultIcon { background: var(--warn-soft); color: var(--warn); }
+
+.result_bad .resultIcon { background: var(--bad-soft); color: var(--bad); }
+
+.resultTitle {
+  font-size: 22px;
+  line-height: 1.25;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.resultPay {
+  display: grid;
+  gap: 4px;
+  padding: 16px 18px;
+  border-radius: var(--radius-sm);
+  background: var(--sunk);
+}
+
+@media (max-width: 960px) {
+  .flowGrid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "aside" "main";
+  }
+
+  .flowGridWorking {
+    grid-template-areas: "main" "aside";
+  }
+}
+
+@media (max-width: 760px) {
+  .stepper {
+    gap: 6px;
+  }
+
+  .stepItem {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    font-size: 12px;
+  }
+
+  .pickedVideo {
+    grid-template-columns: 112px minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .inputRow {
+    flex-direction: column;
+  }
+}

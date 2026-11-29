@@ -1,0 +1,312 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { isAddress } from "viem";
+import { useAuth } from "@/components/providers/AppProviders";
+import { connectBrowserWallet } from "@/lib/firebase";
+import { getVerifiedSubmissionFields, MAX_VIDEO_BYTES, MAX_VIDEO_DURATION_SEC, MIN_VIDEO_DURATION_SEC, TESTER_VERIFICATION_HEADER, VIDEO_MIME_TYPES } from "@/lib/tester-verification";
+import { errorMessage } from "../../data/format";
+import { useTesterBackend, type TesterTask } from "../../data/tester-backend";
+import { cx, Field, s } from "../../ui/ui";
+import css from "./flow.module.css";
+import type { PickedVideo } from "./claim";
+import { IconRecord, PREVIEW_INLINE_BYTES, SAMPLE_VIDEO, type HeldClaim, type LastRun, type VerifyResponse } from "./shared";
+
+function readDuration(url: string) {
+  return new Promise<number>((resolve) => {
+    const video = document.createElement("video");
+    let settled = false;
+    const done = (value: number) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      video.removeAttribute("src");
+      video.load();
+      resolve(value);
+    };
+    const timer = window.setTimeout(() => done(Number.NaN), 10_000);
+    video.preload = "metadata";
+    video.muted = true;
+    video.onloadedmetadata = () => {
+      if (Number.isFinite(video.duration)) return done(video.duration);
+      // WebM from MediaRecorder reports Infinity until the player seeks to the end.
+      video.ondurationchange = () => { if (Number.isFinite(video.duration)) done(video.duration); };
+      video.currentTime = Number.MAX_SAFE_INTEGER;
+    };
+    video.onerror = () => done(Number.NaN);
+    video.src = url;
+  });
+}
+
+async function inspectVideo(file: File, sample: boolean): Promise<PickedVideo> {
+  if (!VIDEO_MIME_TYPES.has(file.type)) throw new Error("Use an MP4, WebM or MOV video.");
+  if (file.size > MAX_VIDEO_BYTES) {
+    throw new Error(`This video is ${(file.size / 1024 / 1024).toFixed(1)} MB. The limit is 25 MB, so record a shorter clip.`);
+  }
+  const url = URL.createObjectURL(file);
+  const duration = await readDuration(url);
+  if (!Number.isFinite(duration)) {
+    URL.revokeObjectURL(url);
+    throw new Error("Couldn’t read the length of this video. Try another file.");
+  }
+  if (duration < MIN_VIDEO_DURATION_SEC || duration > MAX_VIDEO_DURATION_SEC) {
+    URL.revokeObjectURL(url);
+    throw new Error(`This video is ${Math.round(duration)} s long. It has to be between 3 and 60 seconds.`);
+  }
+  return { file, url, duration: Math.round(duration * 100) / 100, sample };
+}
+
+function fileSize(bytes: number) {
+  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function readAsDataUrl(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Read failed."));
+    reader.onerror = () => reject(new Error("Couldn’t read the video."));
+    reader.readAsDataURL(file);
+  });
+}
+
+const FIELD_NAMES: Record<string, string> = {
+  testerWallet: "Payout wallet",
+  testerNotes: "Your note",
+  videoDurationSec: "Video length",
+  missionExpiresAt: "Hold",
+};
+
+async function verifyError(response: Response) {
+  const body = await response.json().catch(() => null) as { error?: string; issues?: Record<string, string[] | undefined> } | null;
+  const issue = Object.entries(body?.issues ?? {}).find(([, messages]) => messages?.length);
+  if (issue) return `${FIELD_NAMES[issue[0]] ?? issue[0]}: ${issue[1]?.[0]}`;
+  return body?.error ?? `The video check failed (HTTP ${response.status}). Try again.`;
+}
+
+type Phase = "idle" | "verifying" | "uploading";
+
+export function UploadCard({ task, claim, linkSecret, claimAccessToken, onPicked, onDone }: {
+  task: TesterTask;
+  claim: HeldClaim;
+  linkSecret?: string;
+  claimAccessToken?: string;
+  onPicked(picked: boolean): void;
+  onDone(run: LastRun): void;
+}) {
+  const backend = useTesterBackend();
+  const auth = useAuth();
+  const me = backend.useMe();
+  const [video, setVideo] = useState<PickedVideo | null>(null);
+  const [pickError, setPickError] = useState<string | null>(null);
+  const [loadingSample, setLoadingSample] = useState(false);
+  const [notes, setNotes] = useState("");
+  const [wallet, setWallet] = useState("");
+  const [handle, setHandle] = useState("");
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [walletError, setWalletError] = useState<string | null>(null);
+  const filled = useRef(false);
+
+  // Fill wallet and handle from the profile once it loads; never overwrite what the tester typed.
+  useEffect(() => {
+    if (!me || filled.current) return;
+    filled.current = true;
+    if (me.payoutAddress) setWallet((current) => current || me.payoutAddress || "");
+    const contact = me.contactHandle?.replace(/^@/, "");
+    if (contact) setHandle((current) => current || contact);
+  }, [me]);
+
+  async function pick(file: File, sample = false) {
+    setPickError(null);
+    setError(null);
+    try {
+      const next = await inspectVideo(file, sample);
+      if (video) URL.revokeObjectURL(video.url);
+      setVideo(next);
+      onPicked(true);
+    } catch (failure) {
+      setPickError(errorMessage(failure));
+    }
+  }
+
+  async function loadSample() {
+    setLoadingSample(true);
+    try {
+      const response = await fetch(SAMPLE_VIDEO);
+      if (!response.ok) throw new Error("The sample recording didn’t load.");
+      const blob = await response.blob();
+      await pick(new File([blob], "feira-boa-checkout.mp4", { type: "video/mp4" }), true);
+    } catch (failure) {
+      setPickError(errorMessage(failure));
+    } finally {
+      setLoadingSample(false);
+    }
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!video) {
+      setError("Add your screen recording first.");
+      return;
+    }
+    setError(null);
+    setPhase("verifying");
+    try {
+      const testerWallet = wallet.trim();
+      const testerNotes = notes.trim();
+      const testerHandle = handle.trim().replace(/^@/, "");
+      if (!isAddress(testerWallet)) throw new Error("Enter your payout wallet: an address that starts with 0x.");
+      if (testerNotes.length < 5) throw new Error("Write a short note about what you saw (at least 5 characters).");
+      if (testerHandle.length < 2) throw new Error("Enter your handle (at least 2 characters).");
+
+      const form = new FormData();
+      form.set("video", video.file);
+      form.set("missionNonce", claim.nonce);
+      form.set("missionExpiresAt", new Date(claim.expiresAt).toISOString());
+      form.set("expectedCountryCode", task.targetCountryCode);
+      form.set("targetUrl", task.targetUrl);
+      form.set("checklistPrompt", task.checklistPrompt);
+      form.set("corridor", task.corridor);
+      form.set("rewardUsdt", String(task.rewardUsdt));
+      form.set("testerWallet", testerWallet);
+      form.set("testerNotes", testerNotes);
+      form.set("videoDurationSec", String(video.duration));
+      const headers = new Headers();
+      if (backend.mode === "live") {
+        form.set("claimId", claim._id);
+        if (claimAccessToken) form.set("claimAccessToken", claimAccessToken);
+        if (auth.firebaseUser) headers.set("Authorization", `Bearer ${await auth.firebaseUser.getIdToken()}`);
+      } else {
+        // Preview claims exist only in this browser; the server checks the video unsigned, from the form fields.
+        form.set("mode", "preview");
+      }
+
+      const response = await fetch("/api/tester/verify", { method: "POST", body: form, headers });
+      if (!response.ok) throw new Error(await verifyError(response));
+      const verification = await response.json() as VerifyResponse;
+      if (!verification.hygiene.valid) {
+        throw new Error(`This payout wallet can’t receive payments: ${verification.hygiene.blockedReason ?? "use your own personal wallet"}.`);
+      }
+      const verificationToken = response.headers.get(TESTER_VERIFICATION_HEADER);
+      if (backend.mode === "live" && !verificationToken) {
+        throw new Error("The server checked the video but can’t sign the result (video verification is not configured).");
+      }
+
+      setPhase("uploading");
+      const previewVideoUrl = backend.mode === "live" ? ""
+        : video.sample ? SAMPLE_VIDEO
+          : video.file.size <= PREVIEW_INLINE_BYTES ? await readAsDataUrl(video.file) : video.url;
+      const fields = getVerifiedSubmissionFields(verification.verdict, verification.fxPreview, verification.ripioUrl);
+      const outcome = await backend.submitVerified({
+        claimId: claim._id,
+        linkSecret,
+        claimAccessToken,
+        testerHandle,
+        testerWallet,
+        testerNotes,
+        videoMimeType: verification.videoMimeType,
+        videoSizeBytes: verification.videoSizeBytes,
+        videoDurationSec: video.duration,
+        videoSha256: verification.videoSha256,
+        countryCode: verification.countryCode ?? undefined,
+        asnOrg: verification.asnOrg ?? undefined,
+        ...fields,
+        verdictChecks: fields.verdictChecks.map(({ id, label, passed, severity, detail }) => ({ id, label, passed, severity, detail })),
+        verificationToken: verificationToken ?? "",
+        file: video.file,
+        previewVideoUrl,
+      });
+      onDone({ verification, outcome });
+    } catch (failure) {
+      setError(errorMessage(failure));
+    } finally {
+      setPhase("idle");
+    }
+  }
+
+  const busy = phase !== "idle";
+
+  return (
+    <form className={cx(s.card, s.cardPad, s.stack)} onSubmit={(event) => void submit(event)}>
+      <div>
+        <h2 className={s.h2}>Send your recording</h2>
+        <p className={cx(s.muted, s.small)}>MP4, WebM or MOV, 3–60 seconds, up to 25 MB.</p>
+      </div>
+
+      {video ? (
+        <div className={css.pickedVideo}>
+          <div className={cx(s.videoFrame, css.pickedFrame)}>
+            <video className={s.video} src={video.url} controls playsInline muted preload="metadata" />
+          </div>
+          <div className={s.stack} style={{ gap: 6, alignContent: "start" }}>
+            <strong style={{ overflowWrap: "anywhere" }}>{video.file.name}</strong>
+            <span className={cx(s.muted, s.small)}>
+              {Math.round(video.duration)} s · {fileSize(video.file.size)} · {video.file.type.replace("video/", "").toUpperCase()}
+            </span>
+            <label className={cx(s.btn, s.btnSmall, css.fileBtn)}>
+              Choose another
+              <input type="file" accept="video/mp4,video/webm,video/quicktime" className={css.srOnly} disabled={busy}
+                onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void pick(file); }} />
+            </label>
+          </div>
+        </div>
+      ) : (
+        <label className={css.dropzone}>
+          <IconRecord />
+          <strong>Choose your screen recording</strong>
+          <span className={cx(s.muted, s.small)}>From your phone’s gallery or files</span>
+          <input type="file" accept="video/mp4,video/webm,video/quicktime" className={css.srOnly}
+            onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void pick(file); }} />
+        </label>
+      )}
+      {backend.mode === "preview" && !video ? (
+        <button type="button" className={cx(s.btn, s.btnSmall, s.btnQuiet)} style={{ justifySelf: "start" }}
+          disabled={loadingSample} onClick={() => void loadSample()}>
+          {loadingSample ? "Loading sample…" : "Use sample phone recording"}
+        </button>
+      ) : null}
+      {pickError ? <div className={s.formError} role="alert">{pickError}</div> : null}
+
+      <Field label="What did you see?" htmlFor="tester-notes" hint="Anything broken, slow or confusing. The client reads this.">
+        <textarea id="tester-notes" className={s.textarea} style={{ minHeight: 96 }} value={notes} disabled={busy}
+          placeholder="Pix QR code showed up after Pagar com Pix. A cookie bar covered the button at first."
+          onChange={(event) => setNotes(event.target.value)} />
+      </Field>
+
+      <Field label="Payout wallet" htmlFor="tester-wallet" hint={walletError
+        ? <span className={s.tone_bad}>{walletError}</span>
+        : `Your ${task.corridor} payment goes here, on Celo.`}>
+        <div className={css.inputRow}>
+          <input id="tester-wallet" className={cx(s.input, s.mono)} value={wallet} placeholder="0x…" disabled={busy}
+            autoComplete="off" spellCheck={false} onChange={(event) => setWallet(event.target.value)} />
+          <button type="button" className={s.btn} disabled={busy} onClick={() => {
+            setWalletError(null);
+            connectBrowserWallet().then(setWallet, (failure: unknown) => setWalletError(errorMessage(failure)));
+          }}>
+            Connect wallet
+          </button>
+        </div>
+      </Field>
+
+      <Field label="Your handle" htmlFor="tester-handle" hint="Shown to the client next to your video.">
+        <div className={css.prefixInput}>
+          <span aria-hidden>@</span>
+          <input id="tester-handle" className={s.input} value={handle} placeholder="ana.sp" disabled={busy}
+            autoComplete="nickname" onChange={(event) => setHandle(event.target.value)} />
+        </div>
+      </Field>
+
+      {error ? <div className={s.formError} role="alert">{error}</div> : null}
+      <button type="submit" className={cx(s.btn, s.btnPrimary, s.btnBlock, css.btnLarge)} disabled={busy || !video}>
+        {phase === "verifying" ? "Checking your video…" : phase === "uploading" ? "Sending…" : "Verify & submit video"}
+      </button>
+      {phase === "verifying" ? (
+        <p className={cx(s.muted, s.small)} role="status">
+          The agent is watching your recording and checking the code, network and wallet. This can take up to a minute.
+        </p>
+      ) : null}
+    </form>
+  );
+}
+
+/* ---------- Result ---------- */

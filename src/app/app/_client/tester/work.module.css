@@ -1,0 +1,114 @@
+/* ---------- Tester: my work ---------- */
+
+.workList {
+  overflow: hidden;
+}
+
+.workRow {
+  border-top: 1px solid var(--line);
+}
+
+.workRow:first-child {
+  border-top: 0;
+}
+
+.workSummary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 170px 170px;
+  align-items: center;
+  gap: 20px;
+  padding: 18px 24px;
+  cursor: pointer;
+  list-style: none;
+  transition: background 0.25s var(--ease);
+}
+
+.workSummary::-webkit-details-marker {
+  display: none;
+}
+
+.workSummary:hover {
+  background: var(--raised);
+}
+
+.workAmount {
+  display: grid;
+  font-variant-numeric: tabular-nums;
+}
+
+.workAmount > span:last-child {
+  font-size: 14px;
+}
+
+.workStatus {
+  text-align: right;
+}
+
+.workBody {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 24px;
+  padding: 4px 24px 24px;
+}
+
+.workFrame {
+  margin: 6px;
+}
+
+@media (max-width: 960px) {
+  .workSummary {
+    grid-template-columns: minmax(0, 1fr) 150px 150px;
+  }
+}
+
+@media (max-width: 760px) {
+  .workSummary {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    padding: 16px 18px;
+  }
+
+  .workAmount {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: flex;
+    gap: 8px;
+    font-size: 14px;
+  }
+
+  .workStatus {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .workBody {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 4px 18px 18px;
+  }
+
+  .workFrame {
+    width: min(200px, 60%);
+    justify-self: center;
+  }
+
+  .btnBlockMobile {
+    width: 100%;
+  }
+}
+
+.taskTitle {
+  display: block;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.taskHost {
+  display: block;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

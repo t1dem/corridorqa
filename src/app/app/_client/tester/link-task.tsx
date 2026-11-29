@@ -1,0 +1,104 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { BrandMark } from "@/components/icons";
+import { useAuth } from "@/components/providers/AppProviders";
+import { PreviewTesterProvider } from "../data/preview/provider";
+import { PREVIEW_FLAG } from "../data/preview/store";
+import { LiveTesterProvider, useTesterBackend, type ClaimAccess, type ClaimResult } from "../data/tester-backend";
+import { TesterFlow } from "./flow/flow";
+import { cx, Loading, s } from "../ui/ui";
+import css from "./link-task.module.css";
+
+/** The guest's hold for this link, kept per tab like the server's claimAccessToken contract expects. */
+function accessKey(linkSecret: string) {
+  return `corridorqa.claim.${linkSecret}`;
+}
+
+function readAccess(linkSecret: string): ClaimAccess | undefined {
+  try {
+    const saved: unknown = JSON.parse(window.sessionStorage.getItem(accessKey(linkSecret)) ?? "null");
+    if (saved && typeof saved === "object" && "claimId" in saved && typeof saved.claimId === "string") {
+      return saved as ClaimAccess;
+    }
+  } catch {
+    // Blocked or corrupt storage: the tester can still claim again.
+  }
+  return undefined;
+}
+
+/**
+ * /t/[linkSecret]: the page a client shares with a tester. It works without an account.
+ * A link made in the preview workspace only exists in this browser, so it opens against the preview store.
+ */
+export function LinkTaskScreen({ linkSecret }: { linkSecret: string }) {
+  const auth = useAuth();
+  const [mode, setMode] = useState<"live" | "preview" | null>(null);
+
+  useEffect(() => {
+    const preview = window.localStorage.getItem(PREVIEW_FLAG) === "1" || !auth.isConvexConfigured;
+    setMode(preview ? "preview" : "live");
+  }, [auth.isConvexConfigured]);
+
+  let content;
+  if (mode === null || (mode === "live" && auth.loading)) {
+    content = <Loading />;
+  } else if (mode === "preview") {
+    content = <PreviewTesterProvider><LinkPage linkSecret={linkSecret} /></PreviewTesterProvider>;
+  } else {
+    content = <LiveTesterProvider><LinkPage linkSecret={linkSecret} /></LiveTesterProvider>;
+  }
+  return <div className={s.root}>{content}</div>;
+}
+
+function LinkPage({ linkSecret }: { linkSecret: string }) {
+  const backend = useTesterBackend();
+  const auth = useAuth();
+  const [access, setAccess] = useState(() => readAccess(linkSecret));
+  const task = backend.useTaskByLink(linkSecret, access);
+
+  const onClaimed = useCallback((result: ClaimResult) => {
+    const next: ClaimAccess = { claimId: result.claimId, claimAccessToken: result.claimAccessToken };
+    try {
+      window.sessionStorage.setItem(accessKey(linkSecret), JSON.stringify(next));
+    } catch {
+      // Without storage the hold still works until this tab reloads.
+    }
+    setAccess(next);
+  }, [linkSecret]);
+
+  const signedIn = backend.mode === "preview" || auth.firebaseUser !== null;
+
+  return (
+    <>
+      {backend.mode === "preview" ? (
+        <div className={css.previewBar}>
+          <span>Preview<span className={css.wideOnly}>: this task lives in this browser’s sample workspace</span></span>
+          <Link href="/app">Back to workspace</Link>
+        </div>
+      ) : null}
+      <header className={css.header}>
+        <div className={cx(css.headerInner, css.linkHeader)}>
+          <Link href="/" className={s.brand}>
+            <BrandMark size={20} />
+            CorridorQA
+          </Link>
+          <Link href={signedIn ? "/app/tester/work" : "/app"} className={cx(s.btn, s.btnSmall, s.btnQuiet)}>
+            {signedIn ? "My work" : "Sign in"}
+          </Link>
+        </div>
+      </header>
+      <main className={cx(s.main, css.linkMain)}>
+        {task === undefined ? <Loading /> : task === null ? (
+          <div className={cx(s.card, s.empty)}>
+            <h1 className={s.h2}>This link doesn’t open a task</h1>
+            <p>The task may have been removed, or the link was cut off. Ask the person who sent it for a new one.</p>
+          </div>
+        ) : (
+          <TesterFlow task={task} access={{ kind: "link", linkSecret }} claimAccess={access} onClaimed={onClaimed} />
+        )}
+      </main>
+    </>
+  );
+}
