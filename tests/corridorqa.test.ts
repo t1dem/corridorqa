@@ -206,11 +206,45 @@ describe("Fraud Checklist & Prompt-Injection Shield", () => {
       proofVideoDurationSec: 12,
       existingProofHashes: new Set(),
       networkTelemetry: { countryCode: "BR", asnOrg: "Vivo Telefonia Brasil", isMobileUserAgent: true },
-      visionExtractorOverride: async () => liveExtraction(nonce),
+      visionExtractorOverride: async () => ({
+        ...liveExtraction(nonce),
+        stepResults: [{ step: 0, passed: true, note: "Checkout opened." }],
+      }),
     });
 
     assert.equal(verdict.approved, true);
     assert.equal(verdict.decision, "APPROVED");
+  });
+
+  it("requires usable per-step extraction before auto-approval", async () => {
+    const nonce = generateMissionNonce();
+    const base = {
+      missionNonce: nonce,
+      missionExpiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+      expectedCountryCode: "BR",
+      targetUrl: "https://example.app/checkout",
+      checklistPrompt: "Verify Pix / BRL checkout renders on mobile",
+      corridor: "wBRL" as const,
+      testerNotes: `Tested on Android in Sao Paulo. Nonce ${nonce} entered in search bar.`,
+      proofVideoBase64: videoB64(`steps-${nonce}`),
+      proofVideoMimeType: "video/mp4",
+      proofVideoDurationSec: 12,
+      existingProofHashes: new Set<string>(),
+      networkTelemetry: { countryCode: "BR", asnOrg: "Vivo Telefonia Brasil" },
+    };
+    const run = (stepResults: unknown) => verifyGeoQaSubmission({
+      ...base,
+      visionExtractorOverride: async () => ({ ...liveExtraction(nonce), stepResults }),
+    });
+    for (const stepResults of [undefined, [{ step: 0, passed: null }], [{ step: 0, passed: "yes" }]]) {
+      const verdict = await run(stepResults);
+      assert.equal(verdict.decision, "NEEDS_HUMAN_REVIEW");
+      assert.equal(verdict.checks.find((check) => check.id === "step_extraction")?.passed, false);
+    }
+
+    const visiblyFailingStep = await run([{ step: 0, passed: false, note: "Pix option missing." }]);
+    assert.equal(visiblyFailingStep.decision, "APPROVED");
+    assert.equal(visiblyFailingStep.checks.find((check) => check.id === "step_extraction")?.passed, true);
   });
 
   it("rejects submissions without video proof (screenshot-only or empty)", async () => {

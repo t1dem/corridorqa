@@ -251,21 +251,26 @@ function unclearSteps(stepCount: number): StepResult[] {
   return Array.from({ length: stepCount }, (_, step) => ({ step, passed: null }));
 }
 
-export function validateStepResults(value: unknown, stepCount: number, duration?: number): StepResult[] {
-  if (!Array.isArray(value) || value.length !== stepCount) return unclearSteps(stepCount);
+function parseStepResults(value: unknown, stepCount: number, duration?: number) {
+  const malformed = { results: unclearSteps(stepCount), wellFormed: false };
+  if (!Array.isArray(value) || value.length !== stepCount) return malformed;
   const results: StepResult[] = [];
   const seen = new Set<number>();
   for (const item of value) {
     const parsed = stepResultSchema.safeParse(item);
-    if (!parsed.success) return unclearSteps(stepCount);
+    if (!parsed.success) return malformed;
     const { step, passed, atSec, note } = parsed.data;
     if (step >= stepCount || seen.has(step) ||
       (atSec !== undefined && (duration === undefined || !Number.isFinite(duration) || atSec > duration)) ||
-      (note && detectPromptInjection(note).detected)) return unclearSteps(stepCount);
+      (note && detectPromptInjection(note).detected)) return malformed;
     seen.add(step);
     results[step] = { step, passed, ...(atSec === undefined ? {} : { atSec }), ...(note === undefined ? {} : { note }) };
   }
-  return results;
+  return { results, wellFormed: true };
+}
+
+export function validateStepResults(value: unknown, stepCount: number, duration?: number): StepResult[] {
+  return parseStepResults(value, stepCount, duration).results;
 }
 
 export interface VerifySubmissionInput {
@@ -553,6 +558,7 @@ export async function verifyGeoQaSubmission(
 
   // 9. Isolated Vision / Structured Evidence Extraction over the video bytes
   let extracted: VisionExtraction | null = null;
+  let stepExtraction: ReturnType<typeof parseStepResults> | null = null;
   if (!options?.skipVision) {
     try {
       const raw = input.visionExtractorOverride
@@ -565,12 +571,27 @@ export async function verifyGeoQaSubmission(
       if (raw && typeof raw === "object" && !Array.isArray(raw)) {
         const { stepResults, ...observations } = raw as Record<string, unknown>;
         extracted = VisionExtractionSchema.parse(observations);
-        evidence.stepResults = validateStepResults(stepResults, steps.length, timecodeLimitSec);
+        stepExtraction = parseStepResults(stepResults, steps.length, timecodeLimitSec);
+        evidence.stepResults = stepExtraction.results;
       }
     } catch {
       extracted = null;
     }
   }
+
+  const decidedSteps = evidence.stepResults.filter(({ passed }) => passed !== null).length;
+  const stepsUsable = stepExtraction?.wellFormed === true && decidedSteps > 0;
+  checks.push({
+    id: "step_extraction",
+    label: "Usable per-step results extracted from video evidence",
+    passed: stepsUsable,
+    severity: "soft",
+    detail: stepsUsable
+      ? `Vision extractor decided ${decidedSteps} of ${steps.length} checklist steps.`
+      : stepExtraction?.wellFormed
+        ? "Vision extraction left every checklist step unclear."
+        : "Missing or malformed per-step extraction.",
+  });
 
   if (Date.now() >= expiresAt) {
     nonceTtlCheck.passed = false;
