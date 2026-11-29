@@ -4,14 +4,17 @@ import { CELO, isAltanaError, keyHashForSessionOrKey, type SerializedSession } f
 import { verifyTx } from "@celo/attribution-tags";
 import { v } from "convex/values";
 import { setTimeout } from "node:timers/promises";
-import { createClient, createPublicClient, erc20Abi, http, isAddress, rpcSchema, zeroAddress, type Hex } from "viem";
+import {
+  createClient, createPublicClient, erc20Abi, http, isAddress, parseAbiItem, rpcSchema, zeroAddress,
+  type Address, type Hex, type TransactionReceipt,
+} from "viem";
 import { celo } from "viem/chains";
 import {
   buildAtomicSettlementCalls, createCorridorAltanaClient, evaluatePolicyPreFlight, readSettlementSessionBudget,
 } from "../src/lib/altana-policy";
 import {
-  CELO_CONTRACTS, CELO_RPC_OPTIONS, CELO_RPC_URL, getActiveAttributionTag, isTransactionHash, MAX_PER_MISSION_USDT_RAW,
-  MAX_RELAY_FEE_USDT_RAW,
+  CELO_CONTRACTS, CELO_RPC_OPTIONS, CELO_RPC_URL, CORRIDOR_TOKENS, getActiveAttributionTag, isTransactionHash,
+  MAX_PER_MISSION_USDT_RAW, MAX_RELAY_FEE_USDT_RAW, type CorridorSymbol,
 } from "../src/lib/celo-config";
 import { restoreSettlementSession, verifySettlementReceipt } from "../src/lib/settlement";
 import { checkRecipientHygiene } from "../src/lib/sybil-check";
@@ -31,6 +34,13 @@ const relay = createClient({
   rpcSchema: rpcSchema<[{ Method: "wallet_getCallsStatus"; Parameters: [string]; ReturnType: RelayStatus }]>(),
 });
 
+function relayTransactionHash(result: RelayStatus): Hex | undefined {
+  const receipts = result.receipts ?? [];
+  const hash = (receipts.find((receipt) => Number(receipt.chainId) === CELO.chainId) ??
+    receipts.find((receipt) => receipt.chainId === undefined))?.transactionHash;
+  return hash && isTransactionHash(hash) ? hash : undefined;
+}
+
 async function waitForRelay(callsId: string, recordHash: (txHash: Hex) => Promise<void>) {
   const deadline = Date.now() + 120_000;
   let recordedHash: Hex | undefined;
@@ -40,10 +50,8 @@ async function waitForRelay(callsId: string, recordHash: (txHash: Hex) => Promis
       const code = Number(result.status);
       const confirmed = result.status === "CONFIRMED" || (code >= 200 && code < 300);
       const failed = result.status === "FAILED" || (code >= 300 && code < 700);
-      const receipts = result.receipts ?? [];
-      const hash = (receipts.find((receipt) => Number(receipt.chainId) === CELO.chainId) ??
-        receipts.find((receipt) => receipt.chainId === undefined))?.transactionHash;
-      if (hash && isTransactionHash(hash) && hash !== recordedHash) {
+      const hash = relayTransactionHash(result);
+      if (hash && hash !== recordedHash) {
         await recordHash(hash);
         recordedHash = hash;
       }
@@ -55,6 +63,92 @@ async function waitForRelay(callsId: string, recordHash: (txHash: Hex) => Promis
 }
 
 class SettlementFailure extends Error {}
+
+const TRANSFER_EVENT = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
+const ORDER_DEADLINE_SAFETY_MS = 120_000;
+const RECONCILE_DELAYS_MS = [30_000, 120_000, 300_000, 900_000] as const;
+
+type SettlementTransferLog = {
+  transactionHash: Hex | null;
+  args?: { value?: bigint };
+};
+
+type SettlementChainReader = {
+  getLogs(params: {
+    address: Address;
+    event: typeof TRANSFER_EVENT;
+    args: { from: Address; to: Address };
+    fromBlock: bigint;
+    toBlock: "latest";
+  }): Promise<SettlementTransferLog[]>;
+  getTransactionReceipt(params: { hash: Hex }): Promise<TransactionReceipt>;
+};
+
+export function reconcileRetryDelay(step: number): number | undefined {
+  return RECONCILE_DELAYS_MS[Math.max(0, Math.floor(step))];
+}
+
+export type PayoutChainCheck =
+  | { kind: "paid"; txHash: Hex; verification: ReturnType<typeof verifySettlementReceipt> }
+  | { kind: "unsent" }
+  | { kind: "pending" }
+  | { kind: "manual" };
+
+export async function checkPayoutOnChain(params: {
+  chain: SettlementChainReader;
+  corridor: CorridorSymbol;
+  recipient: Address;
+  treasury: Address;
+  fromBlock: bigint;
+  buyAmountRaw: string;
+  takerPaysRaw: string;
+  orderDeadlineMs: number;
+  knownTxHash?: Hex;
+  now?: number;
+}): Promise<PayoutChainCheck> {
+  const {
+    chain, corridor, recipient, treasury, fromBlock, buyAmountRaw, takerPaysRaw, orderDeadlineMs, knownTxHash,
+  } = params;
+  const now = params.now ?? Date.now();
+  const quote = { taker: treasury, buyAmountRaw, takerPaysRaw };
+  const knownReceipt = knownTxHash
+    ? await chain.getTransactionReceipt({ hash: knownTxHash }).catch(() => null)
+    : null;
+  const logs = await chain.getLogs({
+    address: CORRIDOR_TOKENS[corridor].address,
+    event: TRANSFER_EVENT,
+    args: { from: treasury, to: recipient },
+    fromBlock,
+    toBlock: "latest",
+  });
+  const expectedBuyRaw = BigInt(buyAmountRaw);
+  const matching = logs.find((log) => log.transactionHash && log.args?.value === expectedBuyRaw);
+  if (matching?.transactionHash) {
+    const receipt = matching.transactionHash === knownTxHash && knownReceipt
+      ? knownReceipt
+      : await chain.getTransactionReceipt({ hash: matching.transactionHash }).catch(() => null);
+    if (!receipt) return { kind: "manual" };
+    try {
+      const verification = verifySettlementReceipt({ receipt, quote, corridor, recipient });
+      return { kind: "paid", txHash: matching.transactionHash, verification };
+    } catch {
+      return { kind: "manual" };
+    }
+  }
+
+  if (knownReceipt?.status === "success") {
+    try {
+      const verification = verifySettlementReceipt({ receipt: knownReceipt, quote, corridor, recipient });
+      return { kind: "paid", txHash: knownTxHash as Hex, verification };
+    } catch {
+      return { kind: "manual" };
+    }
+  }
+  if (knownReceipt?.status === "reverted" || orderDeadlineMs + ORDER_DEADLINE_SAFETY_MS <= now) {
+    return { kind: "unsent" };
+  }
+  return { kind: "pending" };
+}
 
 export const settle = internalAction({
   args: { payoutId: v.id("payouts"), attempt: v.number() },
@@ -145,7 +239,15 @@ export const settle = internalAction({
 
       failureReason = "The Textile firm quote expired before submission.";
       assertTextileQuoteFresh(quote);
-      if (!await ctx.runMutation(internal.payouts.startSend, args)) return;
+      failureReason = "Could not prepare the payout for submission.";
+      const sendBlockNumber = await publicClient.getBlockNumber();
+      if (!await ctx.runMutation(internal.payouts.startSend, {
+        ...args,
+        firmBuyAmountRaw: quote.buyAmountRaw,
+        firmTakerPaysRaw: quote.takerPaysRaw,
+        textileOrderDeadlineMs: Date.parse(quote.orderDeadline),
+        sendBlockNumber: Number(sendBlockNumber),
+      })) return;
 
       // From this point, a lost relay response could hide a submitted payment.
       // execute re-prepares the intent, so the quote-time cap is a sanity gate and the onchain weekly cap is the hard bound.
@@ -184,5 +286,83 @@ export const settle = internalAction({
       }
       await ctx.runMutation(internal.payouts.finishFailed, { ...args, reason: failureReason, callsId, txHash: knownHash });
     }
+  },
+});
+
+export const reconcile = internalAction({
+  args: { payoutId: v.id("payouts"), step: v.optional(v.number()) },
+  handler: async (ctx, args): Promise<void> => {
+    const payout = await ctx.runQuery(internal.payouts.getForReconciliation, { payoutId: args.payoutId });
+    if (!payout) return;
+    const step = Math.max(0, Math.floor(args.step ?? 0));
+    const reschedule = async () => {
+      const delay = reconcileRetryDelay(step);
+      if (delay !== undefined) {
+        await ctx.scheduler.runAfter(delay, internal.payoutSettlement.reconcile, { payoutId: args.payoutId, step: step + 1 });
+      }
+    };
+    if (!payout.firmBuyAmountRaw || !payout.firmTakerPaysRaw || !payout.textileOrderDeadlineMs ||
+        payout.sendBlockNumber === undefined || payout.attempt === undefined) return;
+
+    const treasury = process.env.ALTANA_WALLET_ADDRESS?.trim().toLowerCase();
+    const recipient = payout.recipientWallet.toLowerCase();
+    if (!treasury || !isAddress(treasury) || !isAddress(recipient)) return;
+
+    let knownHash = payout.txHash && isTransactionHash(payout.txHash) ? payout.txHash : undefined;
+    if (!knownHash && payout.callsId) {
+      const status = await relay.request({ method: "wallet_getCallsStatus", params: [payout.callsId] }).catch(() => null);
+      const hash = status ? relayTransactionHash(status) : undefined;
+      if (hash) {
+        knownHash = hash;
+        await ctx.runMutation(internal.payouts.recordRelayResult, {
+          payoutId: args.payoutId, attempt: payout.attempt, callsId: payout.callsId, txHash: hash,
+        });
+      }
+    }
+
+    const publicClient = createPublicClient({ chain: celo, transport: http(CELO_RPC_URL, CELO_RPC_OPTIONS) });
+    let result: PayoutChainCheck;
+    try {
+      result = await checkPayoutOnChain({
+        chain: publicClient as unknown as SettlementChainReader,
+        corridor: payout.corridor,
+        recipient: recipient as Address,
+        treasury: treasury as Address,
+        fromBlock: BigInt(payout.sendBlockNumber),
+        buyAmountRaw: payout.firmBuyAmountRaw,
+        takerPaysRaw: payout.firmTakerPaysRaw,
+        orderDeadlineMs: payout.textileOrderDeadlineMs,
+        knownTxHash: knownHash,
+      });
+    } catch {
+      await reschedule();
+      return;
+    }
+
+    if (result.kind === "paid") {
+      const { humanLocal, spentUsdt, relayFeeUsdt, relayFeeRaw, ripioUrl } = result.verification;
+      if (relayFeeRaw > MAX_RELAY_FEE_USDT_RAW) {
+        console.error("Confirmed payout exceeded the relay fee safety cap", result.txHash, relayFeeUsdt);
+      }
+      const attributionTag = getActiveAttributionTag();
+      const tag = await verifyTx({ client: publicClient, hash: result.txHash }).catch(() => null);
+      await ctx.runMutation(internal.payouts.finishPaid, {
+        payoutId: args.payoutId,
+        attempt: payout.attempt,
+        txHash: result.txHash,
+        localAmount: Number(humanLocal),
+        spentUsdt: Number(spentUsdt),
+        relayFeeUsdt: Number(relayFeeUsdt),
+        fxRate: Number(humanLocal) / Number(spentUsdt),
+        ripioUrl: ripioUrl ?? undefined,
+        attributionTagVerified: tag?.codes.includes(attributionTag) ?? false,
+      });
+      return;
+    }
+    if (result.kind === "unsent") {
+      await ctx.runMutation(internal.payouts.markReconciledUnsent, { payoutId: args.payoutId });
+      return;
+    }
+    if (result.kind === "pending") await reschedule();
   },
 });

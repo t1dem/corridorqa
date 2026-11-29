@@ -3,20 +3,21 @@ import { test } from "node:test";
 import { getFunctionName, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "convex/server";
 import {
   encodeAbiParameters, encodeEventTopics, encodeFunctionData, numberToHex, parseAbiItem, parseAbiParameters,
-  type Address, type TransactionReceipt,
+  type Address, type Hex, type TransactionReceipt,
 } from "viem";
 import { api, internal } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 import type { ActionCtx, MutationCtx } from "../convex/_generated/server";
 import { defaultWalletPolicy, WEEK_MS } from "../convex/lib/policy";
-import { settle } from "../convex/payoutSettlement";
+import { checkPayoutOnChain, reconcileRetryDelay, settle } from "../convex/payoutSettlement";
 import { CELO_CONTRACTS, CORRIDOR_TOKENS } from "../src/lib/celo-config";
 import { verifySettlementReceipt } from "../src/lib/settlement";
 import {
   meetsPreviewPayoutMinimum, TEXTILE_QUOTE_TOO_LOW, TEXTILE_REACTOR_ABI, TextileQuoteTooLowError, validateFirmQuote,
 } from "../src/lib/textile-fx";
 import {
-  expireAttempt, finishFailed, finishPaid, getForSettlement, listPaidProofs, markLegacyUnscheduled, recordRelayResult, retry, startAttempt, startSend,
+  expireAttempt, finishFailed, finishPaid, getForSettlement, listPaidProofs, markLegacyUnscheduled, markReconciledUnsent,
+  recordRelayResult, retry, startAttempt, startSend,
 } from "../convex/payouts";
 
 const now = Date.now();
@@ -25,6 +26,25 @@ const taskId = "task" as Id<"tasks">;
 const payoutId = "payout" as Id<"payouts">;
 const attempt = { payoutId, attempt: 1 };
 const txHash = `0x${"a".repeat(64)}`;
+const treasuryAddress = "0x1111111111111111111111111111111111111111" as Address;
+const recipientAddress = "0x2222222222222222222222222222222222222222" as Address;
+const makerAddress = "0x3333333333333333333333333333333333333333" as Address;
+const relayAddress = "0x4444444444444444444444444444444444444444" as Address;
+const transferEvent = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
+
+type JobArgs = { payoutId?: Id<"payouts">; attempt?: number; step?: number };
+
+function transferLog(address: Address, from: Address, to: Address, value: bigint) {
+  return {
+    address,
+    topics: encodeEventTopics({ abi: [transferEvent], eventName: "Transfer", args: { from, to } }),
+    data: numberToHex(value, { size: 32 }),
+  };
+}
+
+function successfulReceipt(logs: ReturnType<typeof transferLog>[], hash = txHash) {
+  return { status: "success", transactionHash: hash, logs } as unknown as TransactionReceipt;
+}
 
 function callHandler<Ref extends FunctionReference<"query" | "mutation" | "action", "public" | "internal">>(
   _reference: Ref, definition: unknown, ctx: MutationCtx | ActionCtx, args: FunctionArgs<Ref>,
@@ -55,7 +75,7 @@ function fixture(initial: Partial<Doc<"payouts">> = {}) {
     _id: "policy" as Id<"walletPolicies">, _creationTime: now,
   };
   const payouts = [row];
-  const jobs: { delay: number; name: string; args: typeof attempt }[] = [];
+  const jobs: { delay: number; name: string; args: JobArgs }[] = [];
   type Range = {
     eq<Field extends keyof Doc<"payouts">>(field: Field, value: Doc<"payouts">[Field]): Range;
     gte(field: "updatedAt", value: number): Range;
@@ -97,7 +117,7 @@ function fixture(initial: Partial<Doc<"payouts">> = {}) {
       }),
     },
     scheduler: {
-      runAfter: async (delay: number, ref: Parameters<typeof getFunctionName>[0], args: typeof attempt) => {
+      runAfter: async (delay: number, ref: Parameters<typeof getFunctionName>[0], args: JobArgs) => {
         const name = getFunctionName(ref);
         if (name !== "telegramSender:send") jobs.push({ delay, name, args });
       },
@@ -161,33 +181,19 @@ test("firm quotes cannot fall below the corridor floor or the preview shown to t
 });
 
 test("receipt accounting includes the USDT relay fee that left the treasury", () => {
-  const treasury = "0x1111111111111111111111111111111111111111" as Address;
-  const recipient = "0x2222222222222222222222222222222222222222" as Address;
-  const maker = "0x3333333333333333333333333333333333333333" as Address;
-  const relay = "0x4444444444444444444444444444444444444444" as Address;
-  const transferEvent = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
-  const transferLog = (address: Address, from: Address, to: Address, value: bigint) => ({
-    address,
-    topics: encodeEventTopics({ abi: [transferEvent], eventName: "Transfer", args: { from, to } }),
-    data: numberToHex(value, { size: 32 }),
-  });
   const buyAmountRaw = 7_500_000_000_000_000_000n;
-  const receipt = {
-    status: "success",
-    transactionHash: txHash,
-    logs: [
-      transferLog(CORRIDOR_TOKENS.wBRL.address, treasury, recipient, buyAmountRaw),
-      transferLog(CELO_CONTRACTS.USDT, treasury, maker, 1_400_000n),
-      transferLog(CELO_CONTRACTS.USDT, treasury, relay, 200_000n),
-      transferLog(CELO_CONTRACTS.USDT, maker, relay, 999_999n),
-    ],
-  } as unknown as TransactionReceipt;
+  const receipt = successfulReceipt([
+    transferLog(CORRIDOR_TOKENS.wBRL.address, treasuryAddress, recipientAddress, buyAmountRaw),
+    transferLog(CELO_CONTRACTS.USDT, treasuryAddress, makerAddress, 1_400_000n),
+    transferLog(CELO_CONTRACTS.USDT, treasuryAddress, relayAddress, 200_000n),
+    transferLog(CELO_CONTRACTS.USDT, makerAddress, relayAddress, 999_999n),
+  ]);
 
   const result = verifySettlementReceipt({
     receipt,
-    quote: { taker: treasury, buyAmountRaw: buyAmountRaw.toString(), takerPaysRaw: "1400000" },
+    quote: { taker: treasuryAddress, buyAmountRaw: buyAmountRaw.toString(), takerPaysRaw: "1400000" },
     corridor: "wBRL",
-    recipient,
+    recipient: recipientAddress,
   });
   assert.equal(result.spentUsdt, "1.4");
   assert.equal(result.relayFeeUsdt, "0.2");
@@ -265,16 +271,175 @@ test("an interrupted send fails closed with the known relay identifiers", async 
     else process.env.FIREBASE_PROJECT_ID = previous;
   });
   const { ctx, row, jobs } = fixture({ attemptStartedAt: now - 13 * 60_000 });
-  assert.equal(await callHandler(internal.payouts.startSend, startSend, ctx, attempt), true);
+  assert.equal(await callHandler(internal.payouts.startSend, startSend, ctx, {
+    ...attempt,
+    firmBuyAmountRaw: "7500000000000000000",
+    firmTakerPaysRaw: "1400000",
+    textileOrderDeadlineMs: now + 60_000,
+    sendBlockNumber: 100,
+  }), true);
+  assert.equal(row.firmBuyAmountRaw, "7500000000000000000");
+  assert.equal(row.textileOrderDeadlineMs, now + 60_000);
+  assert.equal(row.sendBlockNumber, 100);
   await callHandler(internal.payouts.recordRelayResult, recordRelayResult, ctx, { ...attempt, callsId: "bundle", txHash });
   await callHandler(internal.payouts.expireAttempt, expireAttempt, ctx, attempt);
   assert.equal(row.status, "failed");
   assert.match(row.failureReason ?? "", /Check it manually/);
   assert.equal(row.callsId, "bundle");
   assert.equal(row.txHash, txHash);
-  await assert.rejects(callHandler(api.payouts.retry, retry, ctx, { payoutId }), /Check it manually/);
-  assert.equal(jobs.length, 0);
+  assert.deepEqual(jobs.map(({ delay, name, args }) => [delay, name, args.step]), [[30_000, "payoutSettlement:reconcile", 0]]);
+  await callHandler(api.payouts.retry, retry, ctx, { payoutId });
+  assert.equal(row.status, "failed");
+  assert.equal(jobs.length, 2);
+  assert.deepEqual([jobs[1].delay, jobs[1].name, jobs[1].args.step], [0, "payoutSettlement:reconcile", 0]);
   assert.equal(await callHandler(internal.payouts.startAttempt, startAttempt, ctx, attempt), false);
+});
+
+test("chain reconciliation finishes a payout when the exact transfer is on chain", async () => {
+  const buyAmountRaw = 7_500_000_000_000_000_000n;
+  const receipt = successfulReceipt([
+    transferLog(CORRIDOR_TOKENS.wBRL.address, treasuryAddress, recipientAddress, buyAmountRaw),
+    transferLog(CELO_CONTRACTS.USDT, treasuryAddress, makerAddress, 1_400_000n),
+    transferLog(CELO_CONTRACTS.USDT, treasuryAddress, relayAddress, 200_000n),
+  ]);
+  const result = await checkPayoutOnChain({
+    chain: {
+      getLogs: async () => [{ transactionHash: txHash as Hex, args: { value: buyAmountRaw } }],
+      getTransactionReceipt: async () => receipt,
+    },
+    corridor: "wBRL",
+    recipient: recipientAddress,
+    treasury: treasuryAddress,
+    fromBlock: 100n,
+    buyAmountRaw: buyAmountRaw.toString(),
+    takerPaysRaw: "1400000",
+    orderDeadlineMs: now + 60_000,
+    knownTxHash: txHash as Hex,
+    now,
+  });
+  if (result.kind !== "paid") assert.fail(`expected paid, got ${result.kind}`);
+  assert.equal(result.verification.relayFeeUsdt, "0.2");
+
+  const { ctx, row, task } = fixture({
+    status: "failed",
+    attemptStartedAt: now - 2_000,
+    sendStartedAt: now - 1_000,
+    callsId: "bundle",
+    txHash,
+    firmBuyAmountRaw: buyAmountRaw.toString(),
+    firmTakerPaysRaw: "1400000",
+    textileOrderDeadlineMs: now + 60_000,
+    sendBlockNumber: 100,
+  });
+  const { humanLocal, spentUsdt, relayFeeUsdt } = result.verification;
+  await callHandler(internal.payouts.finishPaid, finishPaid, ctx, {
+    ...attempt,
+    txHash: result.txHash,
+    localAmount: Number(humanLocal),
+    spentUsdt: Number(spentUsdt),
+    relayFeeUsdt: Number(relayFeeUsdt),
+    fxRate: Number(humanLocal) / Number(spentUsdt),
+    attributionTagVerified: false,
+  });
+  assert.equal(row.status, "paid");
+  assert.equal(row.relayFeeUsdt, 0.2);
+  assert.equal(task.status, "paid");
+});
+
+test("chain reconciliation marks an expired unsent payout retryable with its audit trail", async (t) => {
+  const previous = process.env.FIREBASE_PROJECT_ID;
+  process.env.FIREBASE_PROJECT_ID = "payout-test";
+  t.after(() => {
+    if (previous === undefined) delete process.env.FIREBASE_PROJECT_ID;
+    else process.env.FIREBASE_PROJECT_ID = previous;
+  });
+
+  const sendStartedAt = now - 10_000;
+  const { ctx, row, jobs } = fixture({
+    status: "failed",
+    attemptStartedAt: sendStartedAt,
+    sendStartedAt,
+    callsId: "bundle",
+    txHash,
+    firmBuyAmountRaw: "7500000000000000000",
+    firmTakerPaysRaw: "1400000",
+    textileOrderDeadlineMs: now - 120_001,
+    sendBlockNumber: 100,
+  });
+  const result = await checkPayoutOnChain({
+    chain: {
+      getLogs: async () => [],
+      getTransactionReceipt: async () => {
+        throw new Error("not found");
+      },
+    },
+    corridor: "wBRL",
+    recipient: recipientAddress,
+    treasury: treasuryAddress,
+    fromBlock: 100n,
+    buyAmountRaw: "7500000000000000000",
+    takerPaysRaw: "1400000",
+    orderDeadlineMs: now - 120_001,
+    knownTxHash: txHash as Hex,
+    now,
+  });
+  assert.equal(result.kind, "unsent");
+
+  assert.equal(await callHandler(internal.payouts.markReconciledUnsent, markReconciledUnsent, ctx, { payoutId }), true);
+  assert.equal(row.status, "failed");
+  assert.equal(row.failureReason, "The payment was not sent. You can retry this payout.");
+  assert.equal(row.sendStartedAt, undefined);
+  assert.equal(row.callsId, undefined);
+  assert.equal(row.txHash, undefined);
+  const [prior] = row.priorSends ?? [];
+  assert.equal(prior?.sendStartedAt, sendStartedAt);
+  assert.equal(prior?.callsId, "bundle");
+  assert.equal(prior?.txHash, txHash);
+
+  await callHandler(api.payouts.retry, retry, ctx, { payoutId });
+  assert.equal(row.status, "settling");
+  assert.equal(row.attempt, 2);
+  assert.deepEqual(jobs.map(({ name, args }) => [name, args.attempt]), [
+    ["payoutSettlement:settle", 2], ["payouts:expireAttempt", 2],
+  ]);
+});
+
+test("chain reconciliation waits while the order can still land and backs off", async () => {
+  const pending = await checkPayoutOnChain({
+    chain: {
+      getLogs: async () => [],
+      getTransactionReceipt: async () => {
+        throw new Error("not found");
+      },
+    },
+    corridor: "wBRL",
+    recipient: recipientAddress,
+    treasury: treasuryAddress,
+    fromBlock: 100n,
+    buyAmountRaw: "7500000000000000000",
+    takerPaysRaw: "1400000",
+    orderDeadlineMs: now + 60_000,
+    now,
+  });
+  assert.equal(pending.kind, "pending");
+  assert.deepEqual([0, 1, 2, 3, 4].map(reconcileRetryDelay), [30_000, 120_000, 300_000, 900_000, undefined]);
+
+  const reverted = await checkPayoutOnChain({
+    chain: {
+      getLogs: async () => [],
+      getTransactionReceipt: async () => ({ status: "reverted", transactionHash: txHash, logs: [] }) as unknown as TransactionReceipt,
+    },
+    corridor: "wBRL",
+    recipient: recipientAddress,
+    treasury: treasuryAddress,
+    fromBlock: 100n,
+    buyAmountRaw: "7500000000000000000",
+    takerPaysRaw: "1400000",
+    orderDeadlineMs: now + 60_000,
+    knownTxHash: txHash as Hex,
+    now,
+  });
+  assert.equal(reverted.kind, "unsent");
 });
 
 test("retry checks current policy and weekly cap, counting settling and recent paid rows", async (t) => {
@@ -303,7 +468,7 @@ test("retry checks current policy and weekly cap, counting settling and recent p
   assert.equal(jobs.length, 2);
 });
 
-test("a lost relay response after the send marker still requires manual review", async () => {
+test("a lost relay response after the send marker requires review and schedules reconciliation", async () => {
   const { ctx, row, jobs } = fixture({ attemptStartedAt: now - 13 * 60_000 });
   assert.equal(await callHandler(internal.payouts.startSend, startSend, ctx, attempt), true);
   await callHandler(internal.payouts.expireAttempt, expireAttempt, ctx, attempt);
@@ -311,7 +476,7 @@ test("a lost relay response after the send marker still requires manual review",
   assert.match(row.failureReason ?? "", /Check it manually/);
   assert.equal(row.callsId, undefined);
   assert.equal(await callHandler(internal.payouts.startSend, startSend, ctx, attempt), false);
-  assert.equal(jobs.length, 0);
+  assert.deepEqual(jobs.map(({ delay, name, args }) => [delay, name, args.step]), [[30_000, "payoutSettlement:reconcile", 0]]);
 });
 
 test("the legacy migration releases an unscheduled payout without sending funds", async () => {
