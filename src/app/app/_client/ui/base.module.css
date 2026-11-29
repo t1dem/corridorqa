@@ -26,6 +26,19 @@
   --ring: rgba(243, 242, 238, 0.5);
   --skeleton: rgba(255, 255, 255, 0.06);
   --pop: 0 0 0 1px var(--line-strong), 0 12px 32px rgba(0, 0, 0, 0.5);
+  --btn-fill: #212123;
+  --btn-fill-hover: #28282b;
+  --btn-fill-press: #1b1b1d;
+  --btn-stroke: rgba(255, 255, 255, 0.12);
+  --btn-stroke-end: rgba(255, 255, 255, 0.02);
+  --btn-primary: var(--ink);
+  --btn-primary-hover: #ffffff;
+  --btn-primary-press: color-mix(in srgb, var(--ink) 86%, var(--bg));
+  --btn-primary-stroke: #ffffff;
+  --btn-primary-stroke-end: rgba(0, 0, 0, 0.18);
+  --btn-primary-glow: rgba(0, 0, 0, 0.09);
+  --btn-primary-drop: 0 3px 6px rgba(0, 0, 0, 0.4);
+  --btn-drop: 0 1px 2px rgba(0, 0, 0, 0.4);
   --radius: 12px;
   --radius-sm: 8px;
   --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
@@ -60,6 +73,19 @@
   --ring: rgba(22, 22, 21, 0.45);
   --skeleton: rgba(22, 22, 21, 0.06);
   --pop: 0 0 0 1px var(--line-strong), 0 12px 32px rgba(22, 22, 21, 0.12);
+  --btn-fill: #ffffff;
+  --btn-fill-hover: #f8f7f4;
+  --btn-fill-press: #f0efeb;
+  --btn-stroke: rgba(22, 22, 21, 0.12);
+  --btn-stroke-end: rgba(22, 22, 21, 0.2);
+  --btn-primary: #232321;
+  --btn-primary-hover: #2e2e2b;
+  --btn-primary-press: var(--ink);
+  --btn-primary-stroke: rgba(255, 255, 255, 0.4);
+  --btn-primary-stroke-end: transparent;
+  --btn-primary-glow: rgba(255, 255, 255, 0.2);
+  --btn-primary-drop: 0 3px 6px rgba(0, 0, 0, 0.2);
+  --btn-drop: 0 3px 6px rgba(22, 22, 21, 0.08);
   color-scheme: light;
 }
 
@@ -110,35 +136,51 @@
 }
 
 /*
- * Buttons. Secondary is the default `.btn`; primary is ink on the page colour.
- * 36 px on desktop, 44 px on touch. Hover and press are overlays, so they read the same on any surface.
+ * Buttons. Secondary is the default `.btn`; primary is ink on the page colour (white on dark, near-black on light).
+ * 36 px on desktop, 44 px on touch. Solid buttons are lit from above and built in the same layers:
+ * a short drop shadow and a 1 px inside stroke. The stroke is the only line: nothing is drawn outside the button.
+ * On dark fills it is a highlight that fades towards the bottom; on the white light-theme button it is a grey
+ * hairline, or the button would dissolve into a white card. Fills are flat; primary adds a soft inner glow.
+ * Quiet buttons stay flat text. A press sinks the button by a pixel and takes the shadow away.
+ * Variants and states only change --fill, --stroke, --stroke-end, --glow and --drop.
  */
 
 .btn {
+  --fill: var(--btn-fill);
+  --stroke: var(--btn-stroke);
+  --stroke-end: var(--btn-stroke-end);
+  --glow: transparent;
+  --glow-size: 6px 2px;
+  --drop: var(--btn-drop);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   min-height: 36px;
   padding: 0 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background-color: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background:
+    linear-gradient(var(--fill), var(--fill)) padding-box,
+    linear-gradient(180deg, var(--stroke), var(--stroke-end)) border-box,
+    var(--fill);
+  box-shadow: inset 0 0 var(--glow-size) var(--glow), var(--drop);
   color: var(--ink);
   font-size: 14px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease), color 0.15s var(--ease), opacity 0.15s var(--ease);
+  transition: color 0.15s var(--ease), box-shadow 0.15s var(--ease), transform 0.15s var(--ease), opacity 0.15s var(--ease);
 }
 
 .btn:hover:not(:disabled) {
-  background-color: var(--hover);
-  border-color: color-mix(in srgb, var(--ink) 26%, transparent);
+  --fill: var(--btn-fill-hover);
 }
 
 .btn:active:not(:disabled) {
-  background-color: var(--press);
+  --fill: var(--btn-fill-press);
+  --drop: 0 0 0 transparent;
+  transform: translateY(1px);
 }
 
 .btn:disabled {
@@ -151,49 +193,62 @@
 }
 
 .btnPrimary {
-  border-color: transparent;
-  background-color: var(--ink);
+  --fill: var(--btn-primary);
+  --stroke: var(--btn-primary-stroke);
+  --stroke-end: var(--btn-primary-stroke-end);
+  --glow: var(--btn-primary-glow);
+  --drop: var(--btn-primary-drop);
   color: var(--on-ink);
 }
 
 .btnPrimary:hover:not(:disabled) {
-  border-color: transparent;
-  background-color: color-mix(in srgb, var(--ink) 88%, var(--bg));
+  --fill: var(--btn-primary-hover);
 }
 
 .btnPrimary:active:not(:disabled) {
-  background-color: color-mix(in srgb, var(--ink) 78%, var(--bg));
+  --fill: var(--btn-primary-press);
 }
 
 .btnQuiet {
-  border-color: transparent;
+  background: none;
+  box-shadow: none;
   color: var(--ink-2);
 }
 
 .btnQuiet:hover:not(:disabled) {
-  border-color: transparent;
+  background: var(--hover);
   color: var(--ink);
+}
+
+.btnQuiet:active:not(:disabled) {
+  background: var(--press);
+  transform: none;
 }
 
 .btnDanger {
   color: var(--bad);
-  border-color: color-mix(in srgb, var(--bad) 40%, transparent);
 }
 
 .btnDanger:hover:not(:disabled) {
-  border-color: var(--bad);
-  background-color: var(--bad-soft);
+  --fill: color-mix(in srgb, var(--bad) 10%, var(--btn-fill));
+}
+
+.btnDanger:active:not(:disabled) {
+  --fill: color-mix(in srgb, var(--bad) 16%, var(--btn-fill));
 }
 
 .btnLarge {
   min-height: 44px;
   padding: 0 18px;
+  border-radius: var(--radius);
   font-size: 15px;
 }
 
 .btnSmall {
+  --glow-size: 4px 1px;
   min-height: 30px;
   padding: 0 10px;
+  border-radius: var(--radius-sm);
   font-size: 13px;
 }
 
@@ -297,6 +352,38 @@
 .statusIcon_done { color: var(--money); }
 
 .statusIcon_closed { color: var(--ink-3); }
+
+.backLink {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  margin-left: -4px;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 500;
+  transition: color 0.2s var(--ease);
+}
+
+.backLink svg {
+  flex: none;
+  transition: transform 0.25s var(--ease);
+}
+
+.backLink:hover {
+  color: var(--ink);
+}
+
+.backLink:hover svg {
+  transform: translateX(-2px);
+}
+
+@media (max-width: 760px) {
+  .backLink {
+    min-height: 44px;
+  }
+}
 
 .stateLine {
   display: flex;
