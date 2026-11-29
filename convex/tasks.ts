@@ -84,7 +84,13 @@ export const getMineById = query({
         ctx.storage.getUrl(submission.videoStorageId),
         submission.screenshotStorageId ? ctx.storage.getUrl(submission.screenshotStorageId) : null,
       ]);
-      return { ...submission, videoUrl, screenshotUrl };
+      const { testerWallet, ...ownerSubmission } = submission;
+      return {
+        ...ownerSubmission,
+        ...(payout?.submissionId === submission._id ? { testerWallet } : {}),
+        videoUrl,
+        screenshotUrl,
+      };
     }));
     return { ...task, ...taskFields(task), activeClaim, submissions: submissionsWithUrls, payout };
   },
