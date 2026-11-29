@@ -1,0 +1,284 @@
+import { Base64, ConvexError, v } from "convex/values";
+import {
+  MAX_VIDEO_BYTES, MAX_VIDEO_DURATION_SEC, MIN_VIDEO_DURATION_SEC, VIDEO_MIME_TYPES,
+  verifyTesterVerification,
+} from "../src/lib/tester-verification";
+import type { Doc, Id } from "./_generated/dataModel";
+import { mutation, type MutationCtx } from "./_generated/server";
+import { requireOwnedTask, requireUser, validateEvmAddress } from "./lib/auth";
+import { claimAccessArgs, requireActiveClaim } from "./lib/claims";
+import { consumeEvidenceLimit } from "./lib/evidenceLimits";
+import {
+  checkTaskPolicy, findWalletPolicy, fitsWeeklyCap, getTaskPayout, requireWalletPolicy, taskPolicyViolation,
+} from "./lib/policy";
+import { countryCodeValidator } from "./lib/validators";
+
+async function hasAcceptedEvidence(ctx: MutationCtx, hash: string, except?: Id<"submissions">) {
+  const candidates = ctx.db.query("submissions").withIndex("by_videoSha256", (q) => q.eq("videoSha256", hash))
+    .filter((q) => q.or(
+      q.eq(q.field("reviewDecision"), "approved"),
+      q.and(q.eq(q.field("verdictStatus"), "approved"), q.eq(q.field("reviewDecision"), undefined)),
+    ));
+  for await (const candidate of candidates) {
+    if (candidate._id === except) continue;
+    if (candidate.reviewDecision === "approved") return true;
+    // Older automatic payouts were created without recording an approval on the submission.
+    const payout = await ctx.db.query("payouts").withIndex("by_submission", (q) =>
+      q.eq("submissionId", candidate._id),
+    ).first();
+    if (payout) return true;
+  }
+  return false;
+}
+
+function validateRecipient(wallet: string) {
+  const recipient = validateEvmAddress(wallet);
+  if (recipient.toLowerCase() === process.env.ALTANA_WALLET_ADDRESS?.trim().toLowerCase()) {
+    throw new ConvexError("Payouts to the treasury wallet are prohibited.");
+  }
+  return recipient;
+}
+
+export const generateUploadUrl = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const user = await requireUser(ctx);
+    await consumeEvidenceLimit(ctx, `upload:${user._id}`, 15, Date.now());
+    return ctx.storage.generateUploadUrl();
+  },
+});
+
+export const generateUploadUrlForClaim = mutation({
+  args: claimAccessArgs,
+  handler: async (ctx, args) => {
+    const { claim, task, now } = await requireActiveClaim(ctx, args);
+    const issued = claim.uploadUrlsIssued ?? 0;
+    if (issued >= 5) throw new ConvexError("Upload limit reached for this claim.");
+    await consumeEvidenceLimit(ctx, `upload:${claim.testerId ?? task._id}`, 15, now);
+    await ctx.db.patch("claims", claim._id, { uploadUrlsIssued: issued + 1 });
+    return ctx.storage.generateUploadUrl();
+  },
+});
+
+export const submitForClaim = mutation({
+  args: {
+    ...claimAccessArgs,
+    testerHandle: v.string(),
+    testerWallet: v.string(),
+    testerNotes: v.string(),
+    videoStorageId: v.id("_storage"),
+    videoMimeType: v.string(),
+    videoSizeBytes: v.number(),
+    videoDurationSec: v.optional(v.number()),
+    videoSha256: v.string(),
+    countryCode: v.optional(countryCodeValidator),
+    asnOrg: v.optional(v.string()),
+    verdictStatus: v.union(
+      v.literal("approved"), v.literal("needs_review"), v.literal("rejected_fraud"), v.literal("rejected_injection"),
+    ),
+    verdictChecks: v.array(v.object({
+      id: v.string(),
+      label: v.string(),
+      passed: v.boolean(),
+      severity: v.union(v.literal("hard"), v.literal("soft")),
+      detail: v.string(),
+    })),
+    aiSummary: v.optional(v.string()),
+    localAmount: v.optional(v.number()),
+    fxRate: v.optional(v.number()),
+    ripioUrl: v.optional(v.union(v.string(), v.null())),
+    verificationToken: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const { claim, task, now } = await requireActiveClaim(ctx, args);
+    const testerWallet = validateRecipient(args.testerWallet);
+    const testerHandle = args.testerHandle.trim();
+    const testerNotes = args.testerNotes.trim();
+    if (testerHandle.length < 2) throw new ConvexError("Enter a tester handle of at least two characters.");
+    if (testerNotes.length < 5) throw new ConvexError("Enter at least five characters of tester notes.");
+    if (!VIDEO_MIME_TYPES.has(args.videoMimeType)) throw new ConvexError("Use an MP4, WebM, or QuickTime video.");
+    if (!Number.isSafeInteger(args.videoSizeBytes) || args.videoSizeBytes <= 0 || args.videoSizeBytes > MAX_VIDEO_BYTES) {
+      throw new ConvexError("Video size must be between 1 byte and 25 MB.");
+    }
+    const duration = args.videoDurationSec;
+    if (duration !== undefined &&
+      (!Number.isFinite(duration) || duration < MIN_VIDEO_DURATION_SEC || duration > MAX_VIDEO_DURATION_SEC)) {
+      throw new ConvexError("Video duration must be between 3 and 60 seconds.");
+    }
+    if ([args.localAmount, args.fxRate].some((value) => value !== undefined && (!Number.isFinite(value) || value <= 0))) {
+      throw new ConvexError("The payout quote is invalid.");
+    }
+    const videoSha256 = args.videoSha256.toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(videoSha256)) throw new ConvexError("The video SHA-256 is invalid.");
+    const file = await ctx.db.system.get("_storage", args.videoStorageId);
+    const base64Hash = Base64.fromByteArray(Uint8Array.from(videoSha256.match(/../g) ?? [], (byte) => parseInt(byte, 16)));
+    if (!file || file._creationTime < claim.createdAt || file.size !== args.videoSizeBytes || file.contentType !== args.videoMimeType ||
+      (file.sha256 !== videoSha256 && file.sha256 !== base64Hash)) {
+      throw new ConvexError("The uploaded file does not match the verified video.");
+    }
+
+    const secret = process.env.TESTER_VERIFICATION_SECRET?.trim();
+    if (!secret) throw new ConvexError("Server video verification is not configured.");
+    const verified = await verifyTesterVerification(secret, {
+      ...args,
+      missionNonce: claim.nonce,
+      missionExpiresAt: claim.expiresAt,
+      expectedCountryCode: task.targetCountryCode,
+      targetUrl: task.targetUrl,
+      checklistPrompt: task.checklistPrompt,
+      corridor: task.corridor,
+      rewardUsdt: task.rewardUsdt,
+      testerWallet,
+      testerNotes,
+      videoSha256,
+    }, args.verificationToken);
+    if (!verified) throw new ConvexError("Verify this video for the active claim before submitting.");
+
+    const prior = await hasAcceptedEvidence(ctx, videoSha256);
+    const verdictStatus = prior ? "rejected_fraud" : args.verdictStatus;
+    const verdictChecks = prior ? [
+      ...args.verdictChecks.filter((check) => check.id !== "duplicate_hash"),
+      {
+        id: "duplicate_hash",
+        label: "Unique evidence artifact (SHA-256 replay protection)",
+        passed: false,
+        severity: "hard" as const,
+        detail: "This video was already submitted.",
+      },
+    ] : args.verdictChecks;
+
+    await ctx.db.patch("claims", claim._id, { status: "submitted" });
+    const submissionId = await ctx.db.insert("submissions", {
+      taskId: task._id,
+      claimId: claim._id,
+      testerId: claim.testerId,
+      testerHandle,
+      testerWallet,
+      testerNotes,
+      videoStorageId: args.videoStorageId,
+      videoMimeType: args.videoMimeType,
+      videoSizeBytes: args.videoSizeBytes,
+      videoDurationSec: duration,
+      videoSha256,
+      countryCode: args.countryCode,
+      asnOrg: args.asnOrg,
+      verdictStatus,
+      verdictChecks,
+      aiSummary: args.aiSummary,
+      localAmount: args.localAmount,
+      fxRate: args.fxRate,
+      ripioUrl: args.ripioUrl ?? undefined,
+      createdAt: now,
+    });
+
+    const rejected = verdictStatus === "rejected_fraud" || verdictStatus === "rejected_injection";
+    const taskStatus: Doc<"tasks">["status"] = rejected ? (task.expiresAt > now ? "open" : "expired") : "in_review";
+    await ctx.db.patch("tasks", task._id, {
+      status: taskStatus,
+      activeClaimId: rejected ? undefined : claim._id,
+      updatedAt: now,
+    });
+
+    let payoutId: Id<"payouts"> | null = null;
+    if (verdictStatus === "approved" && task.payoutMode === "auto") {
+      const [policy, payout] = await Promise.all([
+        findWalletPolicy(ctx, task.ownerId),
+        getTaskPayout(ctx, task._id),
+      ]);
+      if (policy && !payout && !taskPolicyViolation(policy, task) &&
+        await fitsWeeklyCap(ctx, policy, task.rewardUsdt, now)) {
+        payoutId = await ctx.db.insert("payouts", {
+          taskId: task._id,
+          submissionId,
+          ownerId: task.ownerId,
+          recipientWallet: testerWallet,
+          corridor: task.corridor,
+          rewardUsdt: task.rewardUsdt,
+          localAmount: args.localAmount,
+          fxRate: args.fxRate,
+          ripioUrl: args.ripioUrl ?? undefined,
+          status: "settling",
+          createdAt: now,
+          updatedAt: now,
+        });
+        await ctx.db.patch("submissions", submissionId, { reviewDecision: "approved" });
+      }
+    }
+    return { submissionId, payoutId, taskStatus, verdictStatus };
+  },
+});
+
+export const reviewByOwner = mutation({
+  args: {
+    submissionId: v.id("submissions"),
+    decision: v.union(v.literal("approve"), v.literal("reject")),
+    reviewNote: v.optional(v.string()),
+  },
+  handler: async (ctx, { submissionId, decision, reviewNote }) => {
+    const user = await requireUser(ctx);
+    const submission = await ctx.db.get("submissions", submissionId);
+    if (!submission) throw new ConvexError("Submission not found.");
+    const task = await requireOwnedTask(ctx, submission.taskId, user._id);
+
+    const reviewDecision = decision === "approve" ? "approved" : "rejected";
+    const payout = await getTaskPayout(ctx, task._id);
+    if (submission.reviewDecision === reviewDecision) {
+      if (reviewDecision === "rejected") return null;
+      if (payout?.submissionId === submissionId) return payout._id;
+    }
+    if (decision === "approve" && payout?.submissionId === submissionId && !submission.reviewDecision) {
+      return payout._id;
+    }
+    if (payout) throw new ConvexError("This task already has a payout.");
+    if (
+      task.status !== "in_review" ||
+      submission.claimId !== task.activeClaimId ||
+      submission.reviewDecision
+    ) {
+      throw new ConvexError("This submission is unavailable for review.");
+    }
+    if (submission.verdictStatus !== "needs_review" && submission.verdictStatus !== "approved") {
+      throw new ConvexError("This submission has no reviewable verdict.");
+    }
+
+    const now = Date.now();
+    await ctx.db.patch("submissions", submissionId, {
+      reviewDecision,
+      reviewNote: reviewNote?.trim() || undefined,
+    });
+    if (decision === "reject") {
+      await ctx.db.patch("tasks", task._id, {
+        status: task.expiresAt > now ? "open" : "expired",
+        activeClaimId: undefined,
+        updatedAt: now,
+      });
+      return null;
+    }
+    await ctx.db.patch("tasks", task._id, { status: "in_review", updatedAt: now });
+
+    const policy = await requireWalletPolicy(ctx, user._id);
+    checkTaskPolicy(policy, task);
+    const recipientWallet = validateRecipient(submission.testerWallet);
+    if (await hasAcceptedEvidence(ctx, submission.videoSha256, submissionId)) {
+      throw new ConvexError("This video was already accepted for another submission.");
+    }
+    if (!await fitsWeeklyCap(ctx, policy, task.rewardUsdt, now)) {
+      throw new ConvexError("This payout would exceed the weekly cap.");
+    }
+
+    return ctx.db.insert("payouts", {
+      taskId: task._id,
+      submissionId,
+      ownerId: task.ownerId,
+      recipientWallet,
+      corridor: task.corridor,
+      rewardUsdt: task.rewardUsdt,
+      localAmount: submission.localAmount,
+      fxRate: submission.fxRate,
+      ripioUrl: submission.ripioUrl,
+      status: "settling",
+      createdAt: now,
+      updatedAt: now,
+    });
+  },
+});
