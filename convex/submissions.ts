@@ -3,7 +3,7 @@ import {
   MAX_VIDEO_BYTES, MAX_VIDEO_DURATION_SEC, MIN_VIDEO_DURATION_SEC, VIDEO_MIME_TYPES,
   verifyTesterVerification,
 } from "../src/lib/tester-verification";
-import { INSUFFICIENT_BALANCE } from "../src/lib/ledger-money";
+import { INSUFFICIENT_BALANCE, rewardToUnits } from "../src/lib/ledger-money";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, type MutationCtx } from "./_generated/server";
 import { requireOwnedTask, requireUser, validateEvmAddress } from "./lib/auth";
@@ -14,7 +14,8 @@ import {
   checkTaskPolicy, findWalletPolicy, fitsWeeklyCap, getTaskPayout, requireWalletPolicy, taskPolicyViolation,
 } from "./lib/policy";
 import { scheduleTelegram, telegramReason, telegramText } from "./lib/telegram";
-import { countryCodeValidator } from "./lib/validators";
+import { canBeReviewed, changeTesterStats } from "./lib/testerStats";
+import { countryCodeValidator, recordingFactsValidator, stepResultValidator } from "./lib/validators";
 import { scheduleSettlement } from "./payouts";
 
 async function hasAcceptedEvidence(ctx: MutationCtx, hash: string, except?: Id<"submissions">) {
@@ -77,6 +78,8 @@ export const submitForClaim = mutation({
     videoSha256: v.string(),
     countryCode: v.optional(countryCodeValidator),
     asnOrg: v.optional(v.string()),
+    stepResults: v.optional(v.array(stepResultValidator)),
+    recordingFacts: v.optional(recordingFactsValidator),
     verdictStatus: v.union(
       v.literal("approved"), v.literal("needs_review"), v.literal("rejected_fraud"), v.literal("rejected_injection"),
     ),
@@ -151,6 +154,10 @@ export const submitForClaim = mutation({
       },
     ] : args.verdictChecks;
 
+    await changeTesterStats(ctx, claim.testerId, {
+      videosSent: 1,
+      pendingUnits: canBeReviewed(verdictStatus) ? rewardToUnits(task.rewardUsdt) : 0,
+    });
     await ctx.db.patch("claims", claim._id, { status: "submitted" });
     const submissionId = await ctx.db.insert("submissions", {
       taskId: task._id,
@@ -166,6 +173,8 @@ export const submitForClaim = mutation({
       videoSha256,
       countryCode: args.countryCode,
       asnOrg: args.asnOrg,
+      stepResults: prior ? args.stepResults?.map(({ step }) => ({ step, passed: null })) : args.stepResults,
+      recordingFacts: args.recordingFacts,
       verdictStatus,
       verdictChecks,
       aiSummary: args.aiSummary,
@@ -199,6 +208,7 @@ export const submitForClaim = mutation({
           payoutId = await ctx.db.insert("payouts", {
             taskId: task._id,
             submissionId,
+            testerId: claim.testerId,
             ownerId: task.ownerId,
             recipientWallet: testerWallet,
             corridor: task.corridor,
@@ -212,6 +222,7 @@ export const submitForClaim = mutation({
             updatedAt: now,
           });
           await scheduleSettlement(ctx, payoutId, 1);
+          await changeTesterStats(ctx, claim.testerId, { videosApproved: 1 });
           await ctx.db.patch("submissions", submissionId, { reviewDecision: "approved" });
         }
       }
@@ -280,6 +291,9 @@ export const reviewByOwner = mutation({
     }
 
     const now = Date.now();
+    await changeTesterStats(ctx, submission.testerId, decision === "approve"
+      ? { videosApproved: 1 }
+      : { pendingUnits: -rewardToUnits(task.rewardUsdt) });
     await ctx.db.patch("submissions", submissionId, {
       reviewDecision,
       reviewNote: reviewNote?.trim() || undefined,
@@ -314,6 +328,7 @@ export const reviewByOwner = mutation({
     const payoutId = await ctx.db.insert("payouts", {
       taskId: task._id,
       submissionId,
+      testerId: submission.testerId,
       ownerId: task.ownerId,
       recipientWallet,
       corridor: task.corridor,

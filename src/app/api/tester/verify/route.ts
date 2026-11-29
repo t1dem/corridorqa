@@ -159,7 +159,9 @@ export async function POST(request: Request) {
   }
 
   const { metadata, verifierInput } = await readVideo(video, fields);
-  const { countryCode: country, supportedCountry: countryCode, asnOrg } = readNetworkTelemetry(request.headers);
+  const { countryCode: country, supportedCountry: countryCode, asnOrg, city, timeZone, device } =
+    readNetworkTelemetry(request.headers);
+  const recordingDevice = claim.testerDeviceModel ?? device;
 
   const [verdict, quote] = await Promise.all([
     verifyGeoQaSubmission({
@@ -167,6 +169,7 @@ export async function POST(request: Request) {
       missionExpiresAt: new Date(claim.missionExpiresAt).toISOString(),
       ...verifierInput,
       networkTelemetry: { countryCode: country, asnOrg },
+      recordingFacts: city || timeZone || recordingDevice ? { city, timeZone, device: recordingDevice } : undefined,
     }),
     previewCorridorSwap({ corridor: claim.corridor, sellAmountUsdt: String(claim.rewardUsdt) }).catch(() => null),
   ]);

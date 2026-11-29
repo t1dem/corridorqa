@@ -7,12 +7,14 @@ import type { Doc, Id } from "../../../../../../convex/_generated/dataModel";
 import { generateLinkSecret, validateEvmAddress, validateHttpsUrl } from "../../../../../../convex/lib/auth";
 import { checkTaskPolicy, validateAmount, WEEK_MS } from "../../../../../../convex/lib/policy";
 import { buildRipioOffRampUrl } from "@/lib/celo-config";
+import { PREVIEW_PRODUCT } from "./product-seed";
+import { supportsPaymentMethods } from "@/lib/tester-product";
 import { rewardToUnits, unitsToUsdt, walletLinkMessage } from "@/lib/ledger-money";
 import type { ActiveClientBackend, TaskDetail, TaskSummary } from "../backend";
 import type { PreviewState } from "./seed";
 import {
   createPreviewTelegramBackend, demoRate, patchTask, previewBalance, previewCommittedUnits, previewHistory, requirePreviewFunds,
-  requireTask, settleLater, TASK_LIFETIME_MS, useSnapshot, type PreviewWorkspace, type Store,
+  previewTaskFields, requireTask, settleLater, TASK_LIFETIME_MS, useSnapshot, type PreviewWorkspace, type Store,
 } from "./store";
 
 /** The owner's view of a hold, without the guest token hash and counters (same fields as convex/tasks.ts). */
@@ -30,6 +32,7 @@ function summarize(state: PreviewState, task: Doc<"tasks">): TaskSummary {
   const latest = submissions[0];
   return {
     ...task,
+    ...previewTaskFields(task),
     activeClaim: ownerClaim(state, task),
     submissionCount: submissions.length,
     latestVerdict: latest ? {
@@ -47,6 +50,7 @@ function detail(state: PreviewState, taskId: string): TaskDetail | null {
   if (!task) return null;
   return {
     ...task,
+    ...previewTaskFields(task),
     activeClaim: ownerClaim(state, task),
     submissions: state.submissions
       .filter((entry) => entry.taskId === task._id)
@@ -73,6 +77,31 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
       const state = useSnapshot(store);
       return useMemo(() => detail(state, taskId), [state, taskId]);
     },
+    useClientTaskMeta(taskId) {
+      const state = useSnapshot(store);
+      return useMemo(() => {
+        const task = state.tasks.find((entry) => entry._id === taskId);
+        if (!task || PREVIEW_PRODUCT.taskMeta[taskId] || task.kind === undefined) return undefined;
+        return { taskId, ...previewTaskFields(task) };
+      }, [state, taskId]);
+    },
+    useCheckReports() {
+      const state = useSnapshot(store);
+      return useMemo(() => {
+        const reports = state.submissions.flatMap((submission) => {
+          if (PREVIEW_PRODUCT.reports[submission._id] || !submission.stepResults) return [];
+          const { level, approvalRate, videosApproved } = PREVIEW_PRODUCT.testerProfile.reputation;
+          return [[submission._id, {
+            submissionId: submission._id,
+            steps: submission.stepResults,
+            recording: submission.recordingFacts ?? {},
+            tester: { handle: submission.testerHandle, level, approvalRate, videosApproved },
+          }] as const];
+        });
+        return reports.length ? Object.fromEntries(reports) : undefined;
+      }, [state.submissions]);
+    },
+    useMatchingTesters: () => undefined,
     usePolicy() {
       const state = useSnapshot(store);
       return useMemo(() => {
@@ -160,6 +189,10 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
       const title = args.title.trim();
       const checklistPrompt = args.checklistPrompt.trim();
       if (!title || !checklistPrompt) throw new ConvexError("Enter a title and checklist.");
+      const methods = args.requirements?.paymentMethods ?? [];
+      if (new Set(methods).size !== methods.length || !supportsPaymentMethods(args.targetCountryCode, methods)) {
+        throw new ConvexError("Choose payment methods available in the task country.");
+      }
       const now = Date.now();
       if (previewCommittedUnits(state, now - WEEK_MS) + rewardToUnits(args.rewardUsdt) > rewardToUnits(policy.weeklyCapUsdt)) {
         throw new ConvexError("The task reward would exceed the remaining weekly cap.");
@@ -177,6 +210,9 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
         targetCountryCode: args.targetCountryCode,
         corridor: args.corridor,
         checklistPrompt,
+        kind: args.kind,
+        estMinutes: args.estMinutes,
+        requirements: args.requirements,
         rewardUsdt: args.rewardUsdt,
         visibility: args.visibility,
         linkSecret: generateLinkSecret(),

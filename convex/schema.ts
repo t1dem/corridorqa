@@ -2,6 +2,12 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import {
   authProviderValidator,
+  estMinutesValidator,
+  recordingFactsValidator,
+  stepResultValidator,
+  taskKindValidator,
+  taskRequirementsValidator,
+  testerSetupFields,
   corridorValidator,
   countryCodeValidator,
   payoutModeValidator,
@@ -25,13 +31,22 @@ export default defineSchema({
     countryCode: v.optional(countryCodeValidator),
     connectedWallet: v.optional(v.string()),
     payoutAddress: v.optional(v.string()),
+    testerProfile: v.optional(v.object(testerSetupFields)),
+    testerStats: v.optional(v.object({
+      videosSent: v.number(),
+      videosApproved: v.number(),
+      totalEarnedUnits: v.number(),
+      pendingUnits: v.number(),
+    })),
+    lastSeenAt: v.optional(v.number()),
     telegramTesterEnabled: v.optional(v.boolean()),
     telegramClientEnabled: v.optional(v.boolean()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_tokenIdentifier", ["tokenIdentifier"])
-    .index("by_country", ["countryCode"]),
+    .index("by_country", ["countryCode"])
+    .index("by_country_lastSeenAt", ["countryCode", "lastSeenAt"]),
 
   telegramLinks: defineTable({
     userId: v.id("users"),
@@ -119,6 +134,9 @@ export default defineSchema({
     targetCountryCode: countryCodeValidator,
     corridor: corridorValidator,
     checklistPrompt: v.string(),
+    kind: v.optional(taskKindValidator),
+    estMinutes: v.optional(estMinutesValidator),
+    requirements: v.optional(taskRequirementsValidator),
     rewardUsdt: v.number(),
     visibility: visibilityValidator,
     linkSecret: v.string(),
@@ -135,6 +153,7 @@ export default defineSchema({
     .index("by_owner", ["ownerId"])
     .index("by_owner_status", ["ownerId", "status"])
     .index("by_visibility_status", ["visibility", "status"])
+    .index("by_visibility_status_country", ["visibility", "status", "targetCountryCode"])
     .index("by_linkSecret", ["linkSecret"]),
 
   claims: defineTable({
@@ -168,6 +187,8 @@ export default defineSchema({
     screenshotStorageId: v.optional(v.id("_storage")),
     countryCode: v.optional(countryCodeValidator),
     asnOrg: v.optional(v.string()),
+    stepResults: v.optional(v.array(stepResultValidator)),
+    recordingFacts: v.optional(recordingFactsValidator),
     verdictStatus: v.union(
       v.literal("pending"), v.literal("approved"), v.literal("needs_review"),
       v.literal("rejected_fraud"), v.literal("rejected_injection"),
@@ -196,6 +217,7 @@ export default defineSchema({
   payouts: defineTable({
     taskId: v.id("tasks"),
     submissionId: v.id("submissions"),
+    testerId: v.optional(v.id("users")),
     ownerId: v.id("users"),
     recipientWallet: v.string(),
     corridor: corridorValidator,
@@ -218,6 +240,7 @@ export default defineSchema({
   })
     .index("by_task", ["taskId"])
     .index("by_submission", ["submissionId"])
+    .index("by_tester_status_updatedAt", ["testerId", "status", "updatedAt"])
     .index("by_owner_createdAt", ["ownerId", "createdAt"])
     .index("by_owner_status_updatedAt", ["ownerId", "status", "updatedAt"])
     .index("by_status_updatedAt", ["status", "updatedAt"]),

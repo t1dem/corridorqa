@@ -1,3 +1,5 @@
+import { LEVELS, taskMismatch } from "../src/lib/tester-product";
+import { readTesterStats, reputationFromStats } from "./lib/testerStats";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -133,10 +135,16 @@ export const notifyTaskOpened = internalMutation({
     let delay = 0;
     for (const user of page) {
       if (user._id === task.ownerId || !telegramEnabled(user, "tester") || !await findTelegramLink(ctx, user._id)) continue;
+      let maxHolds = 1;
+      if (user.testerProfile) {
+        const level = reputationFromStats(await readTesterStats(ctx, user)).level;
+        if (taskMismatch(task, user.testerProfile, level, user.countryCode)) continue;
+        maxHolds = LEVELS[level].maxHolds;
+      }
       const held = await ctx.db.query("claims").withIndex("by_tester_status_expiry", (q) =>
         q.eq("testerId", user._id).eq("status", "held").gt("expiresAt", now),
-      ).first();
-      if (held) continue;
+      ).take(maxHolds);
+      if (held.length >= maxHolds) continue;
       await scheduleTelegram(ctx, {
         userId: user._id,
         role: "tester",

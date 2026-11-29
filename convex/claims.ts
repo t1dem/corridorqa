@@ -1,4 +1,7 @@
 import { ConvexError, v } from "convex/values";
+import { verifyClaimNetwork } from "../src/lib/claim-network";
+import { GUEST_REQUIREMENTS, hasRequirements, HOLD_LIMIT, LEVELS, NETWORK_MISMATCH, taskMismatch } from "../src/lib/tester-product";
+import { readTesterStats, reputationFromStats } from "./lib/testerStats";
 import { internal } from "./_generated/api";
 import { internalMutation, mutation } from "./_generated/server";
 import { findUser, generateClaimNonce, generateLinkSecret, getCurrentIdentity } from "./lib/auth";
@@ -7,11 +10,10 @@ import { finishTaskReserve } from "./lib/ledger";
 import { findWalletPolicy, getTaskPayout } from "./lib/policy";
 
 const CLAIM_DURATION_MS = 20 * 60 * 1000;
-const MAX_ACTIVE_CLAIMS_PER_TESTER = 3;
 
 export const claimTask = mutation({
-  args: { taskId: v.optional(v.id("tasks")), linkSecret: v.optional(v.string()) },
-  handler: async (ctx, { taskId, linkSecret }) => {
+  args: { taskId: v.optional(v.id("tasks")), linkSecret: v.optional(v.string()), networkToken: v.optional(v.string()) },
+  handler: async (ctx, { taskId, linkSecret, networkToken }) => {
     const identity = await getCurrentIdentity(ctx);
     const tester = identity ? await findUser(ctx, identity.tokenIdentifier) : null;
     if (identity && !tester) throw new ConvexError("Initialize your profile before claiming a task.");
@@ -42,13 +44,20 @@ export const claimTask = mutation({
     }
     if (await getTaskPayout(ctx, task._id)) throw new ConvexError("This task is unavailable.");
 
+    if (!tester && hasRequirements(task.requirements)) throw new ConvexError(GUEST_REQUIREMENTS);
     if (tester) {
+      const secret = process.env.TESTER_VERIFICATION_SECRET?.trim();
+      const network = secret && networkToken ? await verifyClaimNetwork(secret, tester.tokenIdentifier, networkToken, now) : null;
+      if (secret && !network) throw new ConvexError("Check your network before claiming this task.");
+      if (network?.vpn) throw new ConvexError(NETWORK_MISMATCH);
+      const level = reputationFromStats(await readTesterStats(ctx, tester)).level;
+      const reason = taskMismatch(task, tester.testerProfile, level, network?.country ?? tester.countryCode);
+      if (reason) throw new ConvexError(reason);
+      const maxHolds = LEVELS[level].maxHolds;
       const held = await ctx.db.query("claims").withIndex("by_tester_status_expiry", (q) =>
         q.eq("testerId", tester._id).eq("status", "held").gt("expiresAt", now),
-      ).take(MAX_ACTIVE_CLAIMS_PER_TESTER);
-      if (held.length >= MAX_ACTIVE_CLAIMS_PER_TESTER) {
-        throw new ConvexError("Finish or release one of your existing claims before starting another.");
-      }
+      ).take(maxHolds);
+      if (held.length >= maxHolds) throw new ConvexError(HOLD_LIMIT);
     }
 
     const expiresAt = Math.min(now + CLAIM_DURATION_MS, task.expiresAt);

@@ -17,7 +17,9 @@ import { recordEntry } from "../convex/lib/ledger";
 import { defaultWalletPolicy } from "../convex/lib/policy";
 import { finishFailed, finishPaid, retry, startAttempt, startSend } from "../convex/payouts";
 import { reviewByOwner, submitForClaim } from "../convex/submissions";
-import { cancel, create, expireTask, reopen } from "../convex/tasks";
+import { cancel, countMatchingTesters, create, expireTask, getMineById, listCheckReports, reopen } from "../convex/tasks";
+import { getEarnings, getProfile, getPublicTaskById, listPublicOpen, updateProfile as updateTesterProfile } from "../convex/tester";
+import { recomputeTesterStats, touchTester } from "../convex/users";
 import {
   createLink, notifyTaskOpened, recipient, setPreferences, startChat, status, stopChat, unlink, unlinkBlockedChat,
 } from "../convex/telegram";
@@ -28,6 +30,8 @@ import { createPreviewBackend } from "../src/app/app/_client/data/preview/client
 import { createPreviewTesterBackend } from "../src/app/app/_client/data/preview/tester";
 import { createStore, previewBalance, previewHistory } from "../src/app/app/_client/data/preview/store";
 import { CELO_CONTRACTS } from "../src/lib/celo-config";
+import { signClaimNetwork } from "../src/lib/claim-network";
+import { ACTIVE_TESTER_MS, HOLD_LIMIT } from "../src/lib/tester-product";
 import { signTesterVerification } from "../src/lib/tester-verification";
 
 const treasury = "0x8888888888888888888888888888888888888888";
@@ -139,6 +143,7 @@ function fixture(t: TestContext) {
   };
   const ctx = {
     db,
+    storage: { getUrl: async (id: Id<"_storage">) => `https://storage.example/${id}` },
     auth: {
       getUserIdentity: async () => viewer ? {
         issuer: "https://securetoken.google.com/ledger-test", tokenIdentifier: viewer,
@@ -184,7 +189,12 @@ function fixture(t: TestContext) {
   }
 
   return {
-    call, ctx, jobs, as: (user?: Id<"users">) => { viewer = user; },
+    call, ctx, jobs,
+    async claim(args: FunctionArgs<typeof api.claims.claimTask>, country: string | null = "BR") {
+      const networkToken = viewer ? await signClaimNetwork(testSecret, viewer, country, false) : undefined;
+      return call(api.claims.claimTask, claimTask, { ...args, networkToken });
+    },
+    as: (user?: Id<"users">) => { viewer = user; },
     webhook(update: object, secret?: string) {
       const route = http.lookup("/telegram/webhook", "POST");
       assert.ok(route);
@@ -355,12 +365,12 @@ test("publish and reopen reserve funds, while cancel, task expiry, and claim exp
   assertBalance([0.000001, 3, 0], await getBalance());
 
   f.as(other);
-  const firstHold = await f.call(api.claims.claimTask, claimTask, { taskId: b });
+  const firstHold = await f.claim({ taskId: b });
   await f.call(api.claims.releaseClaim, releaseClaim, { claimId: firstHold.claimId });
-  const secondHold = await f.call(api.claims.claimTask, claimTask, { taskId: b });
+  const secondHold = await f.claim({ taskId: b });
   await f.patch("claims", secondHold.claimId, { expiresAt: expiredAt });
   await f.call(internal.claims.expireClaim, expireClaim, { claimId: secondHold.claimId });
-  const thirdHold = await f.call(api.claims.claimTask, claimTask, { taskId: b });
+  const thirdHold = await f.claim({ taskId: b });
   await f.patch("tasks", b, { expiresAt: expiredAt });
   await f.patch("claims", thirdHold.claimId, { expiresAt: expiredAt });
   await f.call(internal.claims.expireClaim, expireClaim, { claimId: thirdHold.claimId });
@@ -375,11 +385,16 @@ test("publish and reopen reserve funds, while cancel, task expiry, and claim exp
   assert.equal((await f.call(internal.clientLedger.checkConsistency, checkConsistency, { ownerId: owner })).consistent, true);
 });
 
-async function submit(f: Fixture, taskId: Id<"tasks">, verdictStatus: "approved" | "needs_review" | "rejected_fraud") {
+type SubmissionEvidence = Pick<FunctionArgs<typeof api.submissions.submitForClaim>, "stepResults" | "recordingFacts">;
+
+async function submit(
+  f: Fixture, taskId: Id<"tasks">, verdictStatus: "approved" | "needs_review" | "rejected_fraud",
+  evidence?: { signed: SubmissionEvidence; forged: SubmissionEvidence },
+) {
   f.as(other);
   const task = f.all("tasks").find(({ _id }) => _id === taskId);
   assert.ok(task);
-  const claim = await f.call(api.claims.claimTask, claimTask, {
+  const claim = await f.claim({
     taskId, linkSecret: task.visibility === "link_only" ? task.linkSecret : undefined,
   });
   const videoSha256 = f.all("claims").length.toString(16).padStart(64, "0");
@@ -391,7 +406,7 @@ async function submit(f: Fixture, taskId: Id<"tasks">, verdictStatus: "approved"
     testerWallet: stranger.address,
     testerNotes: "Checked the checkout.",
     videoStorageId: f.storageFile({ sha256: videoSha256, size: videoSizeBytes, contentType: videoMimeType }),
-    videoSha256, videoMimeType, videoSizeBytes, verdictStatus, verdictChecks: [],
+    videoSha256, videoMimeType, videoSizeBytes, verdictStatus, verdictChecks: [], ...evidence?.signed,
   };
   const verificationToken = await signTesterVerification(testSecret, {
     ...args,
@@ -403,6 +418,12 @@ async function submit(f: Fixture, taskId: Id<"tasks">, verdictStatus: "approved"
     corridor: task.corridor,
     rewardUsdt: task.rewardUsdt,
   });
+  if (evidence) {
+    await assert.rejects(f.call(api.submissions.submitForClaim, submitForClaim, {
+      ...args, ...evidence.forged, verificationToken,
+    }), /Verify this video for the active claim/);
+    assert.equal(f.all("claims").find(({ _id }) => _id === claim.claimId)?.status, "held");
+  }
   const result = await f.call(api.submissions.submitForClaim, submitForClaim, { ...args, verificationToken });
   f.as(task.ownerId);
   return result;
@@ -832,4 +853,225 @@ test("ledger, expiry, video decisions and payout transitions schedule the correc
     { userId: owner, role: "client", text: "Payout failed: Relay unavailable.", path: `/app/tasks/${auto}` },
     { userId: other, role: "tester", text: "Payment sent: 7.00 BRL.", path: "/app/tester/work", txHash },
   ]);
+});
+
+const androidTester = {
+  os: "android", deviceModel: "Pixel 8", carrier: "Vivo", paymentMethods: ["Pix"], languages: ["Portuguese"],
+} as const;
+
+async function setAndroidProfile(f: Fixture) {
+  await f.call(api.tester.updateProfile, updateTesterProfile, {
+    ...androidTester, countryCode: "BR", paymentMethods: ["Pix"], languages: ["Portuguese"],
+  });
+}
+
+test("claim checks the attested country, OS, payment methods, and reward in that order", async (t) => {
+  const f = fixture(t);
+  await credit(f, 3_000_000n);
+  const taskId = await f.call(api.tasks.create, create, {
+    ...taskArgs, kind: "payment", estMinutes: 10, rewardUsdt: 2, requirements: { os: "ios", paymentMethods: ["Nubank"] },
+  });
+  f.as(other);
+  await setAndroidProfile(f);
+  await assert.rejects(
+    f.call(api.claims.claimTask, claimTask, { taskId, networkToken: await signClaimNetwork(testSecret, owner, "BR", false) }),
+    /Check your network/,
+  );
+  await assert.rejects(f.claim({ taskId }, "NG"), /Needs a network in its country/);
+  await assert.rejects(f.claim({ taskId }), /Needs iPhone/);
+  await f.patch("tasks", taskId, { requirements: { os: "android", paymentMethods: ["Nubank"] } });
+  await assert.rejects(f.claim({ taskId }), /Needs Nubank/);
+  let [item] = await f.call(api.tester.listPublicOpen, listPublicOpen, { countryCode: "BR" });
+  assert.deepEqual([item.kind, item.estMinutes, item.forYou, item.reason], ["payment", 10, false, "Needs Nubank"]);
+  await f.patch("tasks", taskId, { requirements: { os: "android", paymentMethods: ["Pix"] } });
+  await assert.rejects(f.claim({ taskId }), /Unlocks after 3 approved videos/);
+  [item] = await f.call(api.tester.listPublicOpen, listPublicOpen, { countryCode: "BR" });
+  assert.equal(item.reason, "Unlocks after 3 approved videos");
+  assert.equal(f.all("claims").length, 0);
+});
+
+test("New can hold one task, Trusted can hold three, and expired holds do not block claims", async (t) => {
+  const f = fixture(t);
+  await credit(f, 6_000_000n);
+  const tasks = [];
+  for (let n = 0; n < 4; n++) tasks.push(await f.call(api.tasks.create, create, taskArgs));
+  f.as(other);
+  const first = await f.claim({ taskId: tasks[0] });
+  await assert.rejects(f.claim({ taskId: tasks[1] }), { message: HOLD_LIMIT });
+  await f.patch("users", other, {
+    testerStats: { videosSent: 3, videosApproved: 3, totalEarnedUnits: 0, pendingUnits: 0 },
+  });
+  await f.claim({ taskId: tasks[1] });
+  await f.claim({ taskId: tasks[2] });
+  await assert.rejects(f.claim({ taskId: tasks[3] }), { message: HOLD_LIMIT });
+  await f.patch("claims", first.claimId, { expiresAt: Date.now() - 1 });
+  assert.equal((await f.claim({ taskId: tasks[3] })).taskId, tasks[3]);
+});
+
+test("guest invitations work for empty requirements and require sign-in for either kind of requirement", async (t) => {
+  const f = fixture(t);
+  await credit(f, 4_500_000n);
+  const invite = { ...taskArgs, visibility: "link_only" } as const;
+  const open = await f.call(api.tasks.create, create, { ...invite, requirements: { paymentMethods: [] } });
+  const ios = await f.call(api.tasks.create, create, { ...invite, requirements: { os: "ios" } });
+  const pix = await f.call(api.tasks.create, create, { ...invite, requirements: { paymentMethods: ["Pix"] } });
+  const link = (taskId: Id<"tasks">) => f.all("tasks").find(({ _id }) => _id === taskId)?.linkSecret;
+  f.as(undefined);
+  await assert.rejects(f.claim({ linkSecret: link(ios) }), /Sign in with a tester profile/);
+  await assert.rejects(f.claim({ linkSecret: link(pix) }), /Sign in with a tester profile/);
+  const result = await f.claim({ linkSecret: link(open) });
+  assert.match(result.claimAccessToken ?? "", /^[a-f0-9]{64}$/);
+  assert.equal(f.all("claims")[0]?.testerId, undefined);
+});
+
+test("reputation, earnings, and the owner card stay in sync with reviews and paid retries", async (t) => {
+  const f = fixture(t);
+  await credit(f, 7_500_000n);
+  f.as(other);
+  await setAndroidProfile(f);
+  f.as(owner);
+  const profile = async () => {
+    f.as(other);
+    const result = await f.call(api.tester.getProfile, getProfile, {});
+    f.as(owner);
+    return result?.reputation;
+  };
+  const earnings = async () => {
+    f.as(other);
+    const result = await f.call(api.tester.getEarnings, getEarnings, {});
+    f.as(owner);
+    return result;
+  };
+  const taskId = await f.call(api.tasks.create, create, taskArgs);
+  const first = await submit(f, taskId, "needs_review");
+  assert.equal((await earnings())?.pendingUsd, 1.5);
+  await f.call(api.submissions.reviewByOwner, reviewByOwner, { submissionId: first.submissionId, decision: "reject" });
+  assert.equal((await earnings())?.pendingUsd, 0);
+  const approvals: Id<"submissions">[] = [];
+  for (let n = 1; n <= 4; n++) {
+    const id = n === 1 ? taskId : await f.call(api.tasks.create, create, taskArgs);
+    const submission = await submit(f, id, "approved");
+    approvals.push(submission.submissionId);
+    const args = { submissionId: submission.submissionId, decision: "approve" } as const;
+    const payoutId = await f.call(api.submissions.reviewByOwner, reviewByOwner, args);
+    assert.ok(payoutId);
+    assert.equal(await f.call(api.submissions.reviewByOwner, reviewByOwner, args), payoutId);
+    await settle(f, payoutId, 1);
+    assert.deepEqual(await profile(), {
+      videosSent: n + 1, videosApproved: n, approvalRate: n / (n + 1), totalEarnedUsd: n * 1.5,
+      level: n === 4 ? "trusted" : "new",
+    });
+  }
+  assert.deepEqual(await earnings(), { corridor: "wBRL", weekUsd: 6, allTimeUsd: 6, pendingUsd: 0 });
+  const reports = await f.call(api.tasks.listCheckReports, listCheckReports, {});
+  assert.equal(reports.length, 5);
+  assert.deepEqual(reports.find(({ submissionId }) => submissionId === approvals[0])?.tester, {
+    handle: "Tester", level: "trusted", approvalRate: 0.8, videosApproved: 4,
+  });
+  await f.patch("users", other, { testerStats: undefined });
+  const [legacyPayout] = f.all("payouts");
+  await f.patch("payouts", legacyPayout._id, { testerId: undefined });
+  assert.deepEqual(await earnings(), { corridor: "wBRL", weekUsd: 6, allTimeUsd: 6, pendingUsd: 0 });
+  const stats = await f.call(internal.users.recomputeTesterStats, recomputeTesterStats, { testerId: other });
+  assert.deepEqual(stats, { videosSent: 5, videosApproved: 4, totalEarnedUnits: 6_000_000, pendingUnits: 0 });
+  assert.ok(f.all("payouts").every(({ testerId }) => testerId === other));
+  f.as(other);
+  assert.deepEqual(await f.call(api.tasks.listCheckReports, listCheckReports, {}), []);
+});
+
+test("match counts aggregate only active profiles with all requirements and touch is rate limited", async (t) => {
+  const f = fixture(t);
+  const activeAt = Date.now() - 2 * 60 * 60 * 1000;
+  const setup = { ...androidTester, paymentMethods: ["Pix"], languages: ["Portuguese"] };
+  function add(name: string, patch: Partial<Doc<"users">> = {}) {
+    return f.put("users", {
+      tokenIdentifier: name, email: `${name}@example.test`, name, activeRole: "tester", authProvider: "google",
+      countryCode: "BR", lastSeenAt: activeAt, testerProfile: setup, createdAt: now, updatedAt: now, ...patch,
+    });
+  }
+  add("match");
+  add("ios", { testerProfile: { ...setup, os: "ios" } });
+  add("no-pix", { testerProfile: { ...setup, paymentMethods: [] } });
+  add("inactive", { lastSeenAt: Date.now() - ACTIVE_TESTER_MS - 100 });
+  add("wrong-country", { countryCode: "AR" });
+  add("no-profile", { testerProfile: undefined });
+  const count = (requirements: FunctionArgs<typeof api.tasks.countMatchingTesters>["requirements"]) =>
+    f.call(api.tasks.countMatchingTesters, countMatchingTesters, { countryCode: "BR", requirements });
+  assert.equal(await count({}), 3);
+  assert.equal(await count({ paymentMethods: ["Pix"] }), 2);
+  assert.equal(await count({ os: "android", paymentMethods: ["Pix"] }), 1);
+  assert.equal(await count({ os: "ios", paymentMethods: ["Nubank"] }), 0);
+  await assert.rejects(count({ paymentMethods: ["GoPay"] }), /available in the task country/);
+
+  const stale = add("now-active", { lastSeenAt: undefined });
+  await f.patch("users", stale, { tokenIdentifier: stale });
+  f.as(stale);
+  await f.call(api.users.touchTester, touchTester, {});
+  const touched = f.all("users").find(({ _id }) => _id === stale)?.lastSeenAt;
+  assert.ok(touched && touched > activeAt);
+  await f.patch("users", stale, { lastSeenAt: touched - 10 });
+  await f.call(api.users.touchTester, touchTester, {});
+  assert.equal(f.all("users").find(({ _id }) => _id === stale)?.lastSeenAt, touched - 10);
+  assert.equal(await count({ os: "android", paymentMethods: ["Pix"] }), 2);
+  f.as(undefined);
+  await assert.rejects(count({}), /Sign in/);
+});
+
+test("task creation validates country payment methods and older task reads supply defaults", async (t) => {
+  const f = fixture(t);
+  await credit(f, 1_500_000n);
+  await assert.rejects(f.call(api.tasks.create, create, {
+    ...taskArgs, requirements: { paymentMethods: ["GoPay"] },
+  }), /available in the task country/);
+  const taskId = await f.call(api.tasks.create, create, taskArgs);
+  await f.patch("tasks", taskId, { kind: undefined, estMinutes: undefined, requirements: undefined });
+  const detail = await f.call(api.tasks.getMineById, getMineById, { taskId });
+  assert.deepEqual([detail.kind, detail.estMinutes, detail.requirements], ["other", 5, {}]);
+  f.as(other);
+  const task = await f.call(api.tester.getPublicTaskById, getPublicTaskById, { taskId });
+  assert.deepEqual([task?.kind, task?.estMinutes, task?.requirements], ["other", 5, {}]);
+});
+
+test("submission writes only signed step results and returns them to the owner and submitting tester", async (t) => {
+  const f = fixture(t);
+  await credit(f, 1_500_000n);
+  const taskId = await f.call(api.tasks.create, create, taskArgs);
+  const signed = {
+    stepResults: [{ step: 0, passed: null, note: "Checkout was unclear." }],
+    recordingFacts: { city: "São Paulo", timeZone: "America/Sao_Paulo" },
+  };
+  const { submissionId } = await submit(f, taskId, "needs_review", {
+    signed, forged: { stepResults: [{ step: 0, passed: true }] },
+  });
+  const [report] = await f.call(api.tasks.listCheckReports, listCheckReports, {});
+  assert.deepEqual([report.submissionId, report.steps, report.recording], [submissionId, signed.stepResults, signed.recordingFacts]);
+  assert.equal((await f.call(api.tester.getPublicTaskById, getPublicTaskById, { taskId }))?.submission, null);
+  f.as(other);
+  const view = await f.call(api.tester.getPublicTaskById, getPublicTaskById, { taskId });
+  assert.deepEqual(view?.submission?.stepResults, signed.stepResults);
+});
+
+test("Telegram skips profiled testers who do not meet task requirements or level", async (t) => {
+  const f = fixture(t);
+  await credit(f, 2_000_000n);
+  const taskId = await f.call(api.tasks.create, create, {
+    ...taskArgs, rewardUsdt: 2, requirements: { os: "android", paymentMethods: ["Pix"] },
+  });
+  const trusted = { videosSent: 3, videosApproved: 3, totalEarnedUnits: 0, pendingUnits: 0 };
+  function linkedProfile(name: string, testerStats?: Doc<"users">["testerStats"], os: "android" | "ios" = "android") {
+    const userId = f.put("users", {
+      tokenIdentifier: name, email: "", name, activeRole: "tester", authProvider: "google",
+      countryCode: "BR", testerStats, createdAt: now, updatedAt: now,
+      testerProfile: { ...androidTester, os, paymentMethods: ["Pix"], languages: ["Portuguese"] },
+    });
+    f.put("telegramLinks", { userId, chatId: userId });
+    return userId;
+  }
+  const match = linkedProfile("match", trusted);
+  linkedProfile("wrong level");
+  linkedProfile("wrong OS", trusted, "ios");
+  const [task] = f.all("tasks");
+  await f.call(internal.telegram.notifyTaskOpened, notifyTaskOpened, { taskId, openedAt: task.createdAt, cursor: null });
+  const taskMessages = telegramJobs(f).filter(({ path }) => path === `/app/tester/tasks/${taskId}`);
+  assert.deepEqual(taskMessages.map(({ userId }) => userId), [match]);
 });

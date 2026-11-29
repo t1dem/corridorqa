@@ -5,11 +5,13 @@ import type { Doc, Id } from "../../../../../../convex/_generated/dataModel";
 import { validateEvmAddress } from "../../../../../../convex/lib/auth";
 import { taskPolicyViolation, WEEK_MS } from "../../../../../../convex/lib/policy";
 import { buildRipioOffRampUrl } from "@/lib/celo-config";
+import { HOLD_LIMIT, LEVELS, supportsPaymentMethods, taskMismatch } from "@/lib/tester-product";
+import { PREVIEW_PRODUCT } from "./product-seed";
 import { rewardToUnits } from "@/lib/ledger-money";
 import type { PreviewState, PreviewSubmission } from "./seed";
 import type { ActiveTesterBackend, MyWork, NetworkStatus, TesterTask } from "../tester-backend";
 import {
-  CLAIM_MS, createPreviewTelegramBackend, demoRate, patchTask, previewCommittedUnits, settleLater, useSnapshot, type Store,
+  CLAIM_MS, createPreviewTelegramBackend, demoRate, patchTask, previewCommittedUnits, previewTaskFields, settleLater, useSnapshot, type Store,
 } from "./store";
 
 // In the preview one browser plays both sides, so unlike Convex the tester may take the sample client's own tasks.
@@ -24,6 +26,7 @@ function publicTask(task: Doc<"tasks">) {
     targetCountryCode: task.targetCountryCode,
     corridor: task.corridor,
     checklistPrompt: task.checklistPrompt,
+    ...previewTaskFields(task),
     rewardUsdt: task.rewardUsdt,
     payoutMode: task.payoutMode,
     proofRequirement: task.proofRequirement,
@@ -126,7 +129,12 @@ export function createPreviewTesterBackend(store: Store): ActiveTesterBackend {
           .filter((task) => task.visibility === "public" && task.status === "open" && task.expiresAt > now
             && (!countryCode || task.targetCountryCode === countryCode))
           .sort((a, b) => b.createdAt - a.createdAt)
-          .map(publicTask);
+          .map((task) => {
+            const item = publicTask(task);
+            const profile = state.me.testerProfile ?? PREVIEW_PRODUCT.testerProfile;
+            const reason = taskMismatch(item, profile, PREVIEW_PRODUCT.testerProfile.reputation.level, countryCode);
+            return { ...item, forYou: reason === undefined, reason };
+          });
       }, [state, countryCode]);
     },
     useTaskById(taskId) {
@@ -154,6 +162,38 @@ export function createPreviewTesterBackend(store: Store): ActiveTesterBackend {
       return useMemo(() => myWork(state, Date.now()), [state]);
     },
 
+    useTaskMetas(countryCode) {
+      const state = useSnapshot(store);
+      return useMemo(() => {
+        const entries = state.tasks.flatMap((task) => {
+          if ((countryCode && countryCode !== task.targetCountryCode) ||
+            PREVIEW_PRODUCT.taskMeta[task._id] || task.kind === undefined) return [];
+          return [[task._id, { taskId: task._id, ...previewTaskFields(task) }] as const];
+        });
+        return entries.length ? Object.fromEntries(entries) : undefined;
+      }, [state.tasks, countryCode]);
+    },
+    useTaskMatches: () => undefined,
+    useTesterProfile() {
+      const state = useSnapshot(store);
+      const setup = state.me.testerProfile;
+      return useMemo(() => setup ? {
+        ...setup,
+        payoutWallet: state.me.payoutAddress,
+        telegramLinked: state.telegram.linked,
+        reputation: PREVIEW_PRODUCT.testerProfile.reputation,
+      } : undefined, [setup, state.me.payoutAddress, state.telegram.linked]);
+    },
+    useEarnings: () => undefined,
+    async updateTesterProfile({ countryCode, ...profile }) {
+      const state = store.get();
+      const country = countryCode ?? state.me.countryCode;
+      if (!country || !supportsPaymentMethods(country, profile.paymentMethods)) {
+        throw new ConvexError("Choose payment methods available in your country.");
+      }
+      store.set((current) => ({ ...current, me: { ...current.me, countryCode: country, testerProfile: profile } }));
+    },
+
     async claimTask({ taskId, linkSecret }) {
       store.sweep();
       const state = store.get();
@@ -165,8 +205,14 @@ export function createPreviewTesterBackend(store: Store): ActiveTesterBackend {
       const now = Date.now();
       if (task.expiresAt <= now) throw new ConvexError("This task has expired.");
       if (task.status !== "open") throw new ConvexError("This task is unavailable.");
+      const profile = state.me.testerProfile ?? PREVIEW_PRODUCT.testerProfile;
+      const level = PREVIEW_PRODUCT.testerProfile.reputation.level;
+      const reason = taskMismatch(publicTask(task), profile, level, state.me.countryCode);
+      if (reason) throw new ConvexError(reason);
+      const holds = state.claims.filter((claim) => claim.testerId === state.me._id && claim.status === "held");
+      if (holds.length >= LEVELS[level].maxHolds) throw new ConvexError(HOLD_LIMIT);
 
-      const claimId = `demo_claim_${now}` as Id<"claims">;
+      const claimId = `demo_claim_${crypto.randomUUID()}` as Id<"claims">;
       const claim: Doc<"claims"> = {
         _id: claimId,
         _creationTime: now,
@@ -236,6 +282,8 @@ export function createPreviewTesterBackend(store: Store): ActiveTesterBackend {
         videoSha256: args.videoSha256,
         countryCode: args.countryCode,
         asnOrg: args.asnOrg,
+        stepResults: args.stepResults,
+        recordingFacts: args.recordingFacts,
         verdictStatus,
         verdictChecks,
         aiSummary: args.aiSummary,

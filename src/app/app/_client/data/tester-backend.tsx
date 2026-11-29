@@ -1,8 +1,12 @@
 "use client";
 
-import { useMutation, useQuery } from "convex/react";
+import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { ConvexError } from "convex/values";
+import { useAuth } from "@/components/providers/AppProviders";
+import { LAST_SEEN_INTERVAL_MS } from "@/lib/tester-product";
+import type { TaskMatch, TaskMeta, TesterProfile, Earnings } from "./product";
 import type { NetworkStatus } from "@/lib/network-telemetry";
 import { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
@@ -34,7 +38,17 @@ export type VerifiedSubmission = Omit<SubmitForClaimArgs, "videoStorageId"> & {
   previewVideoUrl: string;
 };
 
-export interface TesterBackend extends Partial<TelegramBackend> {
+export type UpdateTesterProfileArgs = FunctionArgs<typeof api.tester.updateProfile>;
+
+interface TesterProductBackend {
+  useTaskMetas(countryCode?: CountryCode): Record<string, TaskMeta> | undefined;
+  useTaskMatches(countryCode?: CountryCode): Record<string, TaskMatch> | undefined;
+  useTesterProfile(): TesterProfile | undefined;
+  useEarnings(): Earnings | undefined;
+  updateTesterProfile(args: UpdateTesterProfileArgs): Promise<void>;
+}
+
+export interface TesterBackend extends Partial<TelegramBackend>, Partial<TesterProductBackend> {
   mode: "live" | "preview";
   useMe(): Me | null | undefined;
   useNetwork(): NetworkStatus | undefined;
@@ -47,12 +61,20 @@ export interface TesterBackend extends Partial<TelegramBackend> {
   submitVerified(args: VerifiedSubmission): Promise<SubmitResult>;
 }
 
-export type ActiveTesterBackend = TesterBackend & TelegramBackend;
+export type ActiveTesterBackend = TesterBackend & TelegramBackend & TesterProductBackend;
+
+const pendingProduct: TesterProductBackend = {
+  useTaskMetas: () => undefined,
+  useTaskMatches: () => undefined,
+  useTesterProfile: () => undefined,
+  useEarnings: () => undefined,
+  updateTesterProfile: async () => { throw new ConvexError("Still loading. Try again in a moment."); },
+};
 
 const TesterContext = createContext<ActiveTesterBackend | null>(null);
 
 export function TesterBackendProvider({ value, children }: { value: TesterBackend; children: ReactNode }) {
-  const backend = useMemo(() => ({ ...pendingTelegram, ...value }), [value]);
+  const backend = useMemo(() => ({ ...pendingTelegram, ...pendingProduct, ...value }), [value]);
   return <TesterContext.Provider value={backend}>{children}</TesterContext.Provider>;
 }
 
@@ -96,6 +118,20 @@ const liveQueries = {
   useMe: () => useQuery(api.users.me),
   useNetwork,
   useOpenTasks: (countryCode?: CountryCode) => useQuery(api.tester.listPublicOpen, { countryCode }),
+  useTaskMetas(countryCode?: CountryCode) {
+    const tasks = useQuery(api.tester.listPublicOpen, { countryCode });
+    return useMemo(() => tasks && Object.fromEntries(tasks.map(({ _id: taskId, kind, estMinutes, requirements }) =>
+      [taskId, { taskId, kind, estMinutes, requirements }],
+    )), [tasks]);
+  },
+  useTaskMatches(countryCode?: CountryCode) {
+    const tasks = useQuery(api.tester.listPublicOpen, { countryCode });
+    return useMemo(() => tasks && Object.fromEntries(tasks.map(({ _id: taskId, forYou, reason }) =>
+      [taskId, { taskId, forYou, reason }],
+    )), [tasks]);
+  },
+  useTesterProfile: () => useQuery(api.tester.getProfile) ?? undefined,
+  useEarnings: () => useQuery(api.tester.getEarnings) ?? undefined,
   // A malformed id in the URL makes Convex throw; the segment's error.tsx catches it.
   useTaskById: (taskId: string) => useQuery(api.tester.getPublicTaskById, { taskId: taskId as Id<"tasks"> }),
   useTaskByLink: (linkSecret: string, access?: ClaimAccess) =>
@@ -105,17 +141,54 @@ const liveQueries = {
 
 /** Works signed out too: /t/[linkSecret] lets a guest claim and submit with the link alone. */
 export function LiveTesterProvider({ children }: { children: ReactNode }) {
+  const { firebaseUser } = useAuth();
+  const { isAuthenticated } = useConvexAuth();
+  const me = useQuery(api.users.me, isAuthenticated ? {} : "skip");
+  const touchTester = useMutation(api.users.touchTester);
+  const updateTesterProfile = useMutation(api.tester.updateProfile);
   const claim = useMutation(api.claims.claimTask);
   const release = useMutation(api.claims.releaseClaim);
   const uploadUrl = useMutation(api.submissions.generateUploadUrlForClaim);
   const submit = useMutation(api.submissions.submitForClaim);
 
   const telegram = useLiveTelegramBackend();
+
+  const hasTesterProfile = Boolean(me?.testerProfile);
+  const userId = me?._id;
+  useEffect(() => {
+    if (!hasTesterProfile || !userId) return;
+    let lastAttempt = 0;
+    function touchIfVisible() {
+      const now = Date.now();
+      if (document.visibilityState !== "visible" || now - lastAttempt < LAST_SEEN_INTERVAL_MS) return;
+      lastAttempt = now;
+      void touchTester({}).catch(() => {});
+    }
+    touchIfVisible();
+    const timer = window.setInterval(touchIfVisible, LAST_SEEN_INTERVAL_MS);
+    document.addEventListener("visibilitychange", touchIfVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", touchIfVisible);
+    };
+  }, [hasTesterProfile, touchTester, userId]);
+
   const backend = useMemo<ActiveTesterBackend>(() => ({
     mode: "live",
     ...liveQueries,
     ...telegram,
-    claimTask: (args) => claim(args),
+    async claimTask(args) {
+      if (!firebaseUser) return claim(args);
+      const token = await firebaseUser.getIdToken();
+      const response = await fetch("/api/tester/network?claim=1", {
+        cache: "no-store",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) throw new ConvexError("Check your network before claiming this task.");
+      const { networkToken } = await response.json() as { networkToken?: string };
+      return claim({ ...args, networkToken });
+    },
+    updateTesterProfile: async (args) => { await updateTesterProfile(args); },
     releaseClaim: async ({ claimAccessToken, ...args }) => { await release({ ...args, ...tokenArg(claimAccessToken) }); },
     async submitVerified({ file, previewVideoUrl: _previewOnly, claimAccessToken, ...args }) {
       const url = await uploadUrl({ claimId: args.claimId, linkSecret: args.linkSecret, ...tokenArg(claimAccessToken) });
@@ -124,7 +197,7 @@ export function LiveTesterProvider({ children }: { children: ReactNode }) {
       const { storageId } = await response.json() as { storageId: Id<"_storage"> };
       return submit({ ...args, videoStorageId: storageId, ...tokenArg(claimAccessToken) });
     },
-  }), [claim, release, submit, telegram, uploadUrl]);
+  }), [claim, firebaseUser, release, submit, telegram, updateTesterProfile, uploadUrl]);
 
   return <TesterBackendProvider value={backend}>{children}</TesterBackendProvider>;
 }

@@ -6,6 +6,8 @@ import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
+import type { CountryCode, TaskRequirements } from "@/lib/tester-product";
+import type { TaskMeta } from "./product";
 import { useAuth } from "@/components/providers/AppProviders";
 
 export type Me = NonNullable<FunctionReturnType<typeof api.users.me>>;
@@ -24,6 +26,7 @@ export type CreateTaskArgs = FunctionArgs<typeof api.tasks.create>;
 export type ReviewArgs = FunctionArgs<typeof api.submissions.reviewByOwner>;
 export type UpdatePolicyArgs = FunctionArgs<typeof api.walletPolicies.updateMine>;
 export type UpdateProfileArgs = FunctionArgs<typeof api.users.updateProfile>;
+export type LiveCheckReport = FunctionReturnType<typeof api.tasks.listCheckReports>[number];
 export type TelegramStatus = NonNullable<FunctionReturnType<typeof api.telegram.status>>;
 export type TelegramLink = FunctionReturnType<typeof api.telegram.createLink>;
 export type TelegramPreferences = FunctionArgs<typeof api.telegram.setPreferences>;
@@ -43,12 +46,18 @@ interface ClientLedgerBackend {
   checkDeposit(): Promise<DepositCheck>;
 }
 
+interface ClientProductBackend {
+  useClientTaskMeta(taskId: string): TaskMeta | undefined;
+  useCheckReports(): Record<string, LiveCheckReport> | undefined;
+  useMatchingTesters(countryCode: CountryCode, requirements: TaskRequirements): number | undefined;
+}
+
 /**
  * One interface, two implementations: real Convex queries, or the in-browser preview
  * used while Firebase/Convex keys are missing. Screens only ever talk to this.
  * The hook members never change for a mounted provider, so calling them is rule-of-hooks safe.
  */
-export interface ClientBackend extends Partial<ClientLedgerBackend>, Partial<TelegramBackend> {
+export interface ClientBackend extends Partial<ClientLedgerBackend>, Partial<TelegramBackend>, Partial<ClientProductBackend> {
   mode: "live" | "preview";
   useMe(): Me | null | undefined;
   useTasks(): TaskSummary[] | undefined;
@@ -65,7 +74,7 @@ export interface ClientBackend extends Partial<ClientLedgerBackend>, Partial<Tel
   signOut(): Promise<void>;
 }
 
-export type ActiveClientBackend = ClientBackend & ClientLedgerBackend & TelegramBackend;
+export type ActiveClientBackend = ClientBackend & ClientLedgerBackend & TelegramBackend & ClientProductBackend;
 
 const BackendContext = createContext<ActiveClientBackend | null>(null);
 
@@ -77,6 +86,12 @@ const pendingLedger: ClientLedgerBackend = {
   requestWalletLink: notReady,
   linkWallet: notReady,
   checkDeposit: notReady,
+};
+
+const pendingProduct: ClientProductBackend = {
+  useClientTaskMeta: () => undefined,
+  useCheckReports: () => undefined,
+  useMatchingTesters: () => undefined,
 };
 
 export const pendingTelegram: TelegramBackend = {
@@ -103,7 +118,7 @@ export function useLiveTelegramBackend(): TelegramBackend {
 }
 
 export function BackendProvider({ value, children }: { value: ClientBackend; children: ReactNode }) {
-  const backend = useMemo(() => ({ ...pendingLedger, ...pendingTelegram, ...value }), [value]);
+  const backend = useMemo(() => ({ ...pendingLedger, ...pendingTelegram, ...pendingProduct, ...value }), [value]);
   return <BackendContext.Provider value={backend}>{children}</BackendContext.Provider>;
 }
 
@@ -118,6 +133,16 @@ const liveQueries = {
   useTasks: () => useQuery(api.tasks.listMine, {}),
   // A malformed id in the URL makes Convex throw; the segment's error.tsx catches it.
   useTask: (taskId: string) => useQuery(api.tasks.getMineById, { taskId: taskId as Id<"tasks"> }),
+  useClientTaskMeta(taskId: string) {
+    const task = useQuery(api.tasks.getMineById, { taskId: taskId as Id<"tasks"> });
+    return useMemo(() => task ? { taskId, kind: task.kind, estMinutes: task.estMinutes, requirements: task.requirements } : undefined, [task, taskId]);
+  },
+  useCheckReports() {
+    const reports = useQuery(api.tasks.listCheckReports);
+    return useMemo(() => reports && Object.fromEntries(reports.map((report) => [report.submissionId, report])), [reports]);
+  },
+  useMatchingTesters: (countryCode: CountryCode, requirements: TaskRequirements) =>
+    useQuery(api.tasks.countMatchingTesters, { countryCode, requirements }),
   usePolicy: () => useQuery(api.walletPolicies.getMine),
   usePayouts: () => useQuery(api.payouts.listMine),
   useBalance: () => useQuery(api.clientLedger.balance),

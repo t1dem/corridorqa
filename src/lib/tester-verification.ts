@@ -1,4 +1,5 @@
 import type { FraudCheckItem, VerificationVerdict } from "./fraud-verifier";
+import type { RecordingFacts, StepResult } from "./recording-evidence";
 import type { TextilePreviewQuote } from "./textile-fx";
 
 export const VIDEO_MIME_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime"]);
@@ -24,6 +25,8 @@ export function getVerifiedSubmissionFields(
   return {
     verdictStatus: VERDICT_STATUS[verdict.decision],
     verdictChecks: verdict.checks,
+    stepResults: verdict.stepResults,
+    recordingFacts: verdict.recordingFacts,
     aiSummary: verdict.extractedObservations?.observedUiIssueOrOutcome,
     localAmount: fxPreview?.buyAmountHuman ? Number(fxPreview.buyAmountHuman) : undefined,
     fxRate: fxPreview?.effectiveRate ? Number(fxPreview.effectiveRate) : undefined,
@@ -50,6 +53,8 @@ type Verification = {
   asnOrg?: string;
   verdictStatus: VerdictStatus;
   verdictChecks: FraudCheckItem[];
+  stepResults?: StepResult[];
+  recordingFacts?: RecordingFacts;
   aiSummary?: string;
   localAmount?: number;
   fxRate?: number;
@@ -57,8 +62,10 @@ type Verification = {
 };
 
 function verificationData(evidence: Verification) {
+  const { stepResults, recordingFacts } = evidence;
+  const extended = stepResults !== undefined || recordingFacts !== undefined;
   return new TextEncoder().encode(JSON.stringify([
-    "corridorqa-tester-v2",
+    extended ? "corridorqa-tester-v3" : "corridorqa-tester-v2",
     evidence.claimId,
     evidence.missionNonce,
     evidence.missionExpiresAt,
@@ -81,6 +88,10 @@ function verificationData(evidence: Verification) {
     evidence.localAmount,
     evidence.fxRate,
     evidence.ripioUrl,
+    ...(extended ? [
+      stepResults?.map(({ step, passed, atSec, note }) => [step, passed, atSec === undefined ? null : String(atSec), note]),
+      recordingFacts && [recordingFacts.city, recordingFacts.device, recordingFacts.timeZone],
+    ] : []),
   ]));
 }
 

@@ -1,4 +1,6 @@
 import { ConvexError, v } from "convex/values";
+import { ACTIVE_TESTER_MS, requirementMismatch, supportsPaymentMethods, taskFields } from "../src/lib/tester-product";
+import { readTesterStats, reputationFromStats } from "./lib/testerStats";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
@@ -10,7 +12,7 @@ import { checkTaskPolicy, fitsWeeklyCap, getTaskPayout, requireWalletPolicy } fr
 import { scheduleTaskOpened, scheduleTelegram, telegramText } from "./lib/telegram";
 import {
   corridorValidator, countryCodeValidator, payoutModeValidator, proofRequirementValidator,
-  taskStatusValidator, visibilityValidator,
+  estMinutesValidator, taskKindValidator, taskRequirementsValidator, taskStatusValidator, visibilityValidator,
 } from "./lib/validators";
 
 const DEFAULT_TASK_LIFETIME_MS = 48 * 60 * 60 * 1000;
@@ -52,6 +54,7 @@ export const listMine = query({
       const latest = submissions[0];
       return {
         ...task,
+        ...taskFields(task),
         activeClaim,
         submissionCount: submissions.length,
         latestVerdict: latest ? {
@@ -83,7 +86,7 @@ export const getMineById = query({
       ]);
       return { ...submission, videoUrl, screenshotUrl };
     }));
-    return { ...task, activeClaim, submissions: submissionsWithUrls, payout };
+    return { ...task, ...taskFields(task), activeClaim, submissions: submissionsWithUrls, payout };
   },
 });
 
@@ -94,6 +97,9 @@ export const create = mutation({
     targetCountryCode: countryCodeValidator,
     corridor: corridorValidator,
     checklistPrompt: v.string(),
+    kind: v.optional(taskKindValidator),
+    estMinutes: v.optional(estMinutesValidator),
+    requirements: v.optional(taskRequirementsValidator),
     rewardUsdt: v.number(),
     visibility: visibilityValidator,
     payoutMode: v.optional(payoutModeValidator),
@@ -112,6 +118,12 @@ export const create = mutation({
       throw new ConvexError("Use at most 4,096 characters for the checklist and 2,048 for the target URL.");
     }
 
+    const paymentMethods = args.requirements?.paymentMethods ?? [];
+    if (new Set(paymentMethods).size !== paymentMethods.length ||
+      !supportsPaymentMethods(args.targetCountryCode, paymentMethods)) {
+      throw new ConvexError("Choose payment methods available in the task country.");
+    }
+
     const now = Date.now();
     if (!await fitsWeeklyCap(ctx, policy, args.rewardUsdt, now)) {
       throw new ConvexError("The task reward would exceed the remaining weekly cap.");
@@ -124,6 +136,7 @@ export const create = mutation({
       targetCountryCode: args.targetCountryCode,
       corridor: args.corridor,
       checklistPrompt,
+      ...taskFields(args),
       rewardUsdt: args.rewardUsdt,
       visibility: args.visibility,
       linkSecret: generateLinkSecret(),
@@ -217,5 +230,51 @@ export const expireTask = internalMutation({
         });
       }
     }
+  },
+});
+
+export const countMatchingTesters = query({
+  args: { countryCode: countryCodeValidator, requirements: taskRequirementsValidator },
+  handler: async (ctx, { countryCode, requirements }) => {
+    await requireUser(ctx);
+    if (!supportsPaymentMethods(countryCode, requirements.paymentMethods ?? [])) {
+      throw new ConvexError("Choose payment methods available in the task country.");
+    }
+    let count = 0;
+    const testers = ctx.db.query("users").withIndex("by_country_lastSeenAt", (q) =>
+      q.eq("countryCode", countryCode).gte("lastSeenAt", Date.now() - ACTIVE_TESTER_MS),
+    );
+    for await (const tester of testers) {
+      if (tester.testerProfile && !requirementMismatch(requirements, tester.testerProfile)) count++;
+    }
+    return count;
+  },
+});
+
+export const listCheckReports = query({
+  args: {},
+  handler: async (ctx) => {
+    const owner = await requireUser(ctx);
+    const tasks = await ctx.db.query("tasks").withIndex("by_owner", (q) => q.eq("ownerId", owner._id)).collect();
+    const submissions = (await Promise.all(tasks.map((task) => getTaskSubmissions(ctx, task._id)))).flat();
+    const testerIds = [...new Set(submissions.flatMap(({ testerId }) => testerId ? [testerId] : []))];
+    const reputations = new Map(await Promise.all(testerIds.map(async (testerId) => {
+      const tester = await ctx.db.get("users", testerId);
+      return [testerId, tester ? reputationFromStats(await readTesterStats(ctx, tester)) : null] as const;
+    })));
+    return submissions.map((submission) => {
+      const reputation = submission.testerId ? reputations.get(submission.testerId) : null;
+      return {
+        submissionId: submission._id,
+        steps: submission.stepResults ?? [],
+        recording: submission.recordingFacts ?? {},
+        tester: {
+          handle: submission.testerHandle,
+          level: reputation?.level ?? "new",
+          approvalRate: reputation?.approvalRate ?? 0,
+          videosApproved: reputation?.videosApproved ?? 0,
+        },
+      };
+    });
   },
 });

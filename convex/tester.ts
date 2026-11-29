@@ -1,11 +1,18 @@
 import { ConvexError, v } from "convex/values";
+import { CORRIDOR_TOKENS } from "../src/lib/celo-config";
+import { unitsToUsdt } from "../src/lib/ledger-money";
+import {
+  supportsPaymentMethods, taskFields, taskMismatch,
+} from "../src/lib/tester-product";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { requireActiveClaim, canAccessClaim, isActiveClaim } from "./lib/claims";
 import { findWalletPolicy } from "./lib/policy";
 import { consumeEvidenceLimit } from "./lib/evidenceLimits";
-import { countryCodeValidator } from "./lib/validators";
+import { findTelegramLink } from "./lib/telegram";
+import { readTesterEarnings, readTesterStats, recomputeStats, reputationFromStats } from "./lib/testerStats";
+import { countryCodeValidator, testerSetupFields } from "./lib/validators";
 
 function publicTask(task: Doc<"tasks">) {
   return {
@@ -15,6 +22,7 @@ function publicTask(task: Doc<"tasks">) {
     targetCountryCode: task.targetCountryCode,
     corridor: task.corridor,
     checklistPrompt: task.checklistPrompt,
+    ...taskFields(task),
     rewardUsdt: task.rewardUsdt,
     payoutMode: task.payoutMode,
     proofRequirement: task.proofRequirement,
@@ -61,7 +69,9 @@ export const reserveVerification = mutation({
     }
     await consumeEvidenceLimit(ctx, `verify:${claim.testerId ?? task._id}`, 15, now);
     await ctx.db.patch("claims", id, { verificationAttempts: attempts + 1 });
+    const tester = claim.testerId ? await ctx.db.get("users", claim.testerId) : null;
     return {
+      testerDeviceModel: tester?.testerProfile?.deviceModel,
       claimId: id,
       missionNonce: claim.nonce,
       missionExpiresAt: claim.expiresAt,
@@ -107,19 +117,24 @@ async function submissionAndPayout(ctx: QueryCtx, submission: Doc<"submissions">
 export const listPublicOpen = query({
   args: { countryCode: v.optional(countryCodeValidator) },
   handler: async (ctx, { countryCode }) => {
-    const [user, tasks] = await Promise.all([
-      getCurrentUser(ctx),
-      ctx.db.query("tasks").withIndex("by_visibility_status", (q) => q.eq("visibility", "public").eq("status", "open"))
-        .order("desc").collect(),
-    ]);
+    const user = await getCurrentUser(ctx);
+    const country = countryCode ?? user?.countryCode;
+    const tasks = await (countryCode
+      ? ctx.db.query("tasks").withIndex("by_visibility_status_country", (q) =>
+          q.eq("visibility", "public").eq("status", "open").eq("targetCountryCode", countryCode),
+        )
+      : ctx.db.query("tasks").withIndex("by_visibility_status", (q) => q.eq("visibility", "public").eq("status", "open")))
+      .order("desc").collect();
     const now = Date.now();
-    const available = tasks.filter((task) =>
-      task.expiresAt > now && task.ownerId !== user?._id && (!countryCode || task.targetCountryCode === countryCode),
-    );
+    const available = tasks.filter((task) => task.expiresAt > now && task.ownerId !== user?._id);
+    const level = user ? reputationFromStats(await readTesterStats(ctx, user)).level : "new";
     const ownerIds = [...new Set(available.map((task) => task.ownerId))];
     const policies = await Promise.all(ownerIds.map((ownerId) => findWalletPolicy(ctx, ownerId)));
     const pausedOwners = new Set(policies.flatMap((policy) => policy?.paused ? [policy.ownerId] : []));
-    return available.filter((task) => !pausedOwners.has(task.ownerId)).map(publicTask);
+    return available.filter((task) => !pausedOwners.has(task.ownerId)).map((task) => {
+      const reason = taskMismatch(task, user?.testerProfile, level, country);
+      return { ...publicTask(task), forYou: reason === undefined, reason };
+    });
   },
 });
 
@@ -205,6 +220,70 @@ export const listMyWork = query({
       claims: claims.flatMap((claim) => claim ? [claim] : []),
       submissions: work.flatMap(({ submission }) => submission ? [submission] : []),
       payouts: work.flatMap(({ payout }) => payout ? [payout] : []),
+    };
+  },
+});
+
+export const getProfile = query({
+  args: {},
+  handler: async (ctx) => {
+    const tester = await getCurrentUser(ctx);
+    if (!tester?.testerProfile) return null;
+    const [stats, telegramLink] = await Promise.all([
+      readTesterStats(ctx, tester), findTelegramLink(ctx, tester._id),
+    ]);
+    return {
+      ...tester.testerProfile,
+      payoutWallet: tester.payoutAddress,
+      telegramLinked: Boolean(telegramLink),
+      reputation: reputationFromStats(stats),
+    };
+  },
+});
+
+export const updateProfile = mutation({
+  args: { ...testerSetupFields, countryCode: v.optional(countryCodeValidator) },
+  handler: async (ctx, { countryCode, ...input }) => {
+    const tester = await requireUser(ctx);
+    const country = countryCode ?? tester.countryCode;
+    if (!country) throw new ConvexError("Choose a country for your tester profile.");
+    const deviceModel = input.deviceModel.trim();
+    const carrier = input.carrier.trim();
+    if (![deviceModel, carrier].every((value) => value.length >= 1 && value.length <= 80 && !/[\p{Cc}\p{Cf}]/u.test(value))) {
+      throw new ConvexError("Enter a device model and carrier using up to 80 characters each.");
+    }
+    const languages = input.languages.map((language) => language.trim());
+    if (languages.length < 1 || languages.length > 10 || new Set(languages).size !== languages.length ||
+      languages.some((language) => !/^\p{L}[\p{L}\p{M}\p{N} .()’'-]{0,39}$/u.test(language))) {
+      throw new ConvexError("Choose one to ten distinct languages.");
+    }
+    if (new Set(input.paymentMethods).size !== input.paymentMethods.length ||
+      !supportsPaymentMethods(country, input.paymentMethods)) {
+      throw new ConvexError("Choose payment methods available in your country.");
+    }
+    const now = Date.now();
+    if (!tester.testerStats) await recomputeStats(ctx, tester);
+    await ctx.db.patch("users", tester._id, {
+      countryCode: country,
+      testerProfile: { ...input, deviceModel, carrier, languages },
+      lastSeenAt: now,
+      updatedAt: now,
+    });
+  },
+});
+
+export const getEarnings = query({
+  args: {},
+  handler: async (ctx) => {
+    const tester = await getCurrentUser(ctx);
+    const corridor = Object.values(CORRIDOR_TOKENS).find((token) => token.countryCode === tester?.countryCode)?.symbol;
+    if (!tester || !corridor) return null;
+    const { stats, weekUnits } = await readTesterEarnings(ctx, tester);
+    return {
+      corridor,
+      weekUsd: unitsToUsdt(weekUnits),
+      allTimeUsd: unitsToUsdt(stats.totalEarnedUnits),
+      pendingUsd: unitsToUsdt(stats.pendingUnits),
     };
   },
 });

@@ -1,5 +1,7 @@
 import { ConvexError, v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
+import { LAST_SEEN_INTERVAL_MS, supportsPaymentMethods } from "../src/lib/tester-product";
+import { EMPTY_TESTER_STATS, recomputeStats } from "./lib/testerStats";
 import type { Doc } from "./_generated/dataModel";
 import {
   findUser, getCurrentIdentity, getCurrentUser, getFirebaseProvider, requireUser,
@@ -32,6 +34,7 @@ export const ensureCurrentUser = mutation({
       if (!await findWalletPolicy(ctx, user._id)) {
         await ctx.db.insert("walletPolicies", defaultWalletPolicy(user._id, now));
       }
+      if (!user.testerStats) await recomputeStats(ctx, user);
       return user._id;
     }
 
@@ -44,6 +47,7 @@ export const ensureCurrentUser = mutation({
       avatarUrl: identity.pictureUrl,
       authProvider,
       activeRole: "client",
+      testerStats: EMPTY_TESTER_STATS,
       createdAt: now,
       updatedAt: now,
     });
@@ -74,7 +78,15 @@ export const updateProfile = mutation({
     if (args.projectName !== undefined) patch.projectName = args.projectName?.trim() || undefined;
     if (args.projectUrl !== undefined) patch.projectUrl = args.projectUrl ? validateHttpsUrl(args.projectUrl) : undefined;
     if (args.contactHandle !== undefined) patch.contactHandle = args.contactHandle?.trim() || undefined;
-    if (args.countryCode !== undefined) patch.countryCode = args.countryCode ?? undefined;
+    if (args.countryCode !== undefined) {
+      patch.countryCode = args.countryCode ?? undefined;
+      if (user.testerProfile) {
+        const paymentMethods = user.testerProfile.paymentMethods.filter((method) =>
+          supportsPaymentMethods(patch.countryCode, [method]),
+        );
+        patch.testerProfile = { ...user.testerProfile, paymentMethods };
+      }
+    }
     if (args.connectedWallet !== undefined) {
       patch.connectedWallet = args.connectedWallet ? validateEvmAddress(args.connectedWallet) : undefined;
     }
@@ -83,5 +95,25 @@ export const updateProfile = mutation({
     }
     if (args.activeRole !== undefined) patch.activeRole = args.activeRole;
     await ctx.db.patch("users", user._id, patch);
+  },
+});
+
+export const touchTester = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const user = await getCurrentUser(ctx);
+    if (!user?.testerProfile) return;
+    const now = Date.now();
+    if (now - (user.lastSeenAt ?? 0) >= LAST_SEEN_INTERVAL_MS) {
+      await ctx.db.patch("users", user._id, { lastSeenAt: now });
+    }
+  },
+});
+
+export const recomputeTesterStats = internalMutation({
+  args: { testerId: v.id("users") },
+  handler: async (ctx, { testerId }) => {
+    const user = await ctx.db.get("users", testerId);
+    return user ? recomputeStats(ctx, user) : null;
   },
 });

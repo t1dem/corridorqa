@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { CORRIDOR_TOKENS } from "../src/lib/celo-config";
-import { INSUFFICIENT_BALANCE } from "../src/lib/ledger-money";
+import { INSUFFICIENT_BALANCE, rewardToUnits } from "../src/lib/ledger-money";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, mutation, query, type MutationCtx } from "./_generated/server";
@@ -10,6 +10,7 @@ import {
   checkTaskPolicy, committedPayoutUnits, findWalletPolicy, fitsWeeklyCap, requireWalletPolicy, taskPolicyViolation,
 } from "./lib/policy";
 import { scheduleTelegram, telegramReason } from "./lib/telegram";
+import { changeTesterStats } from "./lib/testerStats";
 
 const SETTLEMENT_TIMEOUT_MS = 12 * 60_000;
 const MANUAL_CHECK = "The payout may have been sent. Check it manually before making another payment.";
@@ -196,11 +197,15 @@ export const finishPaid = internalMutation({
     // A pre-ledger attempt already sent on-chain may finish without a reservation.
     await finishTaskReserve(ctx, task, "spend", result.txHash);
     const now = Date.now();
+    const submission = await ctx.db.get("submissions", payout.submissionId);
+    await changeTesterStats(ctx, submission?.testerId, {
+      totalEarnedUnits: rewardToUnits(payout.rewardUsdt),
+      pendingUnits: -rewardToUnits(task.rewardUsdt),
+    });
     await ctx.db.patch("payouts", payoutId, {
-      ...result, status: "paid", failureReason: undefined, error: undefined, updatedAt: now,
+      ...result, testerId: submission?.testerId, status: "paid", failureReason: undefined, error: undefined, updatedAt: now,
     });
     await ctx.db.patch("tasks", payout.taskId, { status: "paid", updatedAt: now });
-    const submission = await ctx.db.get("submissions", payout.submissionId);
     if (submission?.testerId) {
       const { fiatCode } = CORRIDOR_TOKENS[payout.corridor];
       const amount = result.localAmount.toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
