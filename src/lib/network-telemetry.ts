@@ -8,32 +8,70 @@ export type NetworkStatus = {
   observedCountry: string | null;
 };
 
-export function readNetworkTelemetry(headers: Headers) {
-  const trustEdge = process.env.TESTER_TRUST_EDGE_TELEMETRY === "1";
-  const onVercel = process.env.VERCEL === "1";
-  const edgeHeader = (vercel: string, cloudflare: string) =>
-    (onVercel ? headers.get(vercel) : null) ?? (trustEdge ? headers.get(cloudflare) : null);
-  const observedCountry = edgeHeader("x-vercel-ip-country", "cf-ipcountry")?.trim().toUpperCase();
-  const countryCode = observedCountry && /^[A-Z]{2}$/.test(observedCountry) && observedCountry !== "XX"
-    ? observedCountry : null;
-  const supportedCountry = countryCodeSchema.safeParse(countryCode).data ?? null;
-  const rawAsn = edgeHeader("x-vercel-ip-as-number", "cf-asn");
-  const asn = rawAsn?.trim().match(/^(?:AS)?([0-9]{1,10})$/i)?.[1];
-  // Only enable this behind an edge that overwrites this header for every request.
-  const edgeAsnOrg = trustEdge ? headers.get("x-corridorqa-asn-org")?.trim().slice(0, 200) : undefined;
-  const asnOrg = edgeAsnOrg || (asn ? `AS${asn}` : null);
+export type CloudflareRequestCf = {
+  country?: unknown;
+  asn?: unknown;
+  asOrganization?: unknown;
+  city?: unknown;
+  timezone?: unknown;
+};
 
-  const city = readCity(edgeHeader("x-vercel-ip-city", "cf-ipcity"));
-  const timeZone = readTimeZone(edgeHeader("x-vercel-ip-timezone", "cf-timezone"));
+export function readCloudflareCf(request: Request): CloudflareRequestCf | undefined {
+  const cf = (request as Request & { cf?: unknown }).cf;
+  return cf && typeof cf === "object" ? cf as CloudflareRequestCf : undefined;
+}
+
+export function readNetworkTelemetry(headers: Headers, cloudflareCf?: CloudflareRequestCf) {
+  const source = cloudflareCf ? "cloudflare" : process.env.VERCEL === "1" ? "vercel" : "none";
+  const countryValue = source === "cloudflare"
+    ? cloudflareCf?.country
+    : source === "vercel" ? headers.get("x-vercel-ip-country") : undefined;
+  const countryCode = readCountry(countryValue) ?? null;
+  const supportedCountry = countryCodeSchema.safeParse(countryCode).data ?? null;
+
+  const asnValue = source === "cloudflare"
+    ? cloudflareCf?.asn
+    : source === "vercel" ? headers.get("x-vercel-ip-as-number") : undefined;
+  const asn = readAsn(asnValue);
+  const asnOrganization = source === "cloudflare" ? readAsnOrganization(cloudflareCf?.asOrganization) : undefined;
+  const asnOrg = asnOrganization ?? (asn ? `AS${asn}` : null);
+
+  const cityValue = source === "cloudflare"
+    ? stringValue(cloudflareCf?.city)
+    : source === "vercel" ? headers.get("x-vercel-ip-city") : undefined;
+  const timeZoneValue = source === "cloudflare"
+    ? stringValue(cloudflareCf?.timezone)
+    : source === "vercel" ? headers.get("x-vercel-ip-timezone") : undefined;
+  const city = readCity(cityValue, source === "vercel");
+  const timeZone = readTimeZone(timeZoneValue);
   const device = readCoarseDevice(headers.get("user-agent") ?? "");
 
   return { countryCode, supportedCountry, asnOrg, city, timeZone, device };
 }
 
-function readCity(value: string | null) {
+function stringValue(value: unknown) {
+  return typeof value === "string" ? value.trim() : undefined;
+}
+
+function readCountry(value: unknown) {
+  const country = stringValue(value)?.toUpperCase();
+  return country && /^[A-Z]{2}$/.test(country) && country !== "XX" ? country : undefined;
+}
+
+function readAsn(value: unknown) {
+  if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return String(value);
+  return stringValue(value)?.match(/^(?:AS)?([0-9]{1,10})$/i)?.[1];
+}
+
+function readAsnOrganization(value: unknown) {
+  const organization = stringValue(value);
+  return organization && organization.length <= 200 && !/[\p{Cc}\p{Cf}]/u.test(organization) ? organization : undefined;
+}
+
+function readCity(value: string | null | undefined, decode: boolean) {
   if (!value || value.length > 600) return undefined;
   try {
-    const city = decodeURIComponent(value).trim();
+    const city = (decode ? decodeURIComponent(value) : value).trim();
     return city.length > 0 && city.length <= 100 && /\p{L}/u.test(city) &&
       !/[\p{Cc}\p{Cf}]/u.test(city) ? city : undefined;
   } catch {
@@ -41,7 +79,7 @@ function readCity(value: string | null) {
   }
 }
 
-function readTimeZone(value: string | null) {
+function readTimeZone(value: string | null | undefined) {
   const zone = value?.trim();
   if (!zone || zone.length > 80 || !/^[A-Za-z][A-Za-z_+0-9/-]*$/.test(zone)) return undefined;
   try {

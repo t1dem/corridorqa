@@ -7,7 +7,7 @@ import { z } from "zod";
 import { buildRipioOffRampUrl } from "@/lib/celo-config";
 import { verifyGeoQaSubmission } from "@/lib/fraud-verifier";
 import { getTreasuryWalletAddress } from "@/lib/mainnet-ledger";
-import { countryCodeSchema, readNetworkTelemetry } from "@/lib/network-telemetry";
+import { countryCodeSchema, readCloudflareCf, readNetworkTelemetry } from "@/lib/network-telemetry";
 import { checkRecipientHygiene } from "@/lib/sybil-check";
 import {
   getVerifiedSubmissionFields, MAX_VIDEO_BYTES, MAX_VIDEO_DURATION_SEC, MIN_VIDEO_DURATION_SEC, signTesterVerification,
@@ -160,7 +160,7 @@ export async function POST(request: Request) {
 
   const { metadata, verifierInput } = await readVideo(video, fields);
   const { countryCode: country, supportedCountry: countryCode, asnOrg, city, timeZone, device } =
-    readNetworkTelemetry(request.headers);
+    readNetworkTelemetry(request.headers, readCloudflareCf(request));
   const recordingDevice = claim.testerDeviceModel ?? device;
 
   const [verdict, quote] = await Promise.all([

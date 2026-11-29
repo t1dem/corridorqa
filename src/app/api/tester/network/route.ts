@@ -2,12 +2,12 @@ import { ConvexHttpClient } from "convex/browser";
 import { signClaimNetwork } from "@/lib/claim-network";
 import { api } from "../../../../../convex/_generated/api";
 import { isDatacenterOrVpnOrg } from "@/lib/fraud-verifier";
-import { countryCodeSchema, readNetworkTelemetry, type NetworkStatus } from "@/lib/network-telemetry";
+import { countryCodeSchema, readCloudflareCf, readNetworkTelemetry, type NetworkStatus } from "@/lib/network-telemetry";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const { countryCode: edgeCountry, supportedCountry, asnOrg } = readNetworkTelemetry(request.headers);
+  const { countryCode: edgeCountry, supportedCountry, asnOrg } = readNetworkTelemetry(request.headers, readCloudflareCf(request));
   const vpn = isDatacenterOrVpnOrg(asnOrg);
   const devCountry = !edgeCountry && !vpn && process.env.NODE_ENV !== "production"
     ? countryCodeSchema.safeParse(process.env.TESTER_DEV_COUNTRY?.trim().toUpperCase()).data ?? null

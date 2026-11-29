@@ -82,7 +82,6 @@ test("live verification uses Convex claim data and signs the exact evidence and 
   setEnv(t, {
     TESTER_VERIFICATION_SECRET: secret,
     NEXT_PUBLIC_CONVEX_URL: "https://test.convex.cloud",
-    TESTER_TRUST_EDGE_TELEMETRY: undefined,
     VERCEL: undefined,
     TEXTILE_API_KEY: undefined,
   });
@@ -227,33 +226,42 @@ test("geo consistency passes without a country only outside production", async (
   }
 });
 
-test("edge telemetry accepts trusted city and IANA zone and reduces the user agent to a device category", (t) => {
+test("edge telemetry uses request.cf or Vercel headers and ignores client Cloudflare headers", (t) => {
   setEnv(t, { TESTER_TRUST_EDGE_TELEMETRY: "1", VERCEL: undefined });
   const headers = new Headers({
     "cf-ipcountry": "BR",
+    "cf-asn": "1234",
+    "x-corridorqa-asn-org": "Public network",
     "cf-ipcity": "S%C3%A3o%20Paulo",
     "cf-timezone": "America/Sao_Paulo",
+    "x-vercel-ip-country": "NG",
+    "x-vercel-ip-as-number": "5678",
     "x-vercel-ip-city": "Lagos",
     "x-vercel-ip-timezone": "Africa/Lagos",
     "user-agent": "Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/125 Mobile Safari",
   });
   assert.deepEqual(readNetworkTelemetry(headers), {
-    countryCode: "BR", supportedCountry: "BR", asnOrg: null,
+    countryCode: null, supportedCountry: null, asnOrg: null,
+    city: undefined, timeZone: undefined, device: "Android phone",
+  });
+
+  const cloudflare = {
+    country: "BR", asn: 1234, asOrganization: "Vivo Brasil", city: "São Paulo", timezone: "America/Sao_Paulo",
+  };
+  assert.deepEqual(readNetworkTelemetry(headers, cloudflare), {
+    countryCode: "BR", supportedCountry: "BR", asnOrg: "Vivo Brasil",
     city: "São Paulo", timeZone: "America/Sao_Paulo", device: "Android phone",
   });
-  headers.set("cf-ipcity", "%00Invalid");
-  headers.set("cf-timezone", "Etc/Invalid");
-  assert.equal(readNetworkTelemetry(headers).city, undefined);
-  assert.equal(readNetworkTelemetry(headers).timeZone, undefined);
+
   process.env.VERCEL = "1";
-  assert.equal(readNetworkTelemetry(headers).city, "Lagos");
-  assert.equal(readNetworkTelemetry(headers).timeZone, "Africa/Lagos");
-  delete process.env.VERCEL;
-  delete process.env.TESTER_TRUST_EDGE_TELEMETRY;
-  headers.set("user-agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)");
-  assert.equal(readNetworkTelemetry(headers).city, undefined);
-  assert.equal(readNetworkTelemetry(headers).timeZone, undefined);
-  assert.equal(readNetworkTelemetry(headers).device, "iPhone");
+  assert.deepEqual(readNetworkTelemetry(headers), {
+    countryCode: "NG", supportedCountry: "NG", asnOrg: "AS5678",
+    city: "Lagos", timeZone: "Africa/Lagos", device: "Android phone",
+  });
+  assert.equal(readNetworkTelemetry(headers, cloudflare).countryCode, "BR");
+  assert.equal(readNetworkTelemetry(headers, { ...cloudflare, asOrganization: undefined }).asnOrg, "AS1234");
+  assert.equal(readNetworkTelemetry(headers, { ...cloudflare, city: "\0Invalid", timezone: "Etc/Invalid" }).city, undefined);
+  assert.equal(readNetworkTelemetry(headers, { ...cloudflare, timezone: "Etc/Invalid" }).timeZone, undefined);
 });
 
 test("step results fail closed on invalid indexes, times, notes, injection, or shape", () => {
@@ -322,7 +330,6 @@ test("the claim network route signs a short-lived country observation for the Fi
   setEnv(t, {
     NEXT_PUBLIC_CONVEX_URL: "https://test.convex.cloud",
     TESTER_VERIFICATION_SECRET: secret,
-    TESTER_TRUST_EDGE_TELEMETRY: "1",
     VERCEL: undefined,
   });
   const account = "https://securetoken.google.com/project|user";
@@ -334,9 +341,11 @@ test("the claim network route signs a short-lived country observation for the Fi
   const url = "https://example.test/api/tester/network?claim=1";
   assert.equal((await readTesterNetwork(new Request(url))).status, 401);
   assert.equal(fetch.mock.callCount(), 0);
-  const response = await readTesterNetwork(new Request(url, {
-    headers: { Authorization: "Bearer firebase-token", "cf-ipcountry": "BR" },
-  }));
+  const request = new Request(url, {
+    headers: { Authorization: "Bearer firebase-token", "cf-ipcountry": "NG", "x-corridorqa-asn-org": "Public network" },
+  });
+  Object.defineProperty(request, "cf", { value: { country: "BR", asn: 1234, asOrganization: "Vivo Brasil" } });
+  const response = await readTesterNetwork(request);
   assert.equal(response.status, 200);
   const { networkToken } = await response.json() as { networkToken: string };
   assert.deepEqual(await verifyClaimNetwork(secret, account, networkToken, Date.now()), { country: "BR", vpn: false });
