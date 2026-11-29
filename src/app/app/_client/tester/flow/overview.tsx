@@ -5,7 +5,7 @@ import { hostOf, marketFor, timeLeft } from "../../data/format";
 import { useCorridorRates } from "../../data/live-data";
 import { formatLocal, formatUsd } from "../../data/money";
 import { useShellNetwork } from "../../data/pending";
-import { osLabel, useTaskMetas, useTesterProfile } from "../../data/product";
+import { osLabel, useTesterProfile } from "../../data/product";
 import { useTesterBackend, type ClaimResult, type TesterTask } from "../../data/tester-backend";
 import { buttonClass, cx, useAction } from "../../ui/ui";
 import css from "./flow.module.css";
@@ -21,11 +21,10 @@ export function ReviewStep({ task, now, access, onClaimed, timedOut }: {
   timedOut: boolean;
 }) {
   const { rates } = useCorridorRates();
-  const meta = useTaskMetas()?.[task._id];
   const reason = unavailableReason(task, now);
   const open = (task.status === "open" || task.status === "claimed") && task.expiresAt > now;
   const facts = [
-    meta ? `${meta.estMinutes} min` : null,
+    `${task.estMinutes} min`,
     hostOf(task.targetUrl),
     open ? `${timeLeft(task.expiresAt, now)} left` : null,
   ].filter(Boolean);
@@ -87,7 +86,7 @@ export function Steps({ task }: { task: TesterTask }) {
 function Needs({ task }: { task: TesterTask }) {
   const network = useShellNetwork();
   const profile = useTesterProfile();
-  const required = useTaskMetas()?.[task._id]?.requirements;
+  const required = task.requirements;
   const country = marketFor(task.corridor).country;
 
   const rows: { text: string; met?: boolean; miss?: string }[] = [
