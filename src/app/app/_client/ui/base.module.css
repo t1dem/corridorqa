@@ -89,13 +89,6 @@
   padding: 32px 32px 96px;
 }
 
-.h1 {
-  font-size: 22px;
-  line-height: 1.25;
-  font-weight: 600;
-  letter-spacing: -0.015em;
-}
-
 .lede {
   margin-top: 6px;
   color: var(--ink-2);
@@ -114,13 +107,6 @@
 
 .small {
   font-size: 13px;
-}
-
-.center {
-  display: grid;
-  place-items: center;
-  min-height: 50vh;
-  color: var(--ink-2);
 }
 
 /*
@@ -245,40 +231,9 @@
   text-decoration-color: var(--ink);
 }
 
-/* A container is one background step OR one border, never both. */
-.card {
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-
-.cardPad {
-  padding: 24px;
-}
-
 .stack {
   display: grid;
   gap: 20px;
-}
-
-.notice {
-  display: flex;
-  gap: 12px;
-  padding: 14px 16px;
-  border-radius: var(--radius-sm);
-  background: var(--raised);
-  color: var(--ink-2);
-  font-size: 14px;
-}
-
-.notice svg {
-  flex: none;
-  margin-top: 2px;
-  color: var(--ink);
-}
-
-.notice strong {
-  color: var(--ink);
-  font-weight: 600;
 }
 
 .status {
@@ -379,10 +334,6 @@
 
   .btnSmall {
     min-height: 36px;
-  }
-
-  .cardPad {
-    padding: 18px;
   }
 }
 

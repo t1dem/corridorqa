@@ -6,10 +6,9 @@ import { errorMessage, type Tone } from "../data/format";
 import base from "./base.module.css";
 import form from "./form.module.css";
 import page from "./page.module.css";
-import parts from "./task-parts.module.css";
 
 /** Shared workspace classes. Split by topic on disk, used as one map so screens just write `s.btn`. */
-export const s: Record<string, string> = { ...base, ...form, ...page, ...parts };
+export const s: Record<string, string> = { ...base, ...form, ...page };
 
 export function cx(...names: (string | false | null | undefined)[]) {
   return names.filter(Boolean).join(" ");
@@ -268,6 +267,13 @@ export function useAction() {
   return { pending, error, setError, run };
 }
 
-export function Loading({ children = "Loading…" }: { children?: ReactNode }) {
-  return <div className={s.center} role="status">{children}</div>;
+/** A page that has nothing to show but a reason: error, not found, a workspace that didn't open. */
+export function PageState({ title, children, actions }: { title: string; children: ReactNode; actions: ReactNode }) {
+  return (
+    <div className={s.pageState}>
+      <h1>{title}</h1>
+      <p>{children}</p>
+      <div className={s.pageStateActions}>{actions}</div>
+    </div>
+  );
 }

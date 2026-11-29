@@ -2,29 +2,28 @@
 
 import Link from "next/link";
 import { useTesterBackend } from "../data/tester-backend";
-import { TesterFlow } from "./flow/flow";
-import { Loading, s } from "../ui/ui";
+import { buttonClass } from "../ui/ui";
+import { FlowSkeleton, TesterFlow } from "./flow/flow";
+import css from "./flow/flow.module.css";
+
+const back = <Link href="/app/tester" className={css.crumb}>← Tasks</Link>;
 
 export function TesterTaskScreen({ taskId }: { taskId: string }) {
   const backend = useTesterBackend();
   const task = backend.useTaskById(taskId);
 
-  if (task === undefined) return <Loading />;
+  if (task === undefined) return <FlowSkeleton back={back} />;
   if (task === null) {
     return (
-      <div className={s.emptyState}>
-        <h1>Task not found</h1>
-        <p>It may have been taken down, or it’s only open to people with a direct link.</p>
-        <Link href="/app/tester" className={s.btn}>Back to tasks</Link>
+      <div className={css.flow}>
+        {back}
+        <div className={css.missing}>
+          <h1 className={css.stepTitle}>This task isn’t here</h1>
+          <p>It may have been taken down, or it’s only open to people with a direct link.</p>
+          <Link href="/app/tester" className={buttonClass("primary", "large", css.primary)}>Find tasks</Link>
+        </div>
       </div>
     );
   }
-  return (
-    <>
-      <div className={s.pageBar}>
-        <Link href="/app/tester" className={s.crumbLink}><span aria-hidden>←</span>Tasks</Link>
-      </div>
-      <TesterFlow task={task} access={{ kind: "task" }} />
-    </>
-  );
+  return <TesterFlow task={task} access={{ kind: "task" }} back={back} />;
 }

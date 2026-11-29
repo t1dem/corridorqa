@@ -28,11 +28,9 @@ export interface VerifyResponse {
 export interface LastRun { verification: VerifyResponse; outcome: SubmitResult }
 
 
-export function IconRecord() {
-  return (
-    <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} aria-hidden>
-      <rect x="6.5" y="2.75" width="11" height="18.5" rx="2.5" />
-      <circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none" />
-    </svg>
-  );
+export interface PickedVideo { file: File; url: string; duration: number; sample: boolean }
+
+/** The task's checklist as separate lines; clients write one step per line. */
+export function stepsOf(task: { checklistPrompt: string }) {
+  return task.checklistPrompt.split("\n").map((line) => line.trim()).filter(Boolean);
 }

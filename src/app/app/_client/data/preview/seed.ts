@@ -490,6 +490,8 @@ export function createPreviewSeed(now: number): PreviewState {
       localAmount,
       fxRate: 5.53,
       status: "paid",
+      // Made-up hashes, so the history and receipts have a tx link to show.
+      txHash: `0x${String(n).padStart(2, "0")}c9b4e1f07a3d62b8e5c04f9a17d3b6e2${"8f41a0c5d9e7b3f2a6c1e4d8b0f7a5c3".slice(0, 30)}`,
       ripioUrl: buildRipioOffRampUrl({ corridor: "wBRL", humanAmount: localAmount.toFixed(2), recipientAddress: wallet }) ?? undefined,
       createdAt: at,
       updatedAt: at,
@@ -500,6 +502,7 @@ export function createPreviewSeed(now: number): PreviewState {
     {
       ...paid(10, RAFA_WALLET, 1, now - 2 * HOUR),
       status: "failed",
+      txHash: undefined,
       ripioUrl: undefined,
       failureReason: "The Celo node didn’t answer before the send. Nothing left your balance.",
     },

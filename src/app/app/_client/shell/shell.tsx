@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { BrandMark, IconGear, IconPlus, IconSignOut, IconSwap, IconWallet } from "@/components/icons";
+import { BrandMark, IconContrast, IconGear, IconPlus, IconSignOut, IconSwap, IconWallet } from "@/components/icons";
 import { useAuth } from "@/components/providers/AppProviders";
 import { LiveBackendProvider, useBackend, type Me } from "../data/backend";
 import { errorMessage } from "../data/format";
@@ -13,9 +13,10 @@ import { clearPreviewData, PREVIEW_FLAG } from "../data/preview/store";
 import { SignIn } from "../auth/sign-in";
 import { LiveTesterProvider, useTesterBackend } from "../data/tester-backend";
 import { applyTheme, watchSystemTheme } from "./theme";
+import { THEMES, useThemePref } from "./theme-pref";
 import { needsYou } from "../client/checks-model";
 import { ToastProvider } from "../ui/toast";
-import { buttonClass, cx, s, useAction } from "../ui/ui";
+import { buttonClass, cx, PageState, s, useAction } from "../ui/ui";
 import css from "./shell.module.css";
 
 type Role = Me["activeRole"];
@@ -87,16 +88,14 @@ export function ClientShell({ children }: { children: ReactNode }) {
 function WorkspaceError({ message, onSignOut }: { message: string; onSignOut(): void }) {
   return (
     <main className={s.main}>
-      <div className={cx(s.card, s.cardPad, s.stack)} style={{ maxWidth: 520, margin: "10vh auto 0" }}>
-        <h1 className={s.h2}>Your workspace didn’t open</h1>
-        <p className={s.muted}>{message}</p>
-        <div className={s.formActions}>
-          <button type="button" className={buttonClass("primary")} onClick={() => window.location.reload()}>
-            Try again
-          </button>
+      <PageState title="Your workspace didn’t open" actions={(
+        <>
+          <button type="button" className={buttonClass("primary")} onClick={() => window.location.reload()}>Try again</button>
           <button type="button" className={buttonClass()} onClick={onSignOut}>Sign out</button>
-        </div>
-      </div>
+        </>
+      )}>
+        {message}
+      </PageState>
     </main>
   );
 }
@@ -146,6 +145,7 @@ function AccountMenu({ me, role, onExitPreview }: { me: Me; role: Role; onExitPr
   const { switchRole, pending, error } = useSwitchRole();
   const signOut = useAction();
   const [open, setOpen] = useState(false);
+  const [theme, chooseTheme] = useThemePref();
   const ref = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const other: Role = role === "client" ? "tester" : "client";
@@ -155,7 +155,7 @@ function AccountMenu({ me, role, onExitPreview }: { me: Me; role: Role; onExitPr
 
   useEffect(() => {
     if (!open) return;
-    ref.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+    ref.current?.querySelector<HTMLElement>("[role^=menuitem]")?.focus();
     function onPointer(event: PointerEvent) {
       if (!ref.current?.contains(event.target as Node)) setOpen(false);
     }
@@ -167,7 +167,7 @@ function AccountMenu({ me, role, onExitPreview }: { me: Me; role: Role; onExitPr
       }
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
       event.preventDefault();
-      const items = [...(ref.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+      const items = [...(ref.current?.querySelectorAll<HTMLElement>("[role^=menuitem]") ?? [])];
       const index = items.indexOf(document.activeElement as HTMLElement);
       items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
     }
@@ -199,6 +199,18 @@ function AccountMenu({ me, role, onExitPreview }: { me: Me; role: Role; onExitPr
             onClick={() => switchRole(other)}>
             <IconSwap size={16} />{other === "tester" ? "Switch to tester" : "Switch to client"}
           </button>
+          <div className={css.menuTheme} role="group" aria-label="Theme">
+            <IconContrast size={16} />
+            <span className={css.menuThemeOptions}>
+              {THEMES.map((option) => (
+                <button key={option.value} type="button" role="menuitemradio" aria-checked={theme === option.value}
+                  className={cx(css.menuThemeOption, theme === option.value && css.menuThemeOn)}
+                  onClick={() => chooseTheme(option.value)}>
+                  {option.label}
+                </button>
+              ))}
+            </span>
+          </div>
           <div className={css.menuSep} />
           <button type="button" role="menuitem" className={cx(css.menuItem, css.menuItemDanger)} disabled={signOut.pending}
             onClick={() => onExitPreview ? onExitPreview() : void signOut.run(() => backend.signOut())}>
@@ -241,9 +253,11 @@ function Workspace({ children, onExitPreview }: { children: ReactNode; onExitPre
     : null;
 
   const main = <main className={s.main}>{children}</main>;
+  // Pages one level down have a back link; on phones they drop the tab bar so only their own action bar sticks.
+  const detail = /^\/app\/(tasks|tester\/tasks)\/|^\/app\/new$/.test(pathname);
 
   return (
-    <div className={css.app}>
+    <div className={cx(css.app, detail && css.detail)}>
       <header className={css.top}>
         <div className={css.topInner}>
           <Link href={ROLE_HOME[role]} className={css.brand}>

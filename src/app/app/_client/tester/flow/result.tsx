@@ -4,43 +4,48 @@ import Link from "next/link";
 import { isAddress } from "viem";
 import { IconExternal, IconFail, IconOk, IconWarn } from "@/components/icons";
 import { buildRipioOffRampUrl, celoscanTxUrl, CORRIDOR_TOKENS } from "@/lib/celo-config";
-import { checkLabel, localAmount, shortAddress, usd } from "../../data/format";
+import { checkLabel, shortAddress } from "../../data/format";
 import { useCorridorRates } from "../../data/live-data";
+import { formatLocal, formatUsd } from "../../data/money";
 import type { ClaimResult, TesterTask } from "../../data/tester-backend";
-import { cx, s } from "../../ui/ui";
+import { buttonClass, cx } from "../../ui/ui";
 import css from "./flow.module.css";
 import { ClaimButton } from "./overview";
 import type { LastRun, TaskAccess } from "./shared";
 
-function resultHeadline(task: TesterTask): { title: string; text: string; tone: "ok" | "attention" | "bad" } {
-  const submission = task.submission;
-  const payout = task.payout;
-  if (!submission) return { title: "", text: "", tone: "attention" };
-  if (submission.verdictStatus === "rejected_fraud" || submission.verdictStatus === "rejected_injection") {
-    return { title: "Not accepted", text: "The agent blocked this video. See the failed checks below.", tone: "bad" };
-  }
-  if (submission.reviewDecision === "rejected") {
-    return {
-      title: "Not accepted",
-      text: submission.reviewNote ? `The client rejected the video: “${submission.reviewNote}”` : "The client rejected the video.",
-      tone: "bad",
-    };
-  }
-  if (payout?.status === "paid") return { title: "Paid", text: "The payment reached your wallet.", tone: "ok" };
-  if (payout?.status === "failed") {
-    return { title: "Payment failed", text: "The video was accepted, but the payment didn’t go through. The client has been told.", tone: "bad" };
-  }
-  if (payout) return { title: "Verified & queued for payout", text: "Your video passed. The payment is on its way.", tone: "ok" };
-  return {
-    title: "Waiting for client review",
-    text: submission.verdictStatus === "approved"
-      ? "Your video passed every check. The client pays after a quick look."
-      : "Some checks need a person to look. The client will watch your video and decide.",
-    tone: "attention",
-  };
+type Outcome = "paid" | "sending" | "waiting" | "rejected" | "failed";
+
+function outcomeOf(task: TesterTask): Outcome {
+  const submission = task.submission!;
+  if (submission.verdictStatus === "rejected_fraud" || submission.verdictStatus === "rejected_injection"
+    || submission.reviewDecision === "rejected") return "rejected";
+  if (task.payout?.status === "paid") return "paid";
+  if (task.payout?.status === "failed") return "failed";
+  if (task.payout) return "sending";
+  return "waiting";
 }
 
-export function ResultCard({ task, lastRun, access, onClaimed }: {
+/** Why it was rejected, in one sentence: the client's note, or the first hard check that failed. */
+function rejectReason(task: TesterTask) {
+  const submission = task.submission!;
+  if (submission.reviewDecision === "rejected") {
+    return submission.reviewNote ? `The client said: “${submission.reviewNote}”` : "The client watched it and said no.";
+  }
+  const failed = submission.verdictChecks.find((check) => !check.passed && check.severity === "hard")
+    ?? submission.verdictChecks.find((check) => !check.passed);
+  return failed ? `${checkLabel(failed)}: ${failed.detail || "this check failed."}` : "The agent blocked this video.";
+}
+
+const TITLE: Record<Outcome, string> = {
+  paid: "Paid",
+  sending: "Sending your payment",
+  waiting: "Waiting for the client",
+  rejected: "Not accepted",
+  failed: "Payment didn’t go through",
+};
+
+/** Step 4: one headline that says where the money is, then the one thing to do about it. */
+export function ResultStep({ task, lastRun, access, onClaimed }: {
   task: TesterTask;
   lastRun: LastRun | null;
   access: TaskAccess;
@@ -49,7 +54,7 @@ export function ResultCard({ task, lastRun, access, onClaimed }: {
   const { rates } = useCorridorRates();
   const submission = task.submission;
   if (!submission) return null;
-  const headline = resultHeadline(task);
+  const outcome = outcomeOf(task);
   const payout = task.payout;
   const quote = lastRun?.verification.fxPreview?.buyAmountHuman;
   const amount = payout?.localAmount ?? (quote ? Number(quote.replace(/,/g, "")) : task.rewardUsdt * rates[task.corridor]);
@@ -57,81 +62,77 @@ export function ResultCard({ task, lastRun, access, onClaimed }: {
     && isAddress(submission.testerWallet)
     ? buildRipioOffRampUrl({ corridor: task.corridor, humanAmount: amount.toFixed(2), recipientAddress: submission.testerWallet })
     : null);
-  const rejected = headline.tone === "bad" && headline.title === "Not accepted";
-  const canRetry = rejected && task.status === "open";
-  const failed = submission.verdictChecks.filter((check) => !check.passed).length;
+  const canRetry = outcome === "rejected" && task.status === "open";
+  const passed = submission.verdictChecks.filter((check) => check.passed).length;
+  const cashOut = outcome === "paid" && ripio;
+  const more = <Link href="/app/tester" className={buttonClass(cashOut || canRetry ? "quiet" : "primary", "large", css.primary)}>Find more tasks</Link>;
+
+  let text: string;
+  if (outcome === "paid") text = `It’s in your wallet ${shortAddress(submission.testerWallet)}.`;
+  else if (outcome === "sending") text = "Your video passed. The money usually lands within a minute.";
+  else if (outcome === "waiting") {
+    text = submission.verdictStatus === "approved"
+      ? "Your video passed every check. The client pays after a quick look."
+      : "Some checks need a person. The client will watch your video and decide.";
+  } else if (outcome === "failed") {
+    text = `${payout?.failureReason ? `${payout.failureReason}. ` : ""}Your video was accepted. The client has been told and can send it again.`;
+  } else text = rejectReason(task);
 
   return (
-    <section className={cx(s.card, s.cardPad, s.stack)}>
-      <div className={cx(css.resultHead, css[`result_${headline.tone}`])}>
-        <span className={css.resultIcon}>
-          {headline.tone === "ok" ? <IconOk size={26} /> : headline.tone === "bad" ? <IconFail size={26} /> : <IconWarn size={26} />}
+    <div className={css.screen}>
+      <header className={cx(css.result, css[`result_${outcome}`])}>
+        <span className={css.resultIcon} aria-hidden>
+          {outcome === "paid" ? <IconOk size={28} /> : outcome === "rejected" || outcome === "failed" ? <IconFail size={28} /> : <IconWarn size={28} />}
         </span>
-        <div>
-          <h2 className={css.resultTitle}>{headline.title}</h2>
-          <p className={s.muted}>{headline.text}</p>
-        </div>
-      </div>
-
-      {!rejected ? (
-        <div className={css.resultPay}>
-          <div className={s.summaryLabel}>{payout?.status === "paid" ? "You got" : "You’ll get"}</div>
-          <div className={s.payoutAmount}>≈ {localAmount(task.corridor, amount)}</div>
-          <p className={cx(s.muted, s.small)}>
-            {usd(task.rewardUsdt)} USD₮ to <span className={s.mono}>{shortAddress(submission.testerWallet)}</span>
-          </p>
-          <div className={s.linkList}>
-            {payout?.txHash ? (
-              <a className={s.extLink} href={celoscanTxUrl(payout.txHash)} target="_blank" rel="noreferrer">
-                CeloScan <IconExternal size={14} />
-              </a>
-            ) : null}
-            {ripio ? (
-              <a className={s.extLink} href={ripio} target="_blank" rel="noreferrer">
-                Cash out on Ripio <IconExternal size={14} />
-              </a>
-            ) : null}
+        <h1 className={css.stepTitle}>{TITLE[outcome]}</h1>
+        <p className={css.facts}>{task.title}</p>
+        {outcome !== "rejected" ? (
+          <div className={css.pay}>
+            <span className={cx(css.payLocal, outcome === "paid" && css.earned)}>{formatLocal(task.corridor, amount)}</span>
+            <span className={css.paySub}>{formatUsd(task.rewardUsdt)} · {task.corridor}</span>
           </div>
-        </div>
-      ) : null}
+        ) : null}
+        <p className={css.resultText}>{text}</p>
+        {outcome === "rejected" ? (
+          <p className={css.facts}>{canRetry ? "The task is still open, so you can try again." : "This task can’t be tried again."}</p>
+        ) : null}
+        {payout?.txHash ? (
+          <a className={css.txLink} href={celoscanTxUrl(payout.txHash)} target="_blank" rel="noreferrer">
+            See the transfer on CeloScan <IconExternal size={14} />
+          </a>
+        ) : null}
+      </header>
 
-      {submission.aiSummary ? (
-        <div>
-          <div className={s.blockLabel}>What the agent saw</div>
-          <p>{submission.aiSummary}</p>
-        </div>
-      ) : null}
+      <div className={css.action}>
+        {cashOut ? (
+          <a className={buttonClass("primary", "large", css.primary)} href={ripio} target="_blank" rel="noreferrer">
+            Cash out on Ripio <IconExternal size={16} />
+          </a>
+        ) : null}
+        {canRetry ? <ClaimButton task={task} access={access} onClaimed={onClaimed} label="Try again" /> : null}
+        {more}
+      </div>
 
-      <div>
-        <div className={s.blockLabel}>
-          Checks: {submission.verdictChecks.length - failed} of {submission.verdictChecks.length} passed
-        </div>
+      <details className={css.checks}>
+        <summary>What the agent checked · {passed} of {submission.verdictChecks.length} passed</summary>
+        {submission.aiSummary ? <p className={css.summary}>{submission.aiSummary}</p> : null}
         <CheckList checks={submission.verdictChecks} />
-      </div>
-
-      {canRetry ? (
-        <ClaimButton task={task} access={access} onClaimed={onClaimed} label="Claim again for 20 min" />
-      ) : null}
-      <div className={s.formActions}>
-        {access.kind === "task" ? <Link href="/app/tester/work" className={s.btn}>My work</Link> : null}
-        <Link href="/app/tester" className={cx(s.btn, s.btnQuiet)}>Find more tasks</Link>
-      </div>
-    </section>
+      </details>
+    </div>
   );
 }
 
 export function CheckList({ checks }: { checks: { id: string; label: string; passed: boolean; severity: "hard" | "soft"; detail: string }[] }) {
   return (
-    <ul className={s.checks}>
+    <ul className={css.checkList}>
       {checks.map((check) => {
-        const tone = check.passed ? s.checkPass : check.severity === "hard" ? s.checkFail : s.checkSoftFail;
         const Icon = check.passed ? IconOk : check.severity === "hard" ? IconFail : IconWarn;
         return (
-          <li key={check.id} className={cx(s.check, tone)}>
-            <Icon size={20} />
+          <li key={check.id} className={check.passed ? undefined : check.severity === "hard" ? css.checkBad : css.checkSoft}>
+            <Icon size={18} />
             <span>
-              <span className={s.checkLabel}>{checkLabel(check)}</span>
-              {check.detail ? <span className={s.checkDetail}>{check.detail}</span> : null}
+              {checkLabel(check)}
+              {check.detail ? <span className={css.checkDetail}>{check.detail}</span> : null}
             </span>
           </li>
         );

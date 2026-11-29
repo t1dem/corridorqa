@@ -1,17 +1,23 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { IconCopy } from "@/components/icons";
+import { IconCopy, IconExternal } from "@/components/icons";
 import { hostOf, timeLeft } from "../../data/format";
 import { useTesterBackend, type TesterTask } from "../../data/tester-backend";
-import { cx, s, useAction } from "../../ui/ui";
+import { buttonClass, cx, useAction } from "../../ui/ui";
 import css from "./flow.module.css";
+import { Steps } from "./overview";
 import { CLAIM_MS, type HeldClaim } from "./shared";
 
-export function ClaimCard({ task, claim, now, onRelease, linkSecret, claimAccessToken }: {
+/**
+ * Step 2: the timer and the code are the two things a tester looks back at mid-recording, so they are the
+ * biggest type on the page. One main button opens the site; the video goes in on the next screen.
+ */
+export function RecordStep({ task, claim, now, onUpload, onRelease, linkSecret, claimAccessToken }: {
   task: TesterTask;
   claim: HeldClaim;
   now: number;
+  onUpload(): void;
   onRelease(release: () => Promise<void>): Promise<void>;
   linkSecret?: string;
   claimAccessToken?: string;
@@ -21,6 +27,7 @@ export function ClaimCard({ task, claim, now, onRelease, linkSecret, claimAccess
   const [copied, setCopied] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const left = claim.expiresAt - now;
+  const low = left < 3 * 60_000;
 
   useEffect(() => {
     if (!copied) return;
@@ -29,61 +36,69 @@ export function ClaimCard({ task, claim, now, onRelease, linkSecret, claimAccess
   }, [copied]);
 
   return (
-    <section className={s.claim} aria-label="Your hold">
-      <div className={s.claimTop}>
-        <h2 className={s.h2}>The task is yours</h2>
-        <span className={cx(s.claimTimeBig, left < 3 * 60_000 && s.tone_bad)} role="timer" aria-live="off">
-          {timeLeft(claim.expiresAt, now)}
-        </span>
-      </div>
-      <div className={s.meter} aria-hidden>
-        <div className={s.meterFill} style={{ width: `${Math.min(100, Math.max(0, (left / CLAIM_MS) * 100))}%` }} />
-      </div>
+    <div className={css.screen}>
+      <h1 className={css.srOnly}>Record your screen: {task.title}</h1>
 
-      <div className={css.codeBox}>
-        <div className={s.small}>Your one-time code</div>
-        <div className={s.codeRow}>
-          <span className={s.codeBig}>{claim.nonce}</span>
-          <button type="button" className={cx(s.btn, s.btnSmall)}
-            onClick={() => void navigator.clipboard.writeText(claim.nonce).then(() => setCopied(true))}>
-            <IconCopy size={16} /> {copied ? "Copied" : "Copy"}
-          </button>
+      <div className={css.bigPair}>
+        <div className={css.big}>
+          <span className={cx(css.timer, low && css.timerLow)} role="timer" aria-live="off">{timeLeft(claim.expiresAt, now)}</span>
+          <span className={css.bigLabel}>left to send the video</span>
+          <span className={css.timeTrack} aria-hidden>
+            <span style={{ transform: `scaleX(${Math.min(1, Math.max(0, left / CLAIM_MS))})` }} />
+          </span>
+        </div>
+        <div className={css.big}>
+          <span className={css.codeLine}>
+            <span className={css.code}>{claim.nonce}</span>
+            <button type="button" className={buttonClass("secondary", "small", css.copy)}
+              onClick={() => void navigator.clipboard.writeText(claim.nonce).then(() => setCopied(true))}>
+              <IconCopy size={15} /> {copied ? "Copied" : "Copy"}
+            </button>
+          </span>
+          <span className={css.bigLabel}>your code: type it on the site so it shows in the video</span>
         </div>
       </div>
 
-      <ol className={css.howList}>
-        <li>Start a screen recording on your phone.</li>
-        <li>
-          Open <a href={task.targetUrl} target="_blank" rel="noreferrer" className={s.textLink}>{hostOf(task.targetUrl)}</a>.
-        </li>
-        <li>Type the code somewhere on the site (a search box or a form field) so it shows in the video.</li>
-        <li>Go through the checklist, then stop the recording.</li>
-        <li>Upload the video below before the timer ends.</li>
-      </ol>
+      <section className={css.block}>
+        <h2 className={css.blockTitle}>Record it like this</h2>
+        <ol className={css.how}>
+          <li>Start your phone’s screen recording.</li>
+          <li>Open {hostOf(task.targetUrl)} and type the code in any search box or field.</li>
+          <li>Do the steps, then stop the recording.</li>
+        </ol>
+      </section>
 
-      <div className={s.formActions}>
+      <section className={css.block}>
+        <h2 className={css.blockTitle}>Steps</h2>
+        <Steps task={task} />
+      </section>
+
+      <div className={cx(css.action, css.sticky)}>
+        <a className={buttonClass("primary", "large", css.primary)} href={task.targetUrl} target="_blank" rel="noreferrer">
+          Open {hostOf(task.targetUrl)} <IconExternal size={16} />
+        </a>
+        <button type="button" className={buttonClass("secondary", "large", css.primary)} onClick={onUpload}>
+          I have the video
+        </button>
+      </div>
+      <div className={css.release}>
         {confirming ? (
           <>
-            <button type="button" className={cx(s.btn, s.btnDanger, s.btnSmall)} disabled={action.pending}
+            <span>Give the task back? Someone else can take it.</span>
+            <button type="button" className={buttonClass("danger", "small")} disabled={action.pending}
               onClick={() => void action.run(() => onRelease(() =>
                 backend.releaseClaim({ claimId: claim._id, linkSecret, claimAccessToken })))}>
-              Yes, release it
+              {action.pending ? "Giving back…" : "Give it back"}
             </button>
-            <button type="button" className={cx(s.btn, s.btnQuiet, s.btnSmall)} onClick={() => setConfirming(false)}>
-              Keep the task
-            </button>
+            <button type="button" className={buttonClass("quiet", "small")} onClick={() => setConfirming(false)}>Keep it</button>
           </>
         ) : (
-          <button type="button" className={cx(s.btn, s.btnSmall)} onClick={() => setConfirming(true)}>
-            Release task
+          <button type="button" className={buttonClass("quiet", "small")} onClick={() => setConfirming(true)}>
+            Can’t do it? Give it back
           </button>
         )}
+        {action.error ? <p className={css.error} role="alert">{action.error}</p> : null}
       </div>
-      {action.error ? <div className={s.formError} role="alert">{action.error}</div> : null}
-    </section>
+    </div>
   );
 }
-
-/* ---------- Upload ---------- */
-
-export interface PickedVideo { file: File; url: string; duration: number; sample: boolean }

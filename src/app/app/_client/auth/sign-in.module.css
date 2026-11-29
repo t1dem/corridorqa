@@ -67,7 +67,6 @@
   display: grid;
   gap: 14px;
   padding: 18px;
-  border: 1px solid color-mix(in srgb, var(--attention) 30%, transparent);
   border-radius: var(--radius);
   background: var(--attention-soft);
 }
@@ -110,12 +109,20 @@
   overflow: hidden;
 }
 
-.authPhone {
+/* The recording itself, cropped to its own edges: no drawn phone around it. */
+.authVideo {
   width: min(300px, 62%);
   overflow: hidden;
   border-radius: var(--radius);
   background: var(--surface);
   aspect-ratio: 390 / 844;
+}
+
+.authVideo video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .authCaption {

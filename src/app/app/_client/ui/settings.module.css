@@ -11,9 +11,9 @@
   letter-spacing: -0.005em;
 }
 
+/* One background step, no border (a container gets one or the other). */
 .setPanel {
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
@@ -38,13 +38,12 @@
   min-width: 0;
 }
 
+/* A bare line icon; never in a tinted square. */
 .setIcon {
   display: grid;
   place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: 8px;
-  background: var(--raised);
   color: var(--ink-2);
 }
 

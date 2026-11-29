@@ -7,8 +7,9 @@ import { useAuth } from "@/components/providers/AppProviders";
 import { PreviewTesterProvider } from "../data/preview/provider";
 import { PREVIEW_FLAG } from "../data/preview/store";
 import { LiveTesterProvider, useTesterBackend, type ClaimAccess, type ClaimResult } from "../data/tester-backend";
-import { TesterFlow } from "./flow/flow";
-import { cx, Loading, s } from "../ui/ui";
+import { FlowSkeleton, TesterFlow } from "./flow/flow";
+import { buttonClass, cx, s } from "../ui/ui";
+import flowCss from "./flow/flow.module.css";
 import css from "./link-task.module.css";
 
 /** The guest's hold for this link, kept per tab like the server's claimAccessToken contract expects. */
@@ -43,7 +44,7 @@ export function LinkTaskScreen({ linkSecret }: { linkSecret: string }) {
 
   let content;
   if (mode === null || (mode === "live" && auth.loading)) {
-    content = <Loading />;
+    content = <main className={cx(s.main, css.linkMain)}><FlowSkeleton /></main>;
   } else if (mode === "preview") {
     content = <PreviewTesterProvider><LinkPage linkSecret={linkSecret} /></PreviewTesterProvider>;
   } else {
@@ -84,15 +85,15 @@ function LinkPage({ linkSecret }: { linkSecret: string }) {
             <BrandMark size={20} />
             CorridorQA
           </Link>
-          <Link href={signedIn ? "/app/tester/work" : "/app"} className={cx(s.btn, s.btnSmall, s.btnQuiet)}>
-            {signedIn ? "My work" : "Sign in"}
+          <Link href={signedIn ? "/app/tester/work" : "/app"} className={buttonClass("quiet", "small")}>
+            {signedIn ? "Earnings" : "Sign in"}
           </Link>
         </div>
       </header>
       <main className={cx(s.main, css.linkMain)}>
-        {task === undefined ? <Loading /> : task === null ? (
-          <div className={cx(s.card, s.empty)}>
-            <h1 className={s.h2}>This link doesn’t open a task</h1>
+        {task === undefined ? <FlowSkeleton /> : task === null ? (
+          <div className={cx(flowCss.flow, flowCss.missing)}>
+            <h1 className={flowCss.stepTitle}>This link doesn’t open a task</h1>
             <p>The task may have been removed, or the link was cut off. Ask the person who sent it for a new one.</p>
           </div>
         ) : (

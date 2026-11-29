@@ -1,7 +1,8 @@
-/* New task: three sections, a short heading on the left and the fields on the right, like a settings page. */
+/* New check: one column of fields in three titled sections, and a sticky preview of what the tester gets. */
 
 .title {
-  margin-bottom: 8px;
+  display: block;
+  margin: 12px 0 8px;
   font-size: 30px;
   line-height: 1.15;
   font-weight: 650;
@@ -29,21 +30,38 @@
   gap: 20px;
 }
 
-.sectionHead {
-  display: grid;
-  gap: 4px;
-}
-
 .sectionTitle {
   font-size: 18px;
   font-weight: 600;
   letter-spacing: -0.015em;
 }
 
-.sectionText {
+/* Two short controls side by side (kind and time, phone and payment); stacked on phones. */
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 20px 32px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.matching {
   color: var(--ink-2);
   font-size: 14px;
-  line-height: 1.5;
+}
+
+.matching strong {
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.matchingNone {
+  color: var(--attention);
 }
 
 .layout :global(input) {
@@ -213,11 +231,17 @@
 }
 
 .reward {
-  min-width: 96px;
-  justify-items: center;
+  min-width: 112px;
+  gap: 0;
   font-size: 16px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+.rewardLocal {
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 400;
 }
 
 .pair {
@@ -315,11 +339,29 @@
   overflow-wrap: anywhere;
 }
 
-.previewHost {
-  margin-top: 2px;
+.previewFacts {
+  margin-top: 4px;
   color: var(--ink-2);
   font-size: 13.5px;
   overflow-wrap: anywhere;
+}
+
+.previewChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Same look as the requirement chips on the tester's task card. */
+.previewChip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-size: 13px;
 }
 
 .previewSteps {
@@ -349,12 +391,11 @@
 .previewPay {
   display: grid;
   gap: 2px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
 }
 
 .payLocal {
-  font-size: 24px;
+  font-size: 28px;
+  line-height: 1.1;
   font-weight: 650;
   letter-spacing: -0.025em;
   font-variant-numeric: tabular-nums;
@@ -366,7 +407,7 @@
 }
 
 .previewTitle.empty,
-.previewHost.empty,
+.previewFacts .empty,
 .previewSteps .empty {
   color: var(--ink-3);
 }
@@ -374,7 +415,18 @@
 .publish {
   width: 100%;
   min-height: 48px;
-  font-size: 15px;
+}
+
+.blocked {
+  color: var(--attention);
+  font-size: 14px;
+}
+
+.afterPublish {
+  color: var(--ink-3);
+  font-size: 13px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 960px) {
@@ -401,7 +453,8 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .pair {
+  .pair,
+  .row {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -410,7 +463,29 @@
     min-width: 0;
   }
 
+  /* Touch: fields and the step buttons get a full 44px target; 16px stops iOS from zooming into a field. */
+  .layout :global(input) {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .layout .stepInput {
+    padding-right: 44px;
+  }
+
   .stepRemove {
+    right: 0;
+    width: 44px;
+    height: 44px;
     opacity: 1;
   }
+
+  .addStep {
+    min-height: 44px;
+  }
+}
+
+/* A segmented control keeps its own width; the grid cell would otherwise stretch it. */
+.row [role="radiogroup"] {
+  justify-self: start;
 }

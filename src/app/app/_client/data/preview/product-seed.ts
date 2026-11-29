@@ -1,4 +1,4 @@
-import type { CheckReport, CountryCode, Earnings, TaskMeta, TesterCard, TesterProfile } from "../product";
+import type { CheckReport, CountryCode, TaskMeta, TesterCard, TesterProfile } from "../product";
 
 /*
  * Preview values for the product contract in ../product.ts, keyed by the ids in ./seed.ts.
@@ -123,16 +123,25 @@ const testerProfile: TesterProfile = {
   reputation: { videosSent: 3, videosApproved: 2, approvalRate: 0.67, totalEarnedUsd: 2.2, level: "new" },
 };
 
-const earnings: Earnings = { corridor: "wBRL", weekUsd: 2.2, allTimeUsd: 2.2, pendingUsd: 0 };
-
 const testersByCountry: Record<CountryCode, number> = { BR: 42, NG: 27, ID: 19, CO: 11, AR: 6 };
+/** Share of each country's testers on an iPhone, and of testers who have a given payment method. */
+const iosShare: Record<CountryCode, number> = { BR: 0.18, NG: 0.12, ID: 0.1, CO: 0.2, AR: 0.25 };
+const methodShare: Record<string, number> = {
+  Pix: 0.95, Nubank: 0.45, "Mercado Pago": 0.5, OPay: 0.6, PalmPay: 0.4, "Bank transfer": 0.8,
+  GoPay: 0.6, OVO: 0.45, DANA: 0.5, QRIS: 0.85, Nequi: 0.7, Daviplata: 0.35, PSE: 0.55, MODO: 0.3,
+};
+
+/** Sample addresses for the preview's Add funds flow, which has no browser wallet or platform wallet behind it. */
+export const PREVIEW_WALLET = {
+  client: "0x5a4f9c2e81b3d7065fa1c9e2b4d8a03f6c7e1b92",
+  treasury: "0x9d3e0c6b42a8f1e57c0b9a3d6e2f48c1a7b5d063",
+};
 
 export const PREVIEW_PRODUCT = {
   taskMeta,
   reports,
   testerProfile,
-  earnings,
   testersByCountry,
-  /** What the sample client has sent to the platform wallet in total. */
-  depositedUsd: 25,
+  iosShare,
+  methodShare,
 };

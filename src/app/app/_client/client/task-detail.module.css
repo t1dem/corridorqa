@@ -335,7 +335,7 @@
 @media (max-width: 760px) {
   .report {
     grid-template-columns: minmax(0, 1fr);
-    gap: 28px;
+    gap: 20px 0;
   }
 
   .body {
@@ -346,8 +346,11 @@
     position: static;
     order: 1;
     width: auto;
-    /* Leaves room under the video for the state line and title above the decision and tab bars. */
-    --frame-width: min(100%, calc((100dvh - 420px) * 9 / 19));
+    /*
+     * Up to 60% of the screen tall (the phone's 9:19 shape sets the width), but never so tall that the state line
+     * and title under it fall behind the decision bar: 330 px is the top bar, back link, controls, title and bar.
+     */
+    --frame-width: min(100%, calc(min(60svh, 100svh - 330px) * 9 / 19));
   }
 
   .media:has(.next) {

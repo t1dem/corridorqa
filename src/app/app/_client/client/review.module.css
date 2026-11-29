@@ -145,9 +145,9 @@
 }
 
 @media (max-width: 760px) {
+  /* Report pages hide the tab bar on phones, so the decision bar owns the bottom edge. */
   .bar {
-    bottom: calc(57px + env(safe-area-inset-bottom));
-    padding: 12px 0;
+    padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
   }
 
   .approve {

@@ -1,143 +1,135 @@
 "use client";
 
 import Link from "next/link";
-import { IconArrow, IconExternal } from "@/components/icons";
+import { IconExternal } from "@/components/icons";
 import { celoscanTxUrl } from "@/lib/celo-config";
-import { localAmount, marketFor, relativeTime, timeLeft, usd, type Tone } from "../data/format";
+import { checkLabel, marketFor, shortAddress, shortDate, timeLeft, type Tone } from "../data/format";
 import { useCorridorRates, useNow } from "../data/live-data";
+import { formatLocal, formatUsd } from "../data/money";
+import { useEarnings, type Earnings } from "../data/product";
 import { useTesterBackend, type MyWork, type WorkPayout, type WorkSubmission } from "../data/tester-backend";
-import { CheckList } from "./flow/result";
-import { cx, Loading, s, StatusText } from "../ui/ui";
+import { buttonClass, cx, s, Skeleton, toneClass } from "../ui/ui";
 import css from "./work.module.css";
 
-function workStatus(submission: WorkSubmission, payout: WorkPayout | undefined): { label: string; tone: Tone } {
+interface RowState { label: string; tone: Tone; reason?: string }
+
+function rowState(submission: WorkSubmission, payout: WorkPayout | undefined): RowState {
   if (payout?.status === "paid") return { label: "Paid", tone: "ok" };
-  if (payout?.status === "settling") return { label: "Settling", tone: "progress" };
-  if (payout?.status === "failed") return { label: "Payment failed", tone: "bad" };
-  if (submission.reviewDecision === "rejected" || submission.verdictStatus === "rejected_fraud"
-    || submission.verdictStatus === "rejected_injection") {
-    return { label: "Rejected", tone: "bad" };
+  if (payout?.status === "settling") return { label: "Sending", tone: "progress" };
+  if (payout?.status === "failed") {
+    return { label: "Payment failed", tone: "bad", reason: payout.failureReason ?? "The client can send it again." };
   }
-  return { label: "Waiting for review", tone: "attention" };
+  if (submission.reviewDecision === "rejected") {
+    return { label: "Not accepted", tone: "bad", reason: submission.reviewNote ? `“${submission.reviewNote}”` : "The client said no." };
+  }
+  if (submission.verdictStatus === "rejected_fraud" || submission.verdictStatus === "rejected_injection") {
+    const failed = submission.verdictChecks.find((check) => !check.passed && check.severity === "hard");
+    return { label: "Not accepted", tone: "bad", reason: failed ? checkLabel(failed) : "The agent blocked the video." };
+  }
+  return { label: "Waiting for client", tone: "attention" };
 }
 
 export function TesterWorkScreen() {
   const backend = useTesterBackend();
   const work = backend.useMyWork();
+  const earnings = useEarnings();
   const now = useNow(1000);
-  if (!work) return <Loading />;
-  const empty = work.claims.length === 0 && work.submissions.length === 0;
 
   return (
     <>
-      <div className={s.pageBar}>
-        <h1 className={s.pageBarTitle}>Earnings</h1>
-      </div>
-
-      {empty ? (
-        <div className={s.emptyState}>
-          <h2>Nothing here yet</h2>
-          <p>Claim a task, record your screen and send the video. It shows up here with its status and payment.</p>
-          <Link href="/app/tester" className={cx(s.btn, s.btnPrimary)}>Find tasks</Link>
-        </div>
-      ) : (
-        <div className={s.stack}>
-          {work.claims.map((claim) => (
-            <section key={claim._id} className={s.claim} aria-label="Active task">
-              <div className={s.claimTop}>
-                <div style={{ minWidth: 0 }}>
-                  <div className={s.small}>Active task</div>
-                  <h2 className={s.h2}>{claim.task.title}</h2>
-                </div>
-                <span className={s.claimTimeBig} role="timer">{timeLeft(claim.expiresAt, now)}</span>
-              </div>
-              <div className={s.codeRow}>
-                <span className={s.small}>Your code</span>
-                <span className={s.codeBig}>{claim.nonce}</span>
-              </div>
-              <Link href={`/app/tester/tasks/${claim.task._id}`} className={cx(s.btn, s.btnPrimary, css.btnBlockMobile)}>
-                Continue and send video <IconArrow size={16} />
-              </Link>
-            </section>
-          ))}
-
-          {work.submissions.length ? (
-            <section className={s.stack} style={{ gap: 12 }} aria-label="Sent videos">
-              <h2 className={s.h2}>Sent videos</h2>
-              <div className={cx(s.card, css.workList)}>
-                {work.submissions.map((submission) => (
-                  <WorkRow key={submission._id} submission={submission} work={work} now={now} />
-                ))}
-              </div>
-            </section>
-          ) : null}
-        </div>
-      )}
+      <h1 className={css.h1}>Earnings</h1>
+      <Totals earnings={earnings} />
+      {work?.claims.map((claim) => (
+        <p key={claim._id} className={css.hold}>
+          <span>
+            <strong>{claim.task.title}</strong> is yours for <span className={css.num}>{timeLeft(claim.expiresAt, now)}</span>
+          </span>
+          <Link href={`/app/tester/tasks/${claim.task._id}`} className={buttonClass("primary", "small")}>Continue</Link>
+        </p>
+      ))}
+      <section className={css.section} aria-labelledby="videos-title">
+        <h2 id="videos-title" className={css.sectionTitle}>Videos</h2>
+        {!work ? (
+          <div aria-busy>{[0, 1, 2].map((index) => <Skeleton key={index} height={20} className={css.rowSkeleton} />)}</div>
+        ) : work.submissions.length === 0 ? (
+          <div className={css.empty}>
+            <p>No videos yet. Take a task, record your screen, and it shows up here with its payment.</p>
+            <Link href="/app/tester" className={buttonClass("primary", "large")}>Find tasks</Link>
+          </div>
+        ) : (
+          <ul className={css.list}>
+            {work.submissions.map((submission) => <Row key={submission._id} submission={submission} work={work} />)}
+          </ul>
+        )}
+      </section>
     </>
   );
 }
 
-function WorkRow({ submission, work, now }: { submission: WorkSubmission; work: MyWork; now: number }) {
+/** Local money first, the way testers count it; the USD figure is the small print. */
+function Totals({ earnings }: { earnings: Earnings | undefined }) {
+  const { rates } = useCorridorRates();
+  if (!earnings) {
+    return (
+      <div className={css.top} aria-busy>
+        <div className={css.main}><Skeleton width={90} height={18} /><Skeleton width={200} height={46} /></div>
+        <div className={css.stat}><Skeleton width={70} height={18} /><Skeleton width={120} height={26} /></div>
+        <div className={css.stat}><Skeleton width={70} height={18} /><Skeleton width={120} height={26} /></div>
+      </div>
+    );
+  }
+  const local = (usd: number) => formatLocal(earnings.corridor, usd * rates[earnings.corridor]);
+  return (
+    <div className={css.top}>
+      <div className={css.main}>
+        <span className={css.label}>This week</span>
+        <span className={cx(css.hero, earnings.weekUsd > 0 && css.earned)}>{local(earnings.weekUsd)}</span>
+        <span className={css.sub}>{formatUsd(earnings.weekUsd)} · {earnings.corridor}</span>
+      </div>
+      <div className={css.stat}>
+        <span className={css.label}>On the way</span>
+        <span className={css.figure}>{local(earnings.pendingUsd)}</span>
+        <span className={css.sub}>Not paid yet</span>
+      </div>
+      <div className={css.stat}>
+        <span className={css.label}>All time</span>
+        <span className={css.figure}>{local(earnings.allTimeUsd)}</span>
+        <span className={css.sub}>{formatUsd(earnings.allTimeUsd)}</span>
+      </div>
+    </div>
+  );
+}
+
+function Row({ submission, work }: { submission: WorkSubmission; work: MyWork }) {
   const { rates } = useCorridorRates();
   const payout = work.payouts.find((entry) => entry.submissionId === submission._id);
-  const status = workStatus(submission, payout);
+  const state = rowState(submission, payout);
   const task = submission.task;
-  const corridor = task?.corridor;
-  const amount = corridor ? payout?.localAmount ?? (task.rewardUsdt * rates[corridor]) : null;
+  const amount = task ? payout?.localAmount ?? task.rewardUsdt * rates[task.corridor] : null;
 
   return (
-    <details className={css.workRow}>
-      <summary className={css.workSummary}>
-        <span style={{ minWidth: 0 }}>
-          <span className={css.taskTitle}>{task?.title ?? "Removed task"}</span>
-          <span className={css.taskHost}>
-            {[corridor ? marketFor(corridor).country : null, relativeTime(submission.createdAt, now)].filter(Boolean).join(" · ")}
-          </span>
+    <li className={css.row}>
+      <span className={css.date}>{shortDate(submission.createdAt)}</span>
+      <span className={css.what}>
+        {task ? (
+          <Link href={`/app/tester/tasks/${task._id}`} className={css.title}>{task.title}</Link>
+        ) : <span className={css.title}>Removed task</span>}
+        <span className={css.meta}>
+          {task ? marketFor(task.corridor).country : null}
+          {state.reason ? <span className={toneClass(state.tone)}> · {state.reason}</span> : null}
         </span>
-        <span className={css.workAmount}>
-          {corridor && amount !== null ? <span>≈ {localAmount(corridor, amount)}</span> : null}
-          {task ? <span className={s.muted}>{usd(task.rewardUsdt)}</span> : null}
-        </span>
-        <span className={css.workStatus}><StatusText tone={status.tone}>{status.label}</StatusText></span>
-      </summary>
-
-      <div className={css.workBody}>
-        {submission.videoUrl ? (
-          <div className={cx(s.videoFrame, css.workFrame)}>
-            <video className={s.video} src={submission.videoUrl} controls playsInline muted preload="metadata" />
-          </div>
+      </span>
+      <span className={cx(css.state, toneClass(state.tone))}>{state.label}</span>
+      <span className={css.tx}>
+        {payout?.txHash ? (
+          <a className={s.extLink} href={celoscanTxUrl(payout.txHash)} target="_blank" rel="noreferrer">
+            <span className={s.mono}>{shortAddress(payout.txHash)}</span><IconExternal size={13} />
+          </a>
         ) : null}
-        <div className={s.stack} style={{ gap: 16, minWidth: 0 }}>
-          {submission.reviewDecision === "rejected" && submission.reviewNote ? (
-            <div className={s.notice}><span><strong>Client’s note:</strong> {submission.reviewNote}</span></div>
-          ) : null}
-          <div>
-            <div className={s.blockLabel}>Your note</div>
-            <blockquote className={s.quote}>{submission.testerNotes}</blockquote>
-          </div>
-          <div>
-            <div className={s.blockLabel}>Checks</div>
-            <CheckList checks={submission.verdictChecks} />
-          </div>
-          {payout?.txHash || payout?.ripioUrl || task?.visibility === "public" ? (
-            <div className={s.linkList}>
-              {payout?.txHash ? (
-                <a className={s.extLink} href={celoscanTxUrl(payout.txHash)} target="_blank" rel="noreferrer">
-                  CeloScan <IconExternal size={14} />
-                </a>
-              ) : null}
-              {payout?.ripioUrl ? (
-                <a className={s.extLink} href={payout.ripioUrl} target="_blank" rel="noreferrer">
-                  Cash out on Ripio <IconExternal size={14} />
-                </a>
-              ) : null}
-              {task?.visibility === "public" ? (
-                <Link className={s.textLink} href={`/app/tester/tasks/${task._id}`}>Open task</Link>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-      </div>
-    </details>
+      </span>
+      <span className={cx(css.amount, payout?.status === "paid" && css.earned, state.tone === "bad" && css.lost)}>
+        {task && amount !== null ? formatLocal(task.corridor, amount) : "—"}
+      </span>
+    </li>
   );
 }

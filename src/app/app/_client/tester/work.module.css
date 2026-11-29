@@ -1,114 +1,238 @@
-/* ---------- Tester: my work ---------- */
+/* Earnings: three totals across the top (this week large), a held task if any, then one list of videos. */
 
-.workList {
-  overflow: hidden;
+.h1 {
+  margin-bottom: 28px;
+  font-size: 22px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 
-.workRow {
-  border-top: 1px solid var(--line);
-}
-
-.workRow:first-child {
-  border-top: 0;
-}
-
-.workSummary {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 170px 170px;
-  align-items: center;
-  gap: 20px;
-  padding: 18px 24px;
-  cursor: pointer;
-  list-style: none;
-  transition: background 0.25s var(--ease);
-}
-
-.workSummary::-webkit-details-marker {
-  display: none;
-}
-
-.workSummary:hover {
-  background: var(--raised);
-}
-
-.workAmount {
-  display: grid;
+.num {
   font-variant-numeric: tabular-nums;
 }
 
-.workAmount > span:last-child {
+.top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 32px;
+  margin-bottom: 36px;
+}
+
+.main,
+.stat {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.stat {
+  padding-top: 4px;
+}
+
+.label {
+  color: var(--ink-2);
   font-size: 14px;
 }
 
-.workStatus {
-  text-align: right;
+.hero {
+  font-size: 44px;
+  line-height: 1.05;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.workBody {
+.figure {
+  font-size: 22px;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sub {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.earned {
+  color: var(--money);
+}
+
+.hold {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-bottom: 36px;
+  padding: 14px 14px 14px 18px;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.hold strong {
+  font-weight: 600;
+}
+
+.section {
   display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
-  gap: 24px;
-  padding: 4px 24px 24px;
+  gap: 12px;
 }
 
-.workFrame {
-  margin: 6px;
+.sectionTitle {
+  font-size: 15px;
+  font-weight: 600;
 }
 
-@media (max-width: 960px) {
-  .workSummary {
-    grid-template-columns: minmax(0, 1fr) 150px 150px;
-  }
+.rowSkeleton {
+  margin: 12px 0;
+}
+
+.empty {
+  display: grid;
+  justify-items: start;
+  gap: 16px;
+  color: var(--ink-2);
+}
+
+.list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 150px 130px 110px;
+  align-items: center;
+  gap: 16px;
+  min-height: 56px;
+  padding: 8px 0;
+  font-size: 14px;
+}
+
+.row + .row {
+  border-top: 1px solid var(--line);
+}
+
+.date {
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.what {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.title {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+a.title:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+
+.meta {
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.state {
+  font-weight: 500;
+}
+
+.tx {
+  color: var(--ink-2);
+}
+
+.amount {
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lost {
+  color: var(--ink-3);
+  font-weight: 500;
+  text-decoration: line-through;
 }
 
 @media (max-width: 760px) {
-  .workSummary {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 4px 12px;
-    padding: 16px 18px;
+  .top {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 24px 16px;
   }
 
-  .workAmount {
+  .main {
     grid-column: 1 / -1;
-    grid-row: 2;
-    display: flex;
-    gap: 8px;
-    font-size: 14px;
   }
 
-  .workStatus {
-    grid-row: 1;
-    grid-column: 2;
+  .hero {
+    font-size: 40px;
   }
 
-  .workBody {
-    grid-template-columns: minmax(0, 1fr);
-    padding: 4px 18px 18px;
+  .figure {
+    font-size: 19px;
   }
 
-  .workFrame {
-    width: min(200px, 60%);
-    justify-self: center;
+  .hold a {
+    min-height: 44px;
   }
 
-  .btnBlockMobile {
-    width: 100%;
+  .row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "what amount" "state tx";
+    gap: 4px 12px;
+    padding: 12px 0;
   }
-}
 
-.taskTitle {
-  display: block;
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+  .date {
+    display: none;
+  }
 
-.taskHost {
-  display: block;
-  overflow: hidden;
-  color: var(--ink-2);
-  font-size: 14px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  .what {
+    grid-area: what;
+  }
+
+  .meta {
+    white-space: normal;
+  }
+
+  .amount {
+    grid-area: amount;
+    align-self: start;
+  }
+
+  .state {
+    grid-area: state;
+    font-size: 13px;
+  }
+
+  .tx {
+    grid-area: tx;
+    font-size: 13px;
+    text-align: right;
+  }
+
+  .tx a {
+    min-height: 32px;
+  }
 }

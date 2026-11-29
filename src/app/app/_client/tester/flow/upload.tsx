@@ -5,12 +5,11 @@ import { isAddress } from "viem";
 import { useAuth } from "@/components/providers/AppProviders";
 import { connectBrowserWallet } from "@/lib/firebase";
 import { getVerifiedSubmissionFields, MAX_VIDEO_BYTES, MAX_VIDEO_DURATION_SEC, MIN_VIDEO_DURATION_SEC, TESTER_VERIFICATION_HEADER, VIDEO_MIME_TYPES } from "@/lib/tester-verification";
-import { errorMessage } from "../../data/format";
+import { errorMessage, shortAddress, timeLeft } from "../../data/format";
 import { useTesterBackend, type TesterTask } from "../../data/tester-backend";
-import { cx, Field, s } from "../../ui/ui";
+import { buttonClass, cx, s } from "../../ui/ui";
 import css from "./flow.module.css";
-import type { PickedVideo } from "./claim";
-import { IconRecord, PREVIEW_INLINE_BYTES, SAMPLE_VIDEO, type HeldClaim, type LastRun, type VerifyResponse } from "./shared";
+import { PREVIEW_INLINE_BYTES, SAMPLE_VIDEO, type HeldClaim, type LastRun, type PickedVideo, type VerifyResponse } from "./shared";
 
 function readDuration(url: string) {
   return new Promise<number>((resolve) => {
@@ -85,12 +84,20 @@ async function verifyError(response: Response) {
 
 type Phase = "idle" | "verifying" | "uploading";
 
-export function UploadCard({ task, claim, linkSecret, claimAccessToken, onPicked, onDone }: {
+/** What the agent looks at while "Checking your video…" runs, so a long wait reads as work, not a hang. */
+const CHECKING = ["The code is in the video", "It was recorded on a local network", "The video is new and unedited", "The wallet can be paid"];
+
+/**
+ * Step 3: the video, a note, and where to send the money. Wallet and handle are usually known from the
+ * profile, so they fold into one line; a guest on a link types them once.
+ */
+export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onBack, onDone }: {
   task: TesterTask;
   claim: HeldClaim;
+  now: number;
   linkSecret?: string;
   claimAccessToken?: string;
-  onPicked(picked: boolean): void;
+  onBack(): void;
   onDone(run: LastRun): void;
 }) {
   const backend = useTesterBackend();
@@ -102,6 +109,7 @@ export function UploadCard({ task, claim, linkSecret, claimAccessToken, onPicked
   const [notes, setNotes] = useState("");
   const [wallet, setWallet] = useState("");
   const [handle, setHandle] = useState("");
+  const [editPayee, setEditPayee] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
   const [walletError, setWalletError] = useState<string | null>(null);
@@ -123,7 +131,6 @@ export function UploadCard({ task, claim, linkSecret, claimAccessToken, onPicked
       const next = await inspectVideo(file, sample);
       if (video) URL.revokeObjectURL(video.url);
       setVideo(next);
-      onPicked(true);
     } catch (failure) {
       setPickError(errorMessage(failure));
     }
@@ -225,88 +232,98 @@ export function UploadCard({ task, claim, linkSecret, claimAccessToken, onPicked
   }
 
   const busy = phase !== "idle";
+  const known = Boolean(me?.payoutAddress && isAddress(me.payoutAddress)) && !editPayee;
+  const fileInput = (
+    <input type="file" accept="video/mp4,video/webm,video/quicktime" className={css.srOnly} disabled={busy}
+      onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void pick(file); }} />
+  );
 
   return (
-    <form className={cx(s.card, s.cardPad, s.stack)} onSubmit={(event) => void submit(event)}>
-      <div>
-        <h2 className={s.h2}>Send your recording</h2>
-        <p className={cx(s.muted, s.small)}>MP4, WebM or MOV, 3–60 seconds, up to 25 MB.</p>
-      </div>
+    <form className={css.screen} onSubmit={(event) => void submit(event)}>
+      <header className={css.uploadHead}>
+        <h1 className={css.stepTitle}>Send your video</h1>
+        <p className={css.facts}>
+          <span className={cx(claim.expiresAt - now < 3 * 60_000 && s.tone_attention)}>{timeLeft(claim.expiresAt, now)} left</span>
+          {" · code "}<span className={css.mono}>{claim.nonce}</span>
+        </p>
+      </header>
 
       {video ? (
-        <div className={css.pickedVideo}>
-          <div className={cx(s.videoFrame, css.pickedFrame)}>
-            <video className={s.video} src={video.url} controls playsInline muted preload="metadata" />
-          </div>
-          <div className={s.stack} style={{ gap: 6, alignContent: "start" }}>
-            <strong style={{ overflowWrap: "anywhere" }}>{video.file.name}</strong>
-            <span className={cx(s.muted, s.small)}>
-              {Math.round(video.duration)} s · {fileSize(video.file.size)} · {video.file.type.replace("video/", "").toUpperCase()}
-            </span>
-            <label className={cx(s.btn, s.btnSmall, css.fileBtn)}>
-              Choose another
-              <input type="file" accept="video/mp4,video/webm,video/quicktime" className={css.srOnly} disabled={busy}
-                onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void pick(file); }} />
-            </label>
+        <div className={css.picked}>
+          <video className={css.pickedVideo} src={video.url} controls playsInline muted preload="metadata" />
+          <div className={css.pickedInfo}>
+            <strong>{video.file.name}</strong>
+            <span>{Math.round(video.duration)} s · {fileSize(video.file.size)}</span>
+            <label className={buttonClass("secondary", "small", css.fileButton)}>Choose another{fileInput}</label>
           </div>
         </div>
       ) : (
-        <label className={css.dropzone}>
-          <IconRecord />
-          <strong>Choose your screen recording</strong>
-          <span className={cx(s.muted, s.small)}>From your phone’s gallery or files</span>
-          <input type="file" accept="video/mp4,video/webm,video/quicktime" className={css.srOnly}
-            onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void pick(file); }} />
-        </label>
+        <div className={css.pick}>
+          <label className={buttonClass("primary", "large", css.primary)}>Choose recording{fileInput}</label>
+          <span className={css.pickHint}>From your gallery or files. MP4, WebM or MOV, 3 to 60 seconds, up to 25 MB.</span>
+          {backend.mode === "preview" ? (
+            <button type="button" className={buttonClass("quiet", "small")} disabled={loadingSample} onClick={() => void loadSample()}>
+              {loadingSample ? "Loading sample…" : "Use sample phone recording"}
+            </button>
+          ) : null}
+        </div>
       )}
-      {backend.mode === "preview" && !video ? (
-        <button type="button" className={cx(s.btn, s.btnSmall, s.btnQuiet)} style={{ justifySelf: "start" }}
-          disabled={loadingSample} onClick={() => void loadSample()}>
-          {loadingSample ? "Loading sample…" : "Use sample phone recording"}
-        </button>
-      ) : null}
-      {pickError ? <div className={s.formError} role="alert">{pickError}</div> : null}
+      {pickError ? <p className={css.error} role="alert">{pickError}</p> : null}
 
-      <Field label="What did you see?" htmlFor="tester-notes" hint="Anything broken, slow or confusing. The client reads this.">
-        <textarea id="tester-notes" className={s.textarea} style={{ minHeight: 96 }} value={notes} disabled={busy}
+      <label className={css.field}>
+        <span className={css.fieldLabel}>What did you see? The client reads this.</span>
+        <textarea className={s.textarea} rows={3} value={notes} disabled={busy}
           placeholder="Pix QR code showed up after Pagar com Pix. A cookie bar covered the button at first."
           onChange={(event) => setNotes(event.target.value)} />
-      </Field>
+      </label>
 
-      <Field label="Payout wallet" htmlFor="tester-wallet" hint={walletError
-        ? <span className={s.tone_bad}>{walletError}</span>
-        : `Your ${task.corridor} payment goes here, on Celo.`}>
-        <div className={css.inputRow}>
-          <input id="tester-wallet" className={cx(s.input, s.mono)} value={wallet} placeholder="0x…" disabled={busy}
-            autoComplete="off" spellCheck={false} onChange={(event) => setWallet(event.target.value)} />
-          <button type="button" className={s.btn} disabled={busy} onClick={() => {
-            setWalletError(null);
-            connectBrowserWallet().then(setWallet, (failure: unknown) => setWalletError(errorMessage(failure)));
-          }}>
-            Connect wallet
-          </button>
-        </div>
-      </Field>
-
-      <Field label="Your handle" htmlFor="tester-handle" hint="Shown to the client next to your video.">
-        <div className={css.prefixInput}>
-          <span aria-hidden>@</span>
-          <input id="tester-handle" className={s.input} value={handle} placeholder="ana.sp" disabled={busy}
-            autoComplete="nickname" onChange={(event) => setHandle(event.target.value)} />
-        </div>
-      </Field>
-
-      {error ? <div className={s.formError} role="alert">{error}</div> : null}
-      <button type="submit" className={cx(s.btn, s.btnPrimary, s.btnBlock, css.btnLarge)} disabled={busy || !video}>
-        {phase === "verifying" ? "Checking your video…" : phase === "uploading" ? "Sending…" : "Verify & submit video"}
-      </button>
-      {phase === "verifying" ? (
-        <p className={cx(s.muted, s.small)} role="status">
-          The agent is watching your recording and checking the code, network and wallet. This can take up to a minute.
+      {known ? (
+        <p className={css.payee}>
+          <span>Paid to <span className={css.mono}>{shortAddress(wallet)}</span> as @{handle || "you"}</span>
+          <button type="button" className={buttonClass("quiet", "small")} disabled={busy} onClick={() => setEditPayee(true)}>Change</button>
         </p>
-      ) : null}
+      ) : (
+        <>
+          <label className={css.field}>
+            <span className={css.fieldLabel}>Wallet for your {task.corridor} on Celo</span>
+            <span className={css.inputRow}>
+              <input className={cx(s.input, css.mono)} value={wallet} placeholder="0x…" disabled={busy}
+                autoComplete="off" spellCheck={false} onChange={(event) => setWallet(event.target.value)} />
+              <button type="button" className={buttonClass("secondary")} disabled={busy} onClick={() => {
+                setWalletError(null);
+                connectBrowserWallet().then(setWallet, (failure: unknown) => setWalletError(errorMessage(failure)));
+              }}>
+                Connect
+              </button>
+            </span>
+            {walletError ? <span className={css.error}>{walletError}</span> : null}
+          </label>
+          <label className={css.field}>
+            <span className={css.fieldLabel}>Your name for the client</span>
+            <span className={css.prefixInput}>
+              <span aria-hidden>@</span>
+              <input className={s.input} value={handle} placeholder="ana.sp" disabled={busy}
+                autoComplete="nickname" onChange={(event) => setHandle(event.target.value)} />
+            </span>
+          </label>
+        </>
+      )}
+
+      <div className={cx(css.action, css.sticky)}>
+        {error ? <p className={css.error} role="alert">{error}</p> : null}
+        <button type="submit" className={buttonClass("primary", "large", css.primary)} disabled={busy || !video}>
+          {phase === "verifying" ? "Checking your video…" : phase === "uploading" ? "Sending…" : "Send video"}
+        </button>
+        {busy ? (
+          <div className={css.checking} role="status">
+            <span className={css.indeterminate} aria-hidden><span /></span>
+            <ul>{CHECKING.map((line) => <li key={line}>{line}</li>)}</ul>
+            <span>This can take up to a minute. Keep this page open.</span>
+          </div>
+        ) : (
+          <button type="button" className={buttonClass("quiet", "small", css.back)} onClick={onBack}>← Back to the code</button>
+        )}
+      </div>
     </form>
   );
 }
-
-/* ---------- Result ---------- */

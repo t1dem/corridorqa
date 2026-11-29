@@ -20,7 +20,14 @@
   max-width: 1040px;
 }
 
-/* ---------- Older screens: guest link page header, My work rows ---------- */
+@media (max-width: 760px) {
+  /* No tab bar on the guest page, so only the sticky action needs room at the bottom. */
+  .linkMain {
+    padding-bottom: 24px;
+  }
+}
+
+/* ---------- Guest link page header ---------- */
 
 .header {
   position: sticky;

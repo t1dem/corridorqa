@@ -1,3 +1,9 @@
+/*
+ * Tester task flow. One narrow column that reads the same on a 360 px Android and a laptop:
+ * a thin progress line, the screen, and the action at the bottom. On phones the action sticks to the
+ * bottom edge so the one button is always under the thumb. No cards: space and small titles separate blocks.
+ */
+
 .srOnly {
   position: absolute;
   width: 1px;
@@ -7,120 +13,415 @@
   white-space: nowrap;
 }
 
-/* ---------- Tester: task flow ---------- */
+.mono {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: -0.01em;
+}
 
 .flow {
   display: grid;
   gap: 24px;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
 }
 
-.stepper {
+.crumb {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.crumb:hover {
+  color: var(--ink);
+}
+
+.missing {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  justify-items: start;
+  gap: 12px;
+  padding-top: 24px;
+}
+
+.missing p {
+  color: var(--ink-2);
+}
+
+/* ---------- Progress ---------- */
+
+.progress {
+  display: grid;
   gap: 8px;
+}
+
+.progressText {
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.progressTrack {
+  position: relative;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 1px;
+  background: var(--line);
+}
+
+.progressTrack > span {
+  position: absolute;
+  inset: 0;
+  background: var(--ink);
+  transform-origin: left;
+  transition: transform 0.3s var(--ease);
+}
+
+/* ---------- Screen ---------- */
+
+.screen {
+  display: grid;
+  gap: 32px;
+  min-width: 0;
+}
+
+.head {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pay {
+  display: grid;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.payLocal {
+  font-size: 40px;
+  line-height: 1.05;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+.earned {
+  color: var(--money);
+}
+
+.paySub {
+  color: var(--ink-3);
+  font-size: 14px;
+}
+
+.title {
+  margin-top: 8px;
+  font-size: 22px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+
+.stepTitle {
+  font-size: 22px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.facts {
+  color: var(--ink-2);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.block {
+  display: grid;
+  gap: 12px;
+}
+
+.blockTitle {
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.steps,
+.how {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.steps li,
+.how li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 10px;
+  line-height: 1.45;
+  counter-increment: step;
+}
+
+.steps li::before,
+.how li::before {
+  content: counter(step);
+  color: var(--ink-3);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.how li {
+  color: var(--ink-2);
+}
+
+.needs {
+  display: grid;
+  gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.stepItem {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding-top: 10px;
-  border-top: 3px solid var(--line);
-  color: var(--ink-3);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.stepCurrent {
-  border-top-color: var(--ink);
-  color: var(--ink);
-}
-
-.stepDone {
-  border-top-color: var(--money);
-  color: var(--ink-2);
-}
-
-.stepDot {
+.needs li {
   display: grid;
-  flex: none;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  line-height: 1.45;
+}
+
+.needMark {
+  display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  border: 1px solid var(--line-strong);
   border-radius: 50%;
-  background: var(--raised);
-  font-size: 12px;
 }
 
-.stepCurrent .stepDot {
-  background: var(--ink);
-  color: var(--on-ink);
-}
-
-.stepDone .stepDot {
-  background: color-mix(in srgb, var(--money) 12%, transparent);
+.needMet {
+  border-color: transparent;
   color: var(--money);
 }
 
-.stepLabel {
+.needMiss .needMark {
+  border-color: var(--attention);
+}
+
+.needWhy {
+  display: block;
+  color: var(--attention);
+  font-size: 14px;
+}
+
+.alert {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--attention-soft);
+  color: var(--attention);
+}
+
+.error {
+  color: var(--bad);
+  font-size: 14px;
+}
+
+/* ---------- Action area ---------- */
+
+.action {
+  display: grid;
+  gap: 12px;
+}
+
+.primary {
+  width: 100%;
+}
+
+.unavailable {
+  color: var(--attention);
+  font-weight: 500;
+}
+
+.rule {
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.release {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  margin-top: -20px;
+  gap: 4px 8px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.back {
+  justify-self: center;
+}
+
+/* ---------- Record ---------- */
+
+.bigPair {
+  display: grid;
+  gap: 28px;
+}
+
+.big {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+
+.timer {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 56px;
+  line-height: 1;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.timerLow {
+  color: var(--attention);
+}
+
+.bigLabel {
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.timeTrack {
+  position: relative;
+  width: 100%;
+  height: 3px;
+  margin-top: 6px;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  border-radius: 2px;
+  background: var(--line);
 }
 
-.flowHead {
-  min-width: 0;
+.timeTrack > span {
+  position: absolute;
+  inset: 0;
+  background: var(--ink-2);
+  transform-origin: left;
+  transition: transform 1s linear;
 }
 
-.flowHead h1 {
+.codeLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.code {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 34px;
+  line-height: 1.1;
+  font-weight: 500;
+  letter-spacing: 0.04em;
   overflow-wrap: anywhere;
 }
 
-.flowGrid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
-  grid-template-areas: "main aside";
-  align-items: start;
-  gap: 24px;
+.copy {
+  min-width: 88px;
 }
 
-.flowMain {
-  grid-area: main;
-  display: grid;
-  gap: 20px;
-  min-width: 0;
-}
+/* ---------- Upload ---------- */
 
-.flowAside {
-  grid-area: aside;
-  display: grid;
-  gap: 20px;
-  min-width: 0;
-}
-
-.rewardCard {
+.uploadHead {
   display: grid;
   gap: 6px;
 }
 
-.rewardCard ul {
-  margin-top: 10px;
-}
-
-.rewardCard ul li > span:last-child {
-  white-space: normal;
-}
-
-.howList {
+.pick {
   display: grid;
-  gap: 8px;
-  margin: 10px 0 0;
-  padding-left: 22px;
-  list-style: decimal;
+  justify-items: center;
+  gap: 10px;
+  padding: 28px 20px 20px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  text-align: center;
+}
+
+.pick .primary {
+  position: relative;
+}
+
+.pick .primary:focus-within,
+.fileButton:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.pickHint {
+  max-width: 340px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.picked {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.pickedVideo {
+  display: block;
+  width: 96px;
+  aspect-ratio: 9 / 19;
+  border-radius: var(--radius-sm);
+  background: #000;
+  object-fit: cover;
+}
+
+.pickedInfo {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pickedInfo strong {
+  color: var(--ink);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.fileButton {
+  position: relative;
+  margin-top: 8px;
+}
+
+.field {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.fieldLabel {
+  font-weight: 500;
+}
+
+.field textarea {
+  min-height: 88px;
 }
 
 .inputRow {
@@ -128,153 +429,223 @@
   gap: 8px;
 }
 
-.inputRow input {
-  min-width: 0;
-}
-
-.howList li::marker {
-  color: var(--ink-3);
-  font-weight: 600;
-}
-
-.btnLarge {
-  min-height: 52px;
-  font-size: 16px;
-}
-
-.codeBox {
-  display: grid;
-  gap: 6px;
-  padding: 14px 16px;
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-}
-
-.dropzone {
-  display: grid;
-  justify-items: center;
-  gap: 4px;
-  padding: 28px 18px;
-  border: 1.5px dashed var(--line-strong);
-  border-radius: var(--radius);
-  background: var(--raised);
-  text-align: center;
-  cursor: pointer;
-  transition: border-color 0.25s var(--ease), background 0.25s var(--ease);
-}
-
-.dropzone:hover {
-  border-color: var(--ink-3);
-  background: var(--surface);
-}
-
-.dropzone:has(input:focus-visible) {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
-}
-
-.dropzone svg {
-  margin-bottom: 4px;
-}
-
-.pickedVideo {
-  display: grid;
-  grid-template-columns: 150px minmax(0, 1fr);
-  align-items: start;
-  gap: 20px;
-}
-
-.pickedFrame {
-  margin: 6px;
-}
-
-.fileBtn {
-  justify-self: start;
-  cursor: pointer;
-}
-
 .prefixInput {
   position: relative;
+  display: block;
 }
 
 .prefixInput > span {
   position: absolute;
   top: 50%;
-  left: 14px;
+  left: 11px;
   color: var(--ink-3);
   transform: translateY(-50%);
-  pointer-events: none;
 }
 
 .prefixInput input {
-  padding-left: 30px;
+  padding-left: 26px;
 }
 
-.resultHead {
+.payee {
   display: flex;
-  align-items: flex-start;
-  gap: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.checking {
+  display: grid;
+  gap: 10px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.checking ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  color: var(--ink-2);
+  font-size: 14px;
+  list-style: none;
+}
+
+.checking li::before {
+  content: "· ";
+  color: var(--ink-3);
+}
+
+.indeterminate {
+  position: relative;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 1px;
+  background: var(--line);
+}
+
+.indeterminate > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 30%;
+  background: var(--ink);
+  animation: slide 1.4s var(--ease) infinite;
+}
+
+@keyframes slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(340%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .indeterminate > span {
+    width: 100%;
+    animation: none;
+    opacity: 0.4;
+  }
+}
+
+/* ---------- Result ---------- */
+
+.result {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
 }
 
 .resultIcon {
   display: grid;
-  flex: none;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
+  margin-bottom: 4px;
 }
 
-.result_ok .resultIcon { background: color-mix(in srgb, var(--money) 12%, transparent); color: var(--money); }
+.result_paid .resultIcon { color: var(--money); }
 
-.result_attention .resultIcon { background: var(--attention-soft); color: var(--attention); }
+.result_sending .resultIcon,
+.result_waiting .resultIcon { color: var(--ink-2); }
 
-.result_bad .resultIcon { background: var(--bad-soft); color: var(--bad); }
+.result_rejected .resultIcon,
+.result_failed .resultIcon { color: var(--bad); }
 
-.resultTitle {
-  font-size: 22px;
-  line-height: 1.25;
-  font-weight: 650;
-  letter-spacing: -0.02em;
+.result .pay {
+  margin-top: 4px;
 }
 
-.resultPay {
+.resultText {
+  max-width: 480px;
+  color: var(--ink-2);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.txLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.txLink:hover {
+  color: var(--ink);
+}
+
+.checks summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--ink-2);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.checks summary:hover {
+  color: var(--ink);
+}
+
+.summary {
+  margin: 4px 0 12px;
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+
+.checkList {
   display: grid;
-  gap: 4px;
-  padding: 16px 18px;
-  border-radius: var(--radius-sm);
-  background: var(--raised);
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-@media (max-width: 960px) {
-  .flowGrid {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "aside" "main";
-  }
+.checkList li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 10px;
+  line-height: 1.4;
+}
 
-  .flowGridWorking {
-    grid-template-areas: "main" "aside";
-  }
+.checkList li > svg {
+  margin-top: 1px;
+  color: var(--money);
+}
+
+.checkList .checkBad > svg { color: var(--bad); }
+
+.checkList .checkSoft > svg { color: var(--attention); }
+
+.checkDetail {
+  display: block;
+  color: var(--ink-3);
+  font-size: 13px;
 }
 
 @media (max-width: 760px) {
-  .stepper {
-    gap: 6px;
+  .flow {
+    gap: 20px;
   }
 
-  .stepItem {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
-    font-size: 12px;
+  .screen {
+    gap: 28px;
   }
 
-  .pickedVideo {
-    grid-template-columns: 112px minmax(0, 1fr);
-    gap: 14px;
+  .payLocal {
+    font-size: 36px;
   }
 
-  .inputRow {
-    flex-direction: column;
+  .title,
+  .stepTitle {
+    font-size: 20px;
+  }
+
+  /* Review and Upload: the one button rides the bottom edge, under the thumb. */
+  .sticky {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin: 0 -16px;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    background: var(--bg);
+    box-shadow: 0 -1px 0 var(--line);
+  }
+
+  .crumb {
+    min-height: 44px;
+  }
+
+  .timer {
+    font-size: 52px;
+  }
+
+  .code {
+    font-size: 30px;
+  }
+
+  .inputRow input,
+  .prefixInput input,
+  .field textarea {
+    min-height: 44px;
+    font-size: 16px;
   }
 }

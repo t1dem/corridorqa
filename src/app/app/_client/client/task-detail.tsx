@@ -103,7 +103,7 @@ function Report({ task, detail }: { task: TaskBase; detail: TaskDetail | undefin
   const steps = checklistOf(task);
   const market = marketFor(task.corridor);
   const state = stateOf(task, shown, waiting, detail?.payout, now);
-  const place = report ? `${report.recording.city}, ${market.country}` : market.country;
+  const place = report?.recording.city ? `${report.recording.city}, ${market.country}` : market.country;
   const hasVideo = Boolean(shown?.videoUrl);
   const player = usePlayer(shown?.videoDurationSec ?? 0);
   const verdict = shown ? verdictOf(shown, report?.steps, steps.length) : null;
@@ -223,8 +223,8 @@ function RecordedBy({ submission, report }: { submission: Submission; report: Ch
         {[
           recording?.device,
           submission.asnOrg ? <span key="asn" className={css.mono}>{submission.asnOrg}</span> : null,
-          recording ? `${recording.city}, ${country ?? ""}`.replace(/, $/, "") : country,
-          recording ? `${localTime(submission.createdAt, recording.timeZone)} local time` : null,
+          recording?.city ? `${recording.city}, ${country ?? ""}`.replace(/, $/, "") : country,
+          recording?.timeZone ? `${localTime(submission.createdAt, recording.timeZone)} local time` : null,
         ].filter(Boolean).map((part, index) => <span key={index}>{part}</span>)}
       </p>
     </Section>

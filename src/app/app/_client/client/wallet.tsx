@@ -2,46 +2,172 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { IconCheck, IconExternal, IconPause } from "@/components/icons";
-import { celoscanAddressUrl, type CorridorSymbol } from "@/lib/celo-config";
+import { stringToHex } from "viem";
+import { IconCheck, IconCopy, IconExternal, IconPause } from "@/components/icons";
+import { celoscanTxUrl, type CorridorSymbol } from "@/lib/celo-config";
 import { connectBrowserWallet } from "@/lib/firebase";
-import { useBackend, type Payout, type Policy, type TaskSummary } from "../data/backend";
-import { CORRIDORS, errorMessage, localAmount, marketFor, shortAddress, shortDate, usd } from "../data/format";
-import { useTreasury } from "../data/live-data";
-import { SettingRow, SettingsGroup } from "../ui/settings";
-import { cx, Dropdown, Loading, s, StatusIcon, useAction, type StatusKind } from "../ui/ui";
+import { useBackend, type ClientBalance, type LedgerEntry, type Policy, type TaskSummary, type WalletLinkChallenge } from "../data/backend";
+import { CORRIDORS, marketFor, shortAddress, shortDate } from "../data/format";
+import { formatUsd } from "../data/money";
+import { PREVIEW_WALLET } from "../data/preview/product-seed";
+import { SettingRow } from "../ui/settings";
+import { useToast } from "../ui/toast";
+import { Button, Chip, cx, Dropdown, s, Skeleton, useAction } from "../ui/ui";
 import css from "./wallet.module.css";
 
 export function WalletScreen() {
   const backend = useBackend();
   const policy = backend.usePolicy();
-  const payouts = backend.usePayouts();
+  const balance = backend.useBalance();
   const tasks = backend.useTasks();
-  if (!policy || !payouts || !tasks) return <Loading />;
+  const me = backend.useMe();
+  const [adding, setAdding] = useState(false);
+  const holding = me && tasks ? tasks.filter((task) => task.ownerId === me._id && holds(task)).length : undefined;
 
   return (
-    <div className={css.content}>
-      <div className={s.pageBar}>
-        <h1 className={s.pageBarTitle}>Balance</h1>
-      </div>
-      <Balance policy={policy} />
-      <PayoutList payouts={payouts} tasks={tasks} />
-      <LimitsGroup policy={policy} />
-      <WalletsGroup policy={policy} />
+    <>
+      <h1 className={css.h1}>Balance</h1>
+      {policy?.paused ? <Paused /> : null}
+      <section className={css.top} aria-label="Your balance">
+        <div className={css.main}>
+          <span className={css.label}>Available</span>
+          {balance ? <span className={css.hero}>{formatUsd(balance.availableUsdt)}</span> : <Skeleton width={180} height={48} />}
+          <Button variant={adding ? "secondary" : "primary"} className={css.add} aria-expanded={adding}
+            onClick={() => setAdding((value) => !value)}>
+            {adding ? "Close" : "Add funds"}
+          </Button>
+        </div>
+        <div className={css.stat}>
+          <span className={css.label}>Reserved in open checks</span>
+          {balance ? <span className={css.figure}>{formatUsd(balance.reservedUsdt)}</span> : <Skeleton width={90} height={28} />}
+          <span className={css.sub}>
+            {holding === undefined ? " " : holding === 0 ? "No open checks" : `${holding} ${holding === 1 ? "check" : "checks"}, returned if nobody records`}
+          </span>
+        </div>
+        <div className={css.stat}>
+          <span className={css.label}>Spent this week</span>
+          {policy ? (
+            <span className={css.figure}>{formatUsd(policy.spentThisWeekUsdt)}<span className={css.of}> of {formatUsd(policy.weeklyCapUsdt)}</span></span>
+          ) : <Skeleton width={150} height={28} />}
+          <span className={css.meter} aria-hidden>
+            <span style={{ transform: `scaleX(${policy && policy.weeklyCapUsdt > 0 ? Math.min(1, policy.spentThisWeekUsdt / policy.weeklyCapUsdt) : 0})` }} />
+          </span>
+        </div>
+      </section>
+
+      {adding && balance ? <AddFunds balance={balance} /> : null}
+
+      <History />
+      {policy ? <Limits policy={policy} /> : null}
+    </>
+  );
+}
+
+/** Open, held or in review and not paid yet: the reward sits in "reserved". */
+function holds(task: TaskSummary) {
+  return (task.status === "open" || task.status === "claimed" || task.status === "in_review") && task.latestPayout?.status !== "paid";
+}
+
+function Paused() {
+  const backend = useBackend();
+  const action = useAction();
+  return (
+    <div className={css.paused} role="status">
+      <span><strong>Spending is paused.</strong> Testers can’t take your checks and nothing gets paid.</span>
+      <Button size="small" disabled={action.pending} onClick={() => void action.run(() => backend.updatePolicy({ paused: false }))}>
+        {action.pending ? "Resuming…" : "Resume"}
+      </Button>
+      {action.error ? <span className={css.error} role="alert">{action.error}</span> : null}
     </div>
   );
 }
 
-/** Money first: what's in the wallet, how to add more, and how much of this week's cap is gone. */
-function Balance({ policy }: { policy: Policy }) {
-  const treasury = useTreasury();
-  const [adding, setAdding] = useState(false);
+type BrowserWallet = { request(args: { method: string; params?: unknown[] }): Promise<unknown> };
+
+function browserWallet() {
+  return (window as Window & { ethereum?: BrowserWallet }).ethereum;
+}
+
+/**
+ * Deposits are credited only from a wallet the client proved is theirs: connect it, sign a message
+ * (no transaction, no fee), then send USD₮ on Celo from it to the platform address.
+ * The preview has no browser wallet, so it uses a sample address and a sample signature.
+ */
+function AddFunds({ balance }: { balance: ClientBalance }) {
+  const backend = useBackend();
+  const preview = backend.mode === "preview";
+  const action = useAction();
+  const [challenge, setChallenge] = useState<(WalletLinkChallenge & { address: string }) | null>(null);
+  const linked = balance.linkedWalletAddress;
+  const stage = linked ? 2 : challenge ? 1 : 0;
+  const steps = [
+    linked ? `Connected ${shortAddress(linked)}` : challenge ? `Connected ${shortAddress(challenge.address)}` : "Connect the wallet you’ll send from",
+    linked ? "Signed, the wallet is yours" : "Sign a message to prove it’s yours",
+    "Send USD₮ on Celo to your deposit address",
+  ];
+
+  const connect = () => void action.run(async () => {
+    const address = preview && !browserWallet() ? PREVIEW_WALLET.client : await connectBrowserWallet();
+    const next = await backend.requestWalletLink(address);
+    setChallenge({ ...next, address: address.toLowerCase() });
+  });
+
+  const sign = () => void action.run(async () => {
+    if (!challenge) return;
+    const wallet = browserWallet();
+    let signature = "preview";
+    if (!preview || wallet) {
+      if (!wallet) throw new Error("No browser wallet found.");
+      const signed = await wallet.request({ method: "personal_sign", params: [stringToHex(challenge.message), challenge.address] });
+      if (typeof signed !== "string") throw new Error("The wallet didn’t return a signature.");
+      signature = signed;
+    }
+    await backend.linkWallet({ nonce: challenge.nonce, signature });
+    setChallenge(null);
+  });
+
+  return (
+    <section className={css.funds} aria-label="Add funds">
+      <ol className={css.fundSteps}>
+        {steps.map((text, index) => (
+          <li key={index} className={cx(index === stage && css.now, index < stage && css.done)}>
+            <span className={css.fundMark} aria-hidden>{index < stage ? <IconCheck size={14} strokeWidth={2.4} /> : index + 1}</span>
+            {text}
+          </li>
+        ))}
+      </ol>
+      <div className={css.fundAction}>
+        {stage === 0 ? (
+          <>
+            <p>Use MetaMask or any wallet on Celo. Only money sent from this wallet is credited to you.</p>
+            <Button variant="primary" size="large" disabled={action.pending} onClick={connect}>
+              {action.pending ? "Waiting for the wallet…" : "Connect wallet"}
+            </Button>
+          </>
+        ) : stage === 1 ? (
+          <>
+            <p>Your wallet shows a message with your account and a code. Signing it costs nothing and moves no money.</p>
+            <div className={s.formActions}>
+              <Button variant="primary" size="large" disabled={action.pending} onClick={sign}>
+                {action.pending ? "Waiting for the signature…" : "Sign message"}
+              </Button>
+              <Button variant="quiet" disabled={action.pending} onClick={() => setChallenge(null)}>Use another wallet</Button>
+            </div>
+          </>
+        ) : (
+          <Deposit from={linked!} to={balance.treasuryAddress ?? (preview ? PREVIEW_WALLET.treasury : null)} />
+        )}
+        {action.error ? <p className={css.error} role="alert">{action.error}</p> : null}
+      </div>
+    </section>
+  );
+}
+
+function Deposit({ from, to }: { from: string; to: string | null }) {
+  const backend = useBackend();
+  const toast = useToast();
+  const action = useAction();
   const [copied, setCopied] = useState(false);
-  const spent = policy.spentThisWeekUsdt;
-  const share = policy.weeklyCapUsdt > 0 ? Math.min(100, (spent / policy.weeklyCapUsdt) * 100) : 0;
-  const ready = treasury.status === "ready" ? treasury.treasury : null;
-  const balance = ready ? Number(ready.usdtBalance) : null;
-  const empty = balance !== null && balance < policy.maxPerTaskUsdt;
 
   useEffect(() => {
     if (!copied) return;
@@ -49,90 +175,69 @@ function Balance({ policy }: { policy: Policy }) {
     return () => window.clearTimeout(timer);
   }, [copied]);
 
+  if (!to) return <p>Deposits aren’t set up on this server yet, so there’s no address to send to.</p>;
+
   return (
-    <section className={css.balance} aria-label="Balance">
-      <div className={css.balanceTop}>
-        <div>
-          <div className={css.statLabel}>Balance</div>
-          <div className={css.balanceValue}>
-            {balance === null ? "—" : balance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            <span className={css.statUnit}>USD₮</span>
-          </div>
-          <div className={css.statSub}>
-            {ready ? `${Number(ready.celoBalance).toLocaleString("en-US", { maximumFractionDigits: 4 })} CELO for network fees`
-              : treasury.status === "error" ? <span className={css.statError}>{treasury.message}</span> : "Reading from Celo…"}
-          </div>
-        </div>
-        <button type="button" className={cx(s.btn, s.btnPrimary, css.addFunds)} aria-expanded={adding} onClick={() => setAdding((value) => !value)}>
-          {adding ? "Done" : "Add funds"}
-        </button>
+    <>
+      <p>Send only from <span className={s.mono}>{shortAddress(from)}</span>. Money from any other wallet can’t be matched to you.</p>
+      <div className={css.address}>
+        <span className={s.mono}>{to}</span>
+        <Button size="small" onClick={() => void navigator.clipboard.writeText(to).then(() => setCopied(true))}>
+          {copied ? <IconCheck size={14} strokeWidth={2.4} /> : <IconCopy size={14} />}{copied ? "Copied" : "Copy"}
+        </Button>
       </div>
-
-      {empty && !adding ? (
-        <p className={css.balanceWarn}>Not enough to pay a tester. Add USD₮ so your next approved video can be paid.</p>
-      ) : null}
-
-      {adding ? (
-        <div className={css.deposit}>
-          <p>Send <strong>USD₮ on Celo</strong> to your Altana wallet. It shows up here in about a minute.</p>
-          {ready ? (
-            <div className={css.depositAddress}>
-              <span className={s.mono}>{ready.walletAddress}</span>
-              <button type="button" className={cx(s.btn, s.btnSmall)}
-                onClick={() => void navigator.clipboard.writeText(ready.walletAddress).then(() => setCopied(true))}>
-                {copied ? <IconCheck size={13} strokeWidth={2.4} /> : null}{copied ? "Copied" : "Copy"}
-              </button>
-            </div>
-          ) : <p className={css.muted}>The wallet address is loading…</p>}
-          <p className={css.muted}>Keep a little CELO there too, it pays the network fee for each payout.</p>
-        </div>
-      ) : null}
-
-      <div className={css.week}>
-        <div className={css.weekLine}>
-          <span>Spent this week</span>
-          <span><strong>{usd(spent)}</strong> of {usd(policy.weeklyCapUsdt)}</span>
-        </div>
-        <span className={css.meter} aria-hidden><span className={css.meterFill} style={{ width: `${share}%` }} /></span>
+      <div className={css.checkRow}>
+        <Button disabled={action.pending} className={css.checkNow} onClick={() => void action.run(async () => {
+          await backend.checkDeposit();
+          toast("Checked Celo. Anything that arrived is in the history.");
+        })}>
+          {action.pending ? "Checking…" : "Check now"}
+        </Button>
+        <span>We also check every few minutes on our own.</span>
       </div>
-    </section>
+      {action.error ? <p className={css.error} role="alert">{action.error}</p> : null}
+    </>
   );
 }
 
-const PAYOUT_STATUS: Record<Payout["status"], { label: string; icon: StatusKind; tone: string }> = {
-  settling: { label: "Sending", icon: "progress", tone: css.toneProgress },
-  paid: { label: "Paid", icon: "done", tone: css.toneOk },
-  failed: { label: "Failed", icon: "closed", tone: css.toneBad },
-};
+const KIND_TEXT: Record<LedgerEntry["kind"], string> = { deposit: "Deposit", payout: "Paid to tester", return: "Returned" };
 
-function PayoutList({ payouts, tasks }: { payouts: Payout[]; tasks: TaskSummary[] }) {
-  const titleOf = (payout: Payout) => tasks.find((task) => task._id === payout.taskId)?.title ?? "Deleted task";
+function History() {
+  const backend = useBackend();
+  const entries = backend.useLedgerHistory();
 
   return (
-    <section className={css.group} aria-labelledby="payouts-title">
-      <h2 id="payouts-title" className={css.groupTitle}>
-        Payouts <span className={css.groupCount}>{payouts.length}</span>
-      </h2>
-      <div className={css.panel}>
-        {payouts.length === 0 ? (
-          <p className={css.none}>No payouts yet. They show up here once a tester’s video is approved.</p>
-        ) : payouts.map((payout) => {
-          const status = PAYOUT_STATUS[payout.status];
-          return (
-            <Link key={payout._id} href={`/app/tasks/${payout.taskId}`} className={css.payout}>
-              <StatusIcon kind={status.icon} />
-              <span className={css.payoutTitle}>{titleOf(payout)}</span>
-              <span className={css.payoutTester}>{shortAddress(payout.recipientWallet)}</span>
-              <span className={css.payoutDate}>{shortDate(payout.createdAt)}</span>
-              <span className={cx(css.payoutStatus, status.tone)}>{status.label}</span>
-              <span className={css.payoutMoney}>
-                <span>{usd(payout.rewardUsdt)}</span>
-                {payout.localAmount !== undefined ? <span className={css.payoutLocal}>{localAmount(payout.corridor, payout.localAmount)}</span> : null}
+    <section className={css.section} aria-labelledby="history-title">
+      <h2 id="history-title" className={css.sectionTitle}>History</h2>
+      {!entries ? (
+        <div aria-busy>{[0, 1, 2].map((index) => <Skeleton key={index} height={20} className={css.rowSkeleton} />)}</div>
+      ) : entries.length === 0 ? (
+        <p className={css.none}>No money in or out yet. Deposits, payments to testers and returned rewards show up here.</p>
+      ) : (
+        <ul className={css.history}>
+          {entries.map((entry) => (
+            <li key={entry.id} className={css.entry}>
+              <span className={css.date}>{shortDate(entry.recordedAt)}</span>
+              <span className={css.what}>
+                <span className={css.kind}>{KIND_TEXT[entry.kind]}</span>
+                {entry.taskId && entry.taskTitle ? (
+                  <Link href={`/app/tasks/${entry.taskId}`} className={css.task}>{entry.taskTitle}</Link>
+                ) : null}
               </span>
-            </Link>
-          );
-        })}
-      </div>
+              <span className={css.tx}>
+                {entry.txHash ? (
+                  <a className={s.extLink} href={celoscanTxUrl(entry.txHash)} target="_blank" rel="noreferrer">
+                    <span className={s.mono}>{shortAddress(entry.txHash)}</span><IconExternal size={13} />
+                  </a>
+                ) : null}
+              </span>
+              <span className={cx(css.amount, entry.kind !== "payout" && css.amountIn)}>
+                {entry.kind === "payout" ? "−" : "+"}{formatUsd(entry.amountUsdt)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
@@ -142,7 +247,8 @@ const MODES = [
   { value: "auto", label: "Pay automatically" },
 ] as const satisfies readonly { value: Policy["defaultPayoutMode"]; label: string }[];
 
-function LimitsGroup({ policy }: { policy: Policy }) {
+/** Rarely touched, so closed by default; the summary line says what they are now. */
+function Limits({ policy }: { policy: Policy }) {
   const backend = useBackend();
   const action = useAction();
   const [maxPerTask, setMaxPerTask] = useState(policy.maxPerTaskUsdt);
@@ -177,59 +283,62 @@ function LimitsGroup({ policy }: { policy: Policy }) {
     setMode(policy.defaultPayoutMode);
   }
 
-  function save() {
-    void action.run(async () => {
-      await backend.updatePolicy({ maxPerTaskUsdt: maxPerTask, weeklyCapUsdt: weeklyCap, allowedCorridors: corridors, defaultPayoutMode: mode });
-      setSaved(true);
-    });
-  }
+  const summary = [
+    `${formatUsd(policy.maxPerTaskUsdt)} per check`,
+    `${formatUsd(policy.weeklyCapUsdt)} a week`,
+    policy.allowedCorridors.length === CORRIDORS.length ? "all countries"
+      : `${policy.allowedCorridors.length} ${policy.allowedCorridors.length === 1 ? "country" : "countries"}`,
+    ...(policy.paused ? ["paused"] : []),
+  ].join(" · ");
 
   return (
-    <SettingsGroup title="Limits">
-      <SettingRow label="Most per task" hint="The wallet refuses a bigger payment." htmlFor="limit-task">
-        <MoneyInput id="limit-task" min={1} max={2} step={0.1} value={maxPerTask}
-          onChange={edit((value: number) => setMaxPerTask(Math.round(value * 10) / 10))} />
-      </SettingRow>
-      <SettingRow label="Most per week" hint="Payouts stop once the week’s total gets here." htmlFor="limit-week">
-        <MoneyInput id="limit-week" min={1} max={10} step={0.5} value={weeklyCap} onChange={edit(setWeeklyCap)} />
-      </SettingRow>
-      <SettingRow label="Countries you pay in" hint={corridors.length ? "Testers elsewhere can’t be paid." : "Pick at least one country."}>
-        <div className={css.countries} role="group" aria-label="Countries you pay in">
-          {CORRIDORS.map((corridor) => {
-            const on = corridors.includes(corridor);
-            return (
-              <button key={corridor} type="button" aria-pressed={on} title={`Paid in ${corridor}`}
-                className={cx(css.country, on && css.countryOn)} onClick={() => toggle(corridor)}>
-                {on ? <IconCheck size={12} strokeWidth={2.6} /> : null}
+    <details className={css.limits}>
+      <summary className={css.limitsSummary}>
+        <span className={css.sectionTitle}>Limits and pause</span>
+        <span className={css.limitsNow}>{summary}</span>
+      </summary>
+      <div className={css.limitsBody}>
+        <SettingRow label="Most per check" hint="A bigger reward can’t be published." htmlFor="limit-task">
+          <MoneyInput id="limit-task" min={1} max={2} step={0.1} value={maxPerTask}
+            onChange={edit((value: number) => setMaxPerTask(Math.round(value * 10) / 10))} />
+        </SettingRow>
+        <SettingRow label="Most per week" hint="Payments stop once the week’s total gets here." htmlFor="limit-week">
+          <MoneyInput id="limit-week" min={1} max={10} step={0.5} value={weeklyCap} onChange={edit(setWeeklyCap)} />
+        </SettingRow>
+        <SettingRow label="Countries" hint={corridors.length ? undefined : "Pick at least one country."}>
+          <div className={css.countries} role="group" aria-label="Countries you pay in">
+            {CORRIDORS.map((corridor) => (
+              <Chip key={corridor} selected={corridors.includes(corridor)} onClick={() => toggle(corridor)}>
                 {marketFor(corridor).country}
-              </button>
-            );
-          })}
-        </div>
-      </SettingRow>
-      <SettingRow label="Default for new tasks" htmlFor="default-mode"
-        hint={mode === "manual" ? "You approve each video before it’s paid." : "Paid as soon as the video passes every check."}>
-        <Dropdown id="default-mode" label="Default for new tasks" value={mode} options={MODES} onChange={edit(setMode)} />
-      </SettingRow>
-
-      {dirty || saved || action.error ? (
-        <div className={css.saveBar}>
-          {action.error ? <span className={css.saveError} role="alert">{action.error}</span>
-            : dirty ? <span>Unsaved changes</span>
-              : <span className={css.saved} role="status"><IconCheck size={13} strokeWidth={2.4} />Saved</span>}
-          {dirty ? (
-            <span className={css.saveButtons}>
-              <button type="button" className={cx(s.btn, s.btnSmall, s.btnQuiet)} disabled={action.pending} onClick={discard}>Discard</button>
-              <button type="button" className={cx(s.btn, s.btnSmall, s.btnPrimary)} disabled={action.pending || !corridors.length}
-                onClick={save}>
-                Save limits
-              </button>
-            </span>
-          ) : null}
-        </div>
-      ) : null}
-      <SpendingRow policy={policy} />
-    </SettingsGroup>
+              </Chip>
+            ))}
+          </div>
+        </SettingRow>
+        <SettingRow label="New checks" htmlFor="default-mode">
+          <Dropdown id="default-mode" label="Default for new checks" value={mode} options={MODES} onChange={edit(setMode)} />
+        </SettingRow>
+        {dirty || saved || action.error ? (
+          <div className={css.saveBar}>
+            {action.error ? <span className={css.error} role="alert">{action.error}</span>
+              : dirty ? <span>Unsaved changes</span>
+                : <span className={css.saved} role="status"><IconCheck size={13} strokeWidth={2.4} />Saved</span>}
+            {dirty ? (
+              <span className={css.saveButtons}>
+                <Button variant="quiet" size="small" disabled={action.pending} onClick={discard}>Discard</Button>
+                <Button variant="primary" size="small" disabled={action.pending || !corridors.length}
+                  onClick={() => void action.run(async () => {
+                    await backend.updatePolicy({ maxPerTaskUsdt: maxPerTask, weeklyCapUsdt: weeklyCap, allowedCorridors: corridors, defaultPayoutMode: mode });
+                    setSaved(true);
+                  })}>
+                  {action.pending ? "Saving…" : "Save limits"}
+                </Button>
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+        <PauseRow policy={policy} />
+      </div>
+    </details>
   );
 }
 
@@ -256,76 +365,23 @@ function MoneyInput({ id, min, max, step, value, onChange }: {
       <input id={id} type="number" inputMode="decimal" min={min} max={max} step={step} value={draft}
         onChange={(event) => setDraft(event.target.value)} onBlur={commit}
         onKeyDown={(event) => { if (event.key === "Enter") commit(); }} />
-      <span className={css.moneyHint}>up to {usd(max)}</span>
+      <span className={css.moneyHint}>up to {formatUsd(max)}</span>
     </span>
   );
 }
 
-/** Rarely used and blocks everything, so it sits at the bottom of the limits, not at the top of the page. */
-function SpendingRow({ policy }: { policy: Policy }) {
+function PauseRow({ policy }: { policy: Policy }) {
   const backend = useBackend();
   const action = useAction();
   const paused = policy.paused;
   return (
     <SettingRow label={paused ? "Spending is paused" : "Pause all spending"} status={{ state: "idle", error: action.error }}
-      hint={paused ? "Testers can’t take your tasks and nothing gets paid." : "Stops new claims and payouts at once. Your tasks stay as they are."}>
-      <button type="button" className={cx(s.btn, s.btnSmall, paused ? s.btnPrimary : s.btnDanger)} disabled={action.pending}
+      hint={paused ? "Testers can’t take your checks and nothing gets paid." : "Stops new holds and payments at once. Checks stay as they are."}>
+      <Button variant={paused ? "primary" : "danger"} size="small" disabled={action.pending}
         onClick={() => void action.run(() => backend.updatePolicy({ paused: !paused }))}>
         {paused ? null : <IconPause size={14} />}
         {paused ? "Resume spending" : "Pause"}
-      </button>
+      </Button>
     </SettingRow>
-  );
-}
-
-function WalletsGroup({ policy }: { policy: Policy }) {
-  const treasury = useTreasury();
-  const backend = useBackend();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const linked = policy.linkedWalletAddress;
-
-  function update(run: () => Promise<unknown>) {
-    setPending(true);
-    setError(null);
-    void run().catch((failure) => setError(errorMessage(failure))).finally(() => setPending(false));
-  }
-
-  return (
-    <SettingsGroup title="Wallets">
-      <SettingRow label="Altana smart wallet" hint="Testers are paid from here, within your limits.">
-        {treasury.status === "ready" ? (
-          <a className={cx(s.btn, s.btnSmall, css.address)} href={celoscanAddressUrl(treasury.treasury.walletAddress)}
-            target="_blank" rel="noreferrer" title="Open on CeloScan">
-            <span className={s.mono}>{shortAddress(treasury.treasury.walletAddress)}</span>
-            <IconExternal size={13} />
-          </a>
-        ) : <span className={css.muted}>{treasury.status === "loading" ? "Loading…" : "Unavailable"}</span>}
-      </SettingRow>
-      <SettingRow label="Your wallet" status={{ state: "idle", error }}
-        hint="Link MetaMask or another browser wallet so payments can be traced to you.">
-        {linked ? (
-          <>
-            <a className={cx(s.btn, s.btnSmall, css.address)} href={celoscanAddressUrl(linked)} target="_blank" rel="noreferrer"
-              title="Open on CeloScan">
-              <span className={s.mono}>{shortAddress(linked)}</span>
-              <IconExternal size={13} />
-            </a>
-            <button type="button" className={cx(s.btn, s.btnSmall, s.btnQuiet)} disabled={pending}
-              onClick={() => update(() => backend.updatePolicy({ linkedWalletAddress: null }))}>
-              Unlink
-            </button>
-          </>
-        ) : (
-          <button type="button" className={cx(s.btn, s.btnSmall, s.btnPrimary)} disabled={pending}
-            onClick={() => update(async () => {
-              const address = await connectBrowserWallet();
-              await backend.updatePolicy({ linkedWalletAddress: address });
-            })}>
-            Connect wallet
-          </button>
-        )}
-      </SettingRow>
-    </SettingsGroup>
   );
 }

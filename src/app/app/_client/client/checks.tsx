@@ -106,21 +106,16 @@ export function ChecksScreen() {
       ) : GROUPS.map(({ group, title }) => {
         const items = visible.filter((task) => groupOf(task) === group).sort(order);
         if (!items.length) return null;
-        const withVideo = items.filter((task) => task.submissionCount > 0);
-        const without = items.filter((task) => task.submissionCount === 0);
+        // Recordings first, then the checks still waiting for one, in one grid so the row reads as one block.
+        const cells = [...items.filter((task) => task.submissionCount > 0), ...items.filter((task) => task.submissionCount === 0)];
         return (
           <section key={group} className={css.group} aria-labelledby={`group-${group}`}>
             <h2 id={`group-${group}`} className={cx(css.groupTitle, group === "needs" && css.groupNeeds)}>{title}</h2>
-            {withVideo.length ? (
-              <div className={css.grid}>
-                {withVideo.map((task) => <ResultCard key={task._id} task={task} reports={reports} now={now} />)}
-              </div>
-            ) : null}
-            {without.length ? (
-              <div className={cx(css.grid, css.gridCompact)}>
-                {without.map((task) => <StateCard key={task._id} task={task} now={now} />)}
-              </div>
-            ) : null}
+            <div className={css.grid}>
+              {cells.map((task) => task.submissionCount > 0
+                ? <ResultCard key={task._id} task={task} reports={reports} now={now} />
+                : <StateCard key={task._id} task={task} now={now} />)}
+            </div>
           </section>
         );
       })}
@@ -136,7 +131,7 @@ function ResultCard({ task, reports, now }: { task: TaskSummary; reports: Record
   const submission = detail?.submissions.find((entry) => entry._id === task.latestVerdict?.submissionId) ?? detail?.submissions[0];
   const report = submission ? reports?.[submission._id] : undefined;
   const market = marketFor(task.corridor);
-  const place = report ? `${report.recording.city}, ${market.country}` : market.country;
+  const place = report?.recording.city ? `${report.recording.city}, ${market.country}` : market.country;
   const verdict = submission ? verdictOf(submission, report?.steps, checklistOf(task).length) : null;
   const href = `/app/tasks/${task._id}`;
   const payout = task.latestPayout;
@@ -216,7 +211,7 @@ function GridSkeleton() {
     <section className={css.group} aria-busy>
       <Skeleton width={160} height={20} />
       <div className={css.grid}>
-        {Array.from({ length: 5 }, (_, index) => (
+        {Array.from({ length: 4 }, (_, index) => (
           <div key={index} className={css.card}>
             <Skeleton className={css.poster} height="auto" radius={12} />
             <Skeleton width="85%" height={20} />

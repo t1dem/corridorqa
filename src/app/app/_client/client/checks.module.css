@@ -89,14 +89,12 @@
   color: var(--attention);
 }
 
+/* Four wide columns on a 1200 px page, so a small account fills the row instead of hugging the left edge. */
 .grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 32px 24px;
-}
-
-.gridCompact {
-  gap: 16px 24px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: start;
+  gap: 40px 24px;
 }
 
 .card {
@@ -254,13 +252,7 @@
   color: var(--ink-2);
 }
 
-@media (max-width: 1100px) {
-  .grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 900px) {
+@media (max-width: 1040px) {
   .grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -311,10 +303,6 @@
   .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 28px 12px;
-  }
-
-  .gridCompact {
-    gap: 12px;
   }
 
   .cardTitle {

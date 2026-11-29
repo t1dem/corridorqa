@@ -212,8 +212,8 @@ function ProofAside() {
 
   return (
     <aside className={css.authAside} aria-label="Example of a tester's recording">
-      <div className={css.authPhone}>
-        <video ref={video} className={s.video} src="/preview/feira-boa-checkout.mp4"
+      <div className={css.authVideo}>
+        <video ref={video} src="/preview/feira-boa-checkout.mp4"
           poster="/preview/feira-boa-checkout.jpg" muted loop playsInline preload="none" />
       </div>
       <div className={css.authCaption}>

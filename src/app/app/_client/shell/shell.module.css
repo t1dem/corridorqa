@@ -219,6 +219,51 @@ button.avatarButton:hover .avatar {
   opacity: 0.45;
 }
 
+/* Theme: three small options on one line, so it takes one row of the menu, not three. */
+.menuTheme {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 0 4px 0 8px;
+}
+
+.menuTheme > svg {
+  flex: none;
+  color: var(--ink-3);
+}
+
+.menuThemeOptions {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--hover);
+}
+
+.menuThemeOption {
+  flex: 1;
+  height: 26px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink-2);
+  font-size: 12.5px;
+}
+
+.menuThemeOption:hover,
+.menu .menuThemeOption:focus-visible {
+  outline: none;
+  color: var(--ink);
+}
+
+.menuThemeOn {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 500;
+}
+
 .menuItemDanger,
 .menuItemDanger svg {
   color: var(--bad);
@@ -251,6 +296,17 @@ button.avatarButton:hover .avatar {
 }
 
 @media (max-width: 760px) {
+  /* Touch: every menu row is a 44 px target. */
+  .menuItem,
+  .menuTheme {
+    min-height: 44px;
+  }
+
+  .menuThemeOption {
+    height: 36px;
+    font-size: 14px;
+  }
+
   .topInner {
     gap: 12px;
     height: 52px;
@@ -335,6 +391,10 @@ button.avatarButton:hover .avatar {
 
   .tabActive {
     color: var(--ink);
+  }
+
+  .detail .tabbar {
+    display: none;
   }
 }
 
