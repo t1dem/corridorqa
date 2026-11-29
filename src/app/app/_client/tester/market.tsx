@@ -1,20 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { MARKET_LIST, marketByCode } from "@/components/model";
 import { marketFor } from "../data/format";
 import { useCorridorRates, useNow } from "../data/live-data";
-import { formatLocal, formatUsd } from "../data/money";
+import { formatLocal } from "../data/money";
 import { useShellNetwork } from "../data/pending";
-import {
-  LEVELS, TRUSTED_AFTER, useEarnings, useTaskMatches, useTaskMetas, useTesterProfile,
-  type EstMinutes, type TaskKind, type TaskMeta,
-} from "../data/product";
+import { LEVELS, TRUSTED_AFTER, useTaskMatches, useTaskMetas, useTesterProfile, type EstMinutes, type TaskKind, type TaskMeta } from "../data/product";
 import { useTesterBackend, type CountryCode, type NetworkStatus, type OpenTask } from "../data/tester-backend";
-import { Sheet, SheetGroup } from "../ui/sheet";
-import { Button, buttonClass, Chip, cx, Dropdown, Segmented, Skeleton } from "../ui/ui";
-import { KIND_LABEL, TaskCard } from "./task-card";
+import { Button, buttonClass, Dropdown, Segmented, Skeleton } from "../ui/ui";
+import { FilterGroup, FilterMenu, FilterRow } from "./filter-menu";
+import { BlockedTask, KIND_LABEL, TaskCard } from "./task-card";
 import css from "./market.module.css";
 
 /**
@@ -85,32 +82,30 @@ function Feed({ country: networkCountry }: { country?: CountryCode }) {
 
   return (
     <>
-      <EarningsStrip />
+      <h1 className={css.h1}>{market ? `Tasks in ${market.country}` : "Find tasks"}</h1>
 
-      <div className={css.head}>
-        <h1 className={css.h1}>{market ? `Tasks in ${market.country}` : "Find tasks"}</h1>
-        {!networkCountry ? (
+      {!networkCountry ? (
+        <div className={css.where}>
           <Dropdown label="Country" value={picked} className={css.country}
             options={[{ value: "all" as const, label: "All countries" }, ...MARKET_LIST.map((entry) => ({ value: entry.code, label: entry.country }))]}
             onChange={setPicked} />
-        ) : null}
-      </div>
-      {!networkCountry ? (
-        <p className={css.warn}>We couldn’t tell which country your network is in. Only take tasks for the country you’re in now: the video is checked against it.</p>
+          <p className={css.warn}>We couldn’t tell which country your network is in. Only take tasks for the country you’re in now: the video is checked against it.</p>
+        </div>
       ) : null}
-
-      <div className={css.toolbar}>
-        <Segmented label="Sort" value={sort} options={SORTS} onChange={setSort} />
-        <FilterSheet filter={filter} onChange={setFilter} rate={rate} corridor={market?.symbol ?? "wBRL"}
-          hasMeta={Boolean(metas)} count={(tasks ?? []).filter((task) => passes(task, filter, metas?.[task._id])).length} />
-      </div>
 
       {!tasks ? <CardsSkeleton /> : tasks.length === 0 ? (
         <EmptyFeed country={market?.country} />
       ) : (
         <>
           <section className={css.section} aria-labelledby="for-you">
-            <h2 id="for-you" className={css.h2}>{matches ? "For you" : "Open now"}</h2>
+            <div className={css.sectionHead}>
+              <h2 id="for-you" className={css.h2}>{matches ? "For you" : "Open now"}</h2>
+              <div className={css.tools}>
+                <Segmented label="Sort" value={sort} options={SORTS} onChange={setSort} />
+                <TaskFilter filter={filter} onChange={setFilter} rate={rate} corridor={market?.symbol ?? "wBRL"}
+                  tasks={tasks} metas={metas} />
+              </div>
+            </div>
             {forYou.length ? <div className={css.grid}>{forYou.map(card)}</div> : (
               <p className={css.quiet}>
                 {filter === NO_FILTER ? "Nothing you can take right now." : "Nothing matches these filters."}
@@ -120,105 +115,96 @@ function Feed({ country: networkCountry }: { country?: CountryCode }) {
           </section>
           {notYet.length ? (
             <section className={css.section} aria-labelledby="not-yet">
-              <h2 id="not-yet" className={css.h2}>Not for you yet</h2>
-              <div className={css.grid}>{notYet.map(card)}</div>
+              <div className={css.notYetHead}>
+                <h2 id="not-yet" className={css.h2}>Not for you yet</h2>
+                <NextLevel tasks={notYet} rate={rate} corridor={market?.symbol ?? notYet[0].corridor} />
+              </div>
+              <ul className={css.list}>
+                {notYet.map((task) => (
+                  <BlockedTask key={task._id} task={task} rate={rates[task.corridor]} meta={metas?.[task._id]}
+                    reason={matches?.[task._id]?.reason} />
+                ))}
+              </ul>
             </section>
           ) : null}
-          <p className={css.foot}>Take a task and you get 20 minutes to record it. Amounts are at today’s rate.</p>
         </>
       )}
     </>
   );
 }
 
-/** This week's earnings in the tester's money, and how far they are from the next level. */
-function EarningsStrip() {
-  const earnings = useEarnings();
+/**
+ * Under "Not for you yet", when some of those tasks pay above the tester's level: how close the next level is
+ * and what it opens, in their money.
+ */
+function NextLevel({ tasks, rate, corridor }: { tasks: OpenTask[]; rate: number; corridor: ReturnType<typeof marketFor>["symbol"] }) {
   const profile = useTesterProfile();
-  const { rates } = useCorridorRates();
-  if (!earnings || !profile) return null;
-  const { reputation } = profile;
-  const trusted = reputation.level === "trusted";
-  const progress = Math.min(1, reputation.videosApproved / TRUSTED_AFTER);
-
+  if (!profile || profile.reputation.level !== "new") return null;
+  const toGo = TRUSTED_AFTER - profile.reputation.videosApproved;
+  if (toGo <= 0 || !tasks.some((task) => task.rewardUsdt > LEVELS.new.maxRewardUsd)) return null;
   return (
-    <section className={css.strip} aria-label="Your earnings and level">
-      <div className={css.earned}>
-        <span className={css.earnedAmount}>{formatLocal(earnings.corridor, earnings.weekUsd * rates[earnings.corridor])}</span>
-        <span className={css.earnedLabel}>earned this week · {formatUsd(earnings.weekUsd)} · {earnings.corridor}</span>
-      </div>
-      <Link href="/app/tester/work" className={css.level}>
-        <span className={css.levelName}>{LEVELS[reputation.level].label} tester</span>
-        {trusted ? (
-          <span className={css.levelNext}>Tasks up to {formatUsd(LEVELS.trusted.maxRewardUsd)}, {LEVELS.trusted.maxHolds} at a time</span>
-        ) : (
-          <>
-            <span className={css.levelNext}>
-              {reputation.videosApproved} of {TRUSTED_AFTER} approved videos to Trusted, which unlocks tasks up to {formatUsd(LEVELS.trusted.maxRewardUsd)}
-            </span>
-            <span className={css.levelBar} aria-hidden><span style={{ transform: `scaleX(${progress})` }} /></span>
-          </>
-        )}
-      </Link>
-    </section>
+    <p className={css.nextLevel}>
+      {toGo} more approved {toGo === 1 ? "video unlocks" : "videos unlock"} tasks up to {formatLocal(corridor, LEVELS.trusted.maxRewardUsd * rate)}.
+    </p>
   );
 }
 
-function FilterSheet({ filter, onChange, rate, corridor, hasMeta, count }: {
+const KIND_ICON: Record<TaskKind, ReactNode> = {
+  payment: <><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20" /></>,
+  signup: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M19 8v6M22 11h-6" /></>,
+  browse: <><circle cx="12" cy="12" r="10" /><path d="m16.24 7.76-2.12 6.36-6.36 2.12 2.12-6.36z" /></>,
+  other: <><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" /></>,
+};
+
+/** Same menu as the Earnings filter: rows apply at once, each with how many open tasks it leaves on its own. */
+function TaskFilter({ filter, onChange, rate, corridor, tasks, metas }: {
   filter: Filter;
   onChange(filter: Filter): void;
   rate: number;
   corridor: ReturnType<typeof marketFor>["symbol"];
-  hasMeta: boolean;
-  count: number;
+  tasks: OpenTask[];
+  metas: Record<string, TaskMeta> | undefined;
 }) {
-  const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
-  const active = filter.kinds.length + (filter.minUsd ? 1 : 0) + (filter.maxMinutes ? 1 : 0);
-  const toggleKind = (kind: TaskKind) => onChange({
-    ...filter,
-    kinds: filter.kinds.includes(kind) ? filter.kinds.filter((entry) => entry !== kind) : [...filter.kinds, kind],
-  });
+  const active = filter.kinds.length > 0 || filter.minUsd > 0 || filter.maxMinutes !== null;
+  const count = (keep: (task: OpenTask, meta: TaskMeta | undefined) => boolean) =>
+    tasks.filter((task) => keep(task, metas?.[task._id])).length;
+  const kinds = Object.fromEntries((Object.keys(KIND_LABEL) as TaskKind[])
+    .map((kind) => [kind, count((_, meta) => meta?.kind === kind)])) as Record<TaskKind, number>;
+  const toggleKind = (kind: TaskKind) => {
+    const kinds = filter.kinds.includes(kind) ? filter.kinds.filter((entry) => entry !== kind) : [...filter.kinds, kind];
+    // Every kind chosen is the same as none chosen.
+    onChange({ ...filter, kinds: kinds.length === Object.keys(KIND_LABEL).length ? [] : kinds });
+  };
 
   return (
-    <Sheet open={open} onClose={close} title="Filter tasks"
-      trigger={(
-        <button type="button" className={buttonClass("secondary", "medium", cx(css.filterButton, active > 0 && css.filterOn))}
-          aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((value) => !value)}>
-          <FilterIcon />Filter{active ? ` · ${active}` : ""}
-        </button>
-      )}
-      footer={(
-        <>
-          <Button variant="quiet" disabled={!active} onClick={() => onChange(NO_FILTER)}>Clear</Button>
-          <Button variant="primary" onClick={close}>Show {count} {count === 1 ? "task" : "tasks"}</Button>
-        </>
-      )}>
-      {hasMeta ? (
-        <SheetGroup label="Kind">
-          {(Object.keys(KIND_LABEL) as TaskKind[]).map((kind) => (
-            <Chip key={kind} selected={filter.kinds.includes(kind)} onClick={() => toggleKind(kind)}>{KIND_LABEL[kind]}</Chip>
+    <FilterMenu active={active} onClear={() => onChange(NO_FILTER)}>
+      {metas ? (
+        <FilterGroup label="Kind">
+          {/* A kind with no open tasks would only filter to an empty list. */}
+          {(Object.keys(KIND_LABEL) as TaskKind[]).filter((kind) => filter.kinds.includes(kind) || kinds[kind]).map((kind) => (
+            <FilterRow key={kind} checked={filter.kinds.includes(kind)} onClick={() => toggleKind(kind)} label={KIND_LABEL[kind]}
+              icon={KIND_ICON[kind]} count={kinds[kind]} />
           ))}
-        </SheetGroup>
+        </FilterGroup>
       ) : null}
-      <SheetGroup label="Pays at least">
+      <FilterGroup label="Pays at least">
         {MIN_PAY.map((usd) => (
-          <Chip key={usd} selected={filter.minUsd === usd} onClick={() => onChange({ ...filter, minUsd: usd })}>
-            {usd ? formatLocal(corridor, usd * rate) : "Any"}
-          </Chip>
+          <FilterRow key={usd} single checked={filter.minUsd === usd} onClick={() => onChange({ ...filter, minUsd: usd })}
+            label={usd ? formatLocal(corridor, usd * rate) : "Any amount"} count={count((task) => task.rewardUsdt >= usd)} />
         ))}
-      </SheetGroup>
-      {hasMeta ? (
-        <SheetGroup label="Takes at most">
-          <Chip selected={filter.maxMinutes === null} onClick={() => onChange({ ...filter, maxMinutes: null })}>Any</Chip>
+      </FilterGroup>
+      {metas ? (
+        <FilterGroup label="Takes at most">
+          <FilterRow single checked={filter.maxMinutes === null} onClick={() => onChange({ ...filter, maxMinutes: null })}
+            label="Any time" count={tasks.length} />
           {MINUTES.map((minutes) => (
-            <Chip key={minutes} selected={filter.maxMinutes === minutes} onClick={() => onChange({ ...filter, maxMinutes: minutes })}>
-              {minutes} min
-            </Chip>
+            <FilterRow key={minutes} single checked={filter.maxMinutes === minutes}
+              onClick={() => onChange({ ...filter, maxMinutes: minutes })} label={`${minutes} min`}
+              count={count((_, meta) => Boolean(meta && meta.estMinutes <= minutes))} />
           ))}
-        </SheetGroup>
+        </FilterGroup>
       ) : null}
-    </Sheet>
+    </FilterMenu>
   );
 }
 
@@ -227,7 +213,6 @@ function EmptyFeed({ country }: { country?: string }) {
   return (
     <div className={css.empty}>
       <h2 className={css.h2}>No open tasks{country ? ` in ${country}` : ""} right now</h2>
-      <p>New tasks usually come in on weekdays during the day, local time. They go to whoever takes them first.</p>
       {profile?.telegramLinked ? <p>We’ll message you on Telegram when one matches.</p> : (
         <Link href="/app/profile" className={buttonClass("primary", "large")}>Notify me on Telegram</Link>
       )}
@@ -238,7 +223,7 @@ function EmptyFeed({ country }: { country?: string }) {
 function CardsSkeleton() {
   return (
     <div className={css.grid} aria-busy>
-      {[0, 1, 2].map((index) => <Skeleton key={index} height={164} radius={12} />)}
+      {[0, 1, 2, 3].map((index) => <Skeleton key={index} height={208} radius={12} />)}
     </div>
   );
 }
@@ -247,9 +232,7 @@ function CardsSkeleton() {
 function FeedSkeleton() {
   return (
     <div aria-busy>
-      <div className={css.strip}><Skeleton width={220} height={60} /></div>
-      <div className={css.head}><Skeleton width={200} height={28} /></div>
-      <div className={css.toolbar}><Skeleton width={300} height={36} /></div>
+      <div className={css.h1}><Skeleton width={220} height={36} /></div>
       <CardsSkeleton />
     </div>
   );
@@ -279,13 +262,5 @@ function Unsupported({ network }: { network: NetworkStatus }) {
       </p>
       <p>If you travel to one of them, open this page there and its tasks show up.</p>
     </div>
-  );
-}
-
-function FilterIcon() {
-  return (
-    <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" aria-hidden>
-      <path d="M4 7h16M7 12h10M10 17h4" />
-    </svg>
   );
 }

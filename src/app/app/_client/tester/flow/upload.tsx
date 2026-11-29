@@ -7,6 +7,7 @@ import { connectBrowserWallet } from "@/lib/firebase";
 import { getVerifiedSubmissionFields, MAX_VIDEO_BYTES, MAX_VIDEO_DURATION_SEC, MIN_VIDEO_DURATION_SEC, TESTER_VERIFICATION_HEADER, VIDEO_MIME_TYPES } from "@/lib/tester-verification";
 import { errorMessage, shortAddress, timeLeft } from "../../data/format";
 import { useTesterBackend, type TesterTask } from "../../data/tester-backend";
+import { IconBack } from "@/components/icons";
 import { buttonClass, cx, s } from "../../ui/ui";
 import css from "./flow.module.css";
 import { PREVIEW_INLINE_BYTES, SAMPLE_VIDEO, type HeldClaim, type LastRun, type PickedVideo, type VerifyResponse } from "./shared";
@@ -260,7 +261,7 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
       ) : (
         <div className={css.pick}>
           <label className={buttonClass("primary", "large", css.primary)}>Choose recording{fileInput}</label>
-          <span className={css.pickHint}>From your gallery or files. MP4, WebM or MOV, 3 to 60 seconds, up to 25 MB.</span>
+          <span className={css.pickHint}>3 to 60 seconds, up to 25 MB.</span>
           {backend.mode === "preview" ? (
             <button type="button" className={buttonClass("quiet", "small")} disabled={loadingSample} onClick={() => void loadSample()}>
               {loadingSample ? "Loading sample…" : "Use sample phone recording"}
@@ -271,7 +272,7 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
       {pickError ? <p className={css.error} role="alert">{pickError}</p> : null}
 
       <label className={css.field}>
-        <span className={css.fieldLabel}>What did you see? The client reads this.</span>
+        <span className={css.fieldLabel}>What did you see?</span>
         <textarea className={s.textarea} rows={3} value={notes} disabled={busy}
           placeholder="Pix QR code showed up after Pagar com Pix. A cookie bar covered the button at first."
           onChange={(event) => setNotes(event.target.value)} />
@@ -318,10 +319,10 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
           <div className={css.checking} role="status">
             <span className={css.indeterminate} aria-hidden><span /></span>
             <ul>{CHECKING.map((line) => <li key={line}>{line}</li>)}</ul>
-            <span>This can take up to a minute. Keep this page open.</span>
+            <span>Up to a minute. Keep this page open.</span>
           </div>
         ) : (
-          <button type="button" className={buttonClass("quiet", "small", css.back)} onClick={onBack}>← Back to the code</button>
+          <button type="button" className={buttonClass("quiet", "small", css.back)} onClick={onBack}><IconBack size={15} strokeWidth={2} />Back to the code</button>
         )}
       </div>
     </form>

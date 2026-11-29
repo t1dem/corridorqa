@@ -26,20 +26,6 @@
   margin: 0 auto;
 }
 
-.crumb {
-  justify-self: start;
-  display: inline-flex;
-  align-items: center;
-  min-height: 32px;
-  color: var(--ink-2);
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.crumb:hover {
-  color: var(--ink);
-}
-
 .missing {
   display: grid;
   justify-items: start;
@@ -150,35 +136,30 @@
   font-weight: 500;
 }
 
-.steps,
-.how {
+/* Numbers share one column as wide as the widest of them, so "10" lines up and the text sits right after. */
+.steps {
   display: grid;
-  gap: 10px;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px 12px;
   margin: 0;
   padding: 0;
   list-style: none;
   counter-reset: step;
 }
 
-.steps li,
-.how li {
+.steps li {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
-  gap: 10px;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   line-height: 1.45;
   counter-increment: step;
 }
 
-.steps li::before,
-.how li::before {
+.steps li::before {
   content: counter(step);
   color: var(--ink-3);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-}
-
-.how li {
-  color: var(--ink-2);
 }
 
 .needs {
@@ -273,51 +254,21 @@
 
 /* ---------- Record ---------- */
 
-.bigPair {
-  display: grid;
-  gap: 28px;
-}
-
 .big {
   display: grid;
   justify-items: start;
-  gap: 6px;
+  gap: 8px;
 }
 
 .timer {
+  color: var(--ink-2);
   font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 56px;
-  line-height: 1;
-  font-weight: 500;
-  letter-spacing: -0.04em;
+  font-size: 18px;
   font-variant-numeric: tabular-nums;
 }
 
 .timerLow {
   color: var(--attention);
-}
-
-.bigLabel {
-  color: var(--ink-2);
-  font-size: 14px;
-}
-
-.timeTrack {
-  position: relative;
-  width: 100%;
-  height: 3px;
-  margin-top: 6px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: var(--line);
-}
-
-.timeTrack > span {
-  position: absolute;
-  inset: 0;
-  background: var(--ink-2);
-  transform-origin: left;
-  transition: transform 1s linear;
 }
 
 .codeLine {
@@ -329,7 +280,7 @@
 
 .code {
   font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 34px;
+  font-size: 48px;
   line-height: 1.1;
   font-weight: 500;
   letter-spacing: 0.04em;
@@ -515,21 +466,71 @@
   gap: 10px;
 }
 
-.resultIcon {
-  display: grid;
-  margin-bottom: 4px;
+/* The recording on the left, in the phone's own proportions; the outcome on the right. */
+.flowResult {
+  max-width: 860px;
 }
 
-.result_paid .resultIcon { color: var(--money); }
+.resultPage {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  align-items: start;
+  gap: 64px;
+}
 
-.result_sending .resultIcon,
-.result_waiting .resultIcon { color: var(--ink-2); }
+/* The shared player, in the recording's own proportions so the picture lines up with its tile on Earnings. */
+.recording {
+  --frame-ratio: 720 / 1468;
+}
 
-.result_rejected .resultIcon,
-.result_failed .resultIcon { color: var(--bad); }
+/* The words arrive just after the recording has landed. */
+.resultPage .screen > * {
+  animation: resultIn 0.6s var(--ease) both;
+}
 
-.result .pay {
-  margin-top: 4px;
+.resultPage .screen > :nth-child(1) { animation-delay: 0.12s; }
+.resultPage .screen > :nth-child(2) { animation-delay: 0.18s; }
+.resultPage .screen > :nth-child(3) { animation-delay: 0.24s; }
+
+@keyframes resultIn {
+  from { opacity: 0; transform: translateY(10px); }
+}
+
+.result {
+  gap: 8px;
+}
+
+.resultState {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.result_waiting .resultState,
+.result_sending .resultState { color: var(--attention); }
+
+.result_paid .resultState { color: var(--money); }
+
+.result_rejected .resultState,
+.result_failed .resultState { color: var(--bad); }
+
+.resultPay {
+  margin: 2px 0 14px;
+  font-size: 68px;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* On a wide page the buttons are as wide as their words, side by side. */
+.resultAction {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.resultAction .primary {
+  width: auto;
 }
 
 .resultText {
@@ -537,6 +538,14 @@
   color: var(--ink-2);
   line-height: 1.5;
   overflow-wrap: anywhere;
+}
+
+/* A rejection's reason is the point of the page, so it reads in full ink, a size up. */
+.resultReason {
+  margin-top: 4px;
+  color: var(--ink);
+  font-size: 18px;
+  line-height: 1.45;
 }
 
 .txLink {
@@ -552,23 +561,11 @@
   color: var(--ink);
 }
 
-.checks summary {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
+.checksTitle {
+  margin: 0 0 12px;
   color: var(--ink-2);
   font-size: 14px;
-  cursor: pointer;
-}
-
-.checks summary:hover {
-  color: var(--ink);
-}
-
-.summary {
-  margin: 4px 0 12px;
-  color: var(--ink-2);
-  line-height: 1.5;
+  font-weight: 400;
 }
 
 .checkList {
@@ -630,16 +627,12 @@
     box-shadow: 0 -1px 0 var(--line);
   }
 
-  .crumb {
-    min-height: 44px;
-  }
-
-  .timer {
-    font-size: 52px;
-  }
-
   .code {
-    font-size: 30px;
+    font-size: 32px;
+  }
+
+  .copy {
+    min-height: 44px;
   }
 
   .inputRow input,
@@ -647,5 +640,39 @@
   .field textarea {
     min-height: 44px;
     font-size: 16px;
+  }
+}
+
+@media (max-width: 760px) {
+  .resultPage {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+
+  /* The outcome and its button first, then the recording, then what the agent checked. */
+  .resultPage .screen {
+    display: contents;
+  }
+
+  /* Wide enough for the controls' 44 px targets in one row. */
+  .recording {
+    order: 1;
+    width: min(100%, 300px);
+  }
+
+  .resultPage .checks {
+    order: 2;
+  }
+
+  .resultPay {
+    font-size: 52px;
+  }
+
+  .resultAction {
+    display: grid;
+  }
+
+  .resultAction .primary {
+    width: 100%;
   }
 }

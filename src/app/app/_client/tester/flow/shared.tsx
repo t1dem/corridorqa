@@ -4,7 +4,6 @@ import type { RecipientHygieneReport } from "@/lib/sybil-check";
 import type { TextilePreviewQuote } from "@/lib/textile-fx";
 import type { SubmitResult } from "../../data/tester-backend";
 
-export const CLAIM_MS = 20 * 60 * 1000;
 export const SAMPLE_VIDEO = "/preview/feira-boa-checkout.mp4";
 /** Preview keeps small videos as data URLs so the client side can still play them after a reload. */
 export const PREVIEW_INLINE_BYTES = 2 * 1024 * 1024;

@@ -8,7 +8,6 @@ import { useShellNetwork } from "../../data/pending";
 import { osLabel, useTaskMetas, useTesterProfile } from "../../data/product";
 import { useTesterBackend, type ClaimResult, type TesterTask } from "../../data/tester-backend";
 import { buttonClass, cx, useAction } from "../../ui/ui";
-import { KIND_LABEL } from "../task-card";
 import css from "./flow.module.css";
 import { unavailableReason } from "./flow";
 import { stepsOf, type TaskAccess } from "./shared";
@@ -27,7 +26,6 @@ export function ReviewStep({ task, now, access, onClaimed, timedOut }: {
   const open = (task.status === "open" || task.status === "claimed") && task.expiresAt > now;
   const facts = [
     meta ? `${meta.estMinutes} min` : null,
-    meta ? KIND_LABEL[meta.kind] : null,
     hostOf(task.targetUrl),
     open ? `${timeLeft(task.expiresAt, now)} left` : null,
   ].filter(Boolean);
@@ -36,14 +34,14 @@ export function ReviewStep({ task, now, access, onClaimed, timedOut }: {
     <div className={css.screen}>
       {timedOut ? (
         <p className={css.alert} role="alert">
-          Your 20 minutes ran out before a video was sent, so the task went back on the board.
+          Your 20 minutes ran out. The task is open again.
         </p>
       ) : null}
 
       <header className={css.head}>
         <div className={css.pay}>
           <span className={css.payLocal}>{formatLocal(task.corridor, task.rewardUsdt * rates[task.corridor])}</span>
-          <span className={css.paySub}>{formatUsd(task.rewardUsdt)} · {task.corridor}</span>
+          <span className={css.paySub}>{formatUsd(task.rewardUsdt)}</span>
         </div>
         <h1 className={css.title}>{task.title}</h1>
         <p className={css.facts}>{facts.join(" · ")}</p>
@@ -66,8 +64,8 @@ export function ReviewStep({ task, now, access, onClaimed, timedOut }: {
           <ClaimButton task={task} access={access} onClaimed={onClaimed} label="Take task" />
         )}
         <p className={css.rule}>
-          You get 20 minutes and a one-time code.{" "}
-          {task.payoutMode === "auto" ? "A clean video is paid on its own." : "You’re paid once the client approves."}
+          20 minutes to record.{" "}
+          {task.payoutMode === "auto" ? "Paid automatically." : "Paid when the client approves."}
         </p>
       </div>
     </div>
@@ -105,7 +103,6 @@ function Needs({ task }: { task: TesterTask }) {
   for (const method of required?.paymentMethods ?? []) {
     rows.push({ text: `A ${method} account to pay with`, met: profile ? profile.paymentMethods.includes(method) : undefined, miss: `${method} isn’t in your payment methods` });
   }
-  rows.push({ text: "A screen recording, 3 to 60 seconds" });
 
   return (
     <ul className={css.needs}>

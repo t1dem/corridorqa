@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNow } from "../../data/live-data";
 import type { ClaimAccess, ClaimResult, TesterTask } from "../../data/tester-backend";
-import { Skeleton } from "../../ui/ui";
+import { cx, Skeleton } from "../../ui/ui";
 import { RecordStep } from "./claim";
 import css from "./flow.module.css";
 import { ReviewStep } from "./overview";
@@ -32,6 +32,7 @@ const STEP_LABEL = ["Review", "Record", "Upload", "Result"] as const;
 
 /**
  * One screen per step, one main button per screen: Review → Record → Upload → Result.
+ * Result is where the steps end, so it drops the progress line and takes a wider page for the video.
  * The step comes from the data (a hold means Record, a sent video means Result); Upload is Record's second half,
  * so it is local state that resets with each hold.
  */
@@ -68,9 +69,9 @@ export function TesterFlow({ task, access, claimAccess, onClaimed, back }: {
   const token = claim && claimAccess?.claimId === claim._id ? claimAccess.claimAccessToken : undefined;
 
   return (
-    <div className={css.flow}>
+    <div className={cx(css.flow, step === 4 && css.flowResult)}>
       {back}
-      <Progress step={step} />
+      {step === 4 ? null : <Progress step={step} />}
       {claim && uploading ? (
         <UploadStep task={task} claim={claim} now={now} linkSecret={linkSecret} claimAccessToken={token}
           onBack={() => setUploading(false)} onDone={(run) => { setLastRun(run); setUploading(false); }} />

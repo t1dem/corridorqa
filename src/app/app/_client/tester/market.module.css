@@ -1,89 +1,19 @@
-/* Tester feed: this week's money at the top, then tasks as cards, the ones you can't take yet dimmed below. */
-
-.strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 20px 48px;
-  margin-bottom: 40px;
-  padding-bottom: 28px;
-  border-bottom: 1px solid var(--line);
-}
-
-.earned {
-  display: grid;
-  gap: 4px;
-}
-
-.earnedAmount {
-  color: var(--money);
-  font-size: 40px;
-  line-height: 1.05;
-  font-weight: 600;
-  letter-spacing: -0.025em;
-  font-variant-numeric: tabular-nums;
-}
-
-.earnedLabel {
-  color: var(--ink-2);
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
-}
-
-.level {
-  display: grid;
-  gap: 6px;
-  width: 340px;
-  padding: 8px 10px;
-  margin: -8px -10px;
-  border-radius: var(--radius-sm);
-  transition: background-color 0.15s var(--ease);
-}
-
-.level:hover {
-  background: var(--hover);
-}
-
-.levelName {
-  font-weight: 600;
-}
-
-.levelNext {
-  color: var(--ink-2);
-  font-size: 14px;
-}
-
-.levelBar {
-  position: relative;
-  height: 3px;
-  margin-top: 4px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: var(--line-strong);
-}
-
-.levelBar > span {
-  position: absolute;
-  inset: 0;
-  background: var(--ink);
-  transform-origin: left;
-}
-
-.head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 16px;
-}
+/* Tester feed: tasks you can take as cards with their steps; the ones you can't take yet as dimmed rows below. */
 
 .h1 {
-  font-size: 22px;
-  line-height: 1.25;
+  margin-bottom: 36px;
+  padding-top: 8px;
+  font-size: 32px;
+  line-height: 1.15;
   font-weight: 600;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
+}
+
+.where {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin-bottom: 32px;
 }
 
 .country {
@@ -91,32 +21,41 @@
 }
 
 .warn {
-  margin-bottom: 20px;
+  max-width: 560px;
   color: var(--attention);
   font-size: 14px;
 }
 
-.toolbar {
+.sectionHead {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 32px;
+  gap: 12px 24px;
+  min-height: 36px;
 }
 
-.filterButton {
+.notYetHead {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 4px;
+}
+
+.nextLevel {
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.tools {
+  display: flex;
+  align-items: center;
   gap: 8px;
-}
-
-.filterOn {
-  border-color: var(--ink);
 }
 
 .section {
   display: grid;
-  gap: 16px;
-  margin-bottom: 44px;
+  gap: 12px;
+  margin-bottom: 48px;
 }
 
 .h2 {
@@ -124,9 +63,16 @@
   font-weight: 600;
 }
 
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
 .grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
 
@@ -184,46 +130,11 @@
   margin-top: 8px;
 }
 
-@media (max-width: 1000px) {
-  .grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 760px) {
-  .strip {
-    display: grid;
-    gap: 20px;
+  .h1 {
     margin-bottom: 28px;
-    padding-bottom: 20px;
-  }
-
-  .earnedAmount {
-    font-size: 34px;
-  }
-
-  .level {
-    width: auto;
-  }
-
-  .toolbar {
-    flex-wrap: nowrap;
-    gap: 8px;
-    margin-bottom: 24px;
-  }
-
-  .toolbar > [role="radiogroup"] {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .toolbar > [role="radiogroup"] > button {
-    flex: 1;
-    padding: 0 8px;
-  }
-
-  .filterButton {
-    padding: 0 12px;
+    padding-top: 0;
+    font-size: 26px;
   }
 
   .grid {
@@ -231,8 +142,28 @@
     gap: 12px;
   }
 
+  .sectionHead {
+    display: grid;
+    justify-content: stretch;
+    gap: 10px;
+  }
+
+  .tools {
+    gap: 4px;
+  }
+
+  .tools > [role="radiogroup"] {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .tools > [role="radiogroup"] > button {
+    flex: 1;
+    padding: 0 8px;
+  }
+
   .section {
-    margin-bottom: 32px;
+    margin-bottom: 36px;
   }
 
   .country {

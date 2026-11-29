@@ -6,12 +6,11 @@ import { hostOf, timeLeft } from "../../data/format";
 import { useTesterBackend, type TesterTask } from "../../data/tester-backend";
 import { buttonClass, cx, useAction } from "../../ui/ui";
 import css from "./flow.module.css";
-import { Steps } from "./overview";
-import { CLAIM_MS, type HeldClaim } from "./shared";
+import { stepsOf, type HeldClaim } from "./shared";
 
 /**
- * Step 2: the timer and the code are the two things a tester looks back at mid-recording, so they are the
- * biggest type on the page. One main button opens the site; the video goes in on the next screen.
+ * Step 2: the code is what a tester looks back at mid-recording, so it is the biggest type on the page, with the
+ * time left under it. One main button opens the site; the video goes in on the next screen.
  */
 export function RecordStep({ task, claim, now, onUpload, onRelease, linkSecret, claimAccessToken }: {
   task: TesterTask;
@@ -39,38 +38,24 @@ export function RecordStep({ task, claim, now, onUpload, onRelease, linkSecret, 
     <div className={css.screen}>
       <h1 className={css.srOnly}>Record your screen: {task.title}</h1>
 
-      <div className={css.bigPair}>
-        <div className={css.big}>
-          <span className={cx(css.timer, low && css.timerLow)} role="timer" aria-live="off">{timeLeft(claim.expiresAt, now)}</span>
-          <span className={css.bigLabel}>left to send the video</span>
-          <span className={css.timeTrack} aria-hidden>
-            <span style={{ transform: `scaleX(${Math.min(1, Math.max(0, left / CLAIM_MS))})` }} />
-          </span>
-        </div>
-        <div className={css.big}>
-          <span className={css.codeLine}>
-            <span className={css.code}>{claim.nonce}</span>
-            <button type="button" className={buttonClass("secondary", "small", css.copy)}
-              onClick={() => void navigator.clipboard.writeText(claim.nonce).then(() => setCopied(true))}>
-              <IconCopy size={15} /> {copied ? "Copied" : "Copy"}
-            </button>
-          </span>
-          <span className={css.bigLabel}>your code: type it on the site so it shows in the video</span>
-        </div>
+      <div className={css.big}>
+        <span className={css.codeLine}>
+          <span className={css.code}>{claim.nonce}</span>
+          <button type="button" className={buttonClass("secondary", "small", css.copy)}
+            onClick={() => void navigator.clipboard.writeText(claim.nonce).then(() => setCopied(true))}>
+            <IconCopy size={15} /> {copied ? "Copied" : "Copy"}
+          </button>
+        </span>
+        <span className={cx(css.timer, low && css.timerLow)} role="timer" aria-live="off">{timeLeft(claim.expiresAt, now)} left</span>
       </div>
 
       <section className={css.block}>
-        <h2 className={css.blockTitle}>Record it like this</h2>
-        <ol className={css.how}>
-          <li>Start your phone’s screen recording.</li>
-          <li>Open {hostOf(task.targetUrl)} and type the code in any search box or field.</li>
-          <li>Do the steps, then stop the recording.</li>
+        <h2 className={css.blockTitle}>Record your screen</h2>
+        <ol className={css.steps}>
+          <li>Start screen recording on your phone</li>
+          <li>Open {hostOf(task.targetUrl)} and type the code into any field</li>
+          {stepsOf(task).map((line, index) => <li key={index}>{line}</li>)}
         </ol>
-      </section>
-
-      <section className={css.block}>
-        <h2 className={css.blockTitle}>Steps</h2>
-        <Steps task={task} />
       </section>
 
       <div className={cx(css.action, css.sticky)}>

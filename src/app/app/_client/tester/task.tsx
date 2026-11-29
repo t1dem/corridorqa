@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useTesterBackend } from "../data/tester-backend";
-import { buttonClass } from "../ui/ui";
+import { BackLink, buttonClass } from "../ui/ui";
 import { FlowSkeleton, TesterFlow } from "./flow/flow";
 import css from "./flow/flow.module.css";
 
-const back = <Link href="/app/tester" className={css.crumb}>← Tasks</Link>;
-
-export function TesterTaskScreen({ taskId }: { taskId: string }) {
+export function TesterTaskScreen({ taskId, from }: { taskId: string; from?: "earnings" }) {
+  const back = from === "earnings"
+    ? <BackLink href="/app/tester/work">Earnings</BackLink>
+    : <BackLink href="/app/tester">Tasks</BackLink>;
   const backend = useTesterBackend();
   const task = backend.useTaskById(taskId);
 
