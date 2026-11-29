@@ -106,7 +106,6 @@ function normalizeVideoMimeType(mimeType: string | undefined): string | null {
   return VIDEO_MIME_TYPES.has(base) ? base : null;
 }
 
-
 function decodeProofVideo(value: string | undefined, mimeType: string | null) {
   const maxBase64Length = 4 * Math.ceil(MAX_VIDEO_BYTES / 3);
   if (!value || value.length > maxBase64Length + 64) return null;
@@ -442,7 +441,7 @@ export async function verifyGeoQaSubmission(
     durationSeverity = "hard";
     durationDetail = "Declared duration is outside the allowed bounds.";
   } else if (Math.abs(containerDuration - duration) > 0.75) {
-    durationSeverity = "hard";
+    durationSeverity = "soft";
     durationDetail = `Declared duration ${duration}s does not match container duration ${containerDuration.toFixed(2)}s.`;
   } else {
     durationPassed = true;

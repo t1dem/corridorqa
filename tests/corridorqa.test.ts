@@ -280,8 +280,8 @@ describe("Fraud Checklist & Prompt-Injection Shield", () => {
     };
 
     const mismatch = await verifyGeoQaSubmission({ ...base, proofVideoDurationSec: 12 });
-    assert.equal(mismatch.decision, "REJECTED_FRAUD");
-    assert.equal(mismatch.checks.find((check) => check.id === "video_duration")?.severity, "hard");
+    assert.equal(mismatch.decision, "NEEDS_HUMAN_REVIEW");
+    assert.equal(mismatch.checks.find((check) => check.id === "video_duration")?.severity, "soft");
 
     const withinTolerance = await verifyGeoQaSubmission({ ...base, proofVideoDurationSec: 10.7 });
     assert.equal(withinTolerance.decision, "APPROVED");
