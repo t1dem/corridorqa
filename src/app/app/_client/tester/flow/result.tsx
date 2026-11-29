@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { isAddress } from "viem";
 import { IconExternal, IconFail, IconOk, IconWarn } from "@/components/icons";
-import { buildRipioOffRampUrl, celoscanTxUrl, CORRIDOR_TOKENS } from "@/lib/celo-config";
+import { buildCashOutUrl, celoscanTxUrl, CORRIDOR_TOKENS } from "@/lib/celo-config";
 import { checkLabel, hostOf, shortAddress, shortDate } from "../../data/format";
 import { useCorridorRates } from "../../data/live-data";
 import { formatLocal } from "../../data/money";
@@ -69,9 +69,8 @@ export function ResultStep({ task, lastRun, access, onClaimed }: {
   const payout = task.payout;
   const quote = lastRun?.verification.fxPreview?.buyAmountHuman;
   const amount = payout?.localAmount ?? (quote ? Number(quote.replace(/,/g, "")) : task.rewardUsdt * rates[task.corridor]);
-  const ripio = payout?.ripioUrl ?? lastRun?.verification.ripioUrl ?? (CORRIDOR_TOKENS[task.corridor].ripioSupported
-    && isAddress(submission.testerWallet)
-    ? buildRipioOffRampUrl({ corridor: task.corridor, humanAmount: amount.toFixed(2), recipientAddress: submission.testerWallet })
+  const cashOutUrl = payout?.ripioUrl ?? lastRun?.verification.ripioUrl ?? (isAddress(submission.testerWallet)
+    ? buildCashOutUrl({ corridor: task.corridor, humanAmount: amount.toFixed(2), recipientAddress: submission.testerWallet })
     : null);
   const canRetry = outcome === "rejected" && task.status === "open";
   // A tester only needs the checks that didn't pass: what to fix next time, or what the client is going to look at.
@@ -79,7 +78,9 @@ export function ResultStep({ task, lastRun, access, onClaimed }: {
   const lead = outcome === "rejected" ? leadFailure(task) : undefined;
   const flagged = outcome === "rejected" || (outcome === "waiting" && submission.verdictStatus !== "approved")
     ? submission.verdictChecks.filter((check) => !check.passed && check !== lead) : [];
-  const cashOut = outcome === "paid" && ripio;
+  const cashOut = outcome === "paid" && cashOutUrl
+    ? { ...CORRIDOR_TOKENS[task.corridor].cashOut, url: cashOutUrl }
+    : null;
   const more = <Link href="/app/tester" className={buttonClass(cashOut || canRetry ? "quiet" : "primary", "large", css.primary)}>Find more tasks</Link>;
 
   let text: string;
@@ -126,13 +127,14 @@ export function ResultStep({ task, lastRun, access, onClaimed }: {
 
         <div className={cx(css.action, css.resultAction)}>
           {cashOut ? (
-            <a className={buttonClass("primary", "large", css.primary)} href={ripio} target="_blank" rel="noreferrer">
-              Cash out on Ripio <IconExternal size={16} />
+            <a className={buttonClass("primary", "large", css.primary)} href={cashOut.url} target="_blank" rel="noreferrer">
+              Cash out on {cashOut.provider} <IconExternal size={16} />
             </a>
           ) : null}
           {canRetry ? <ClaimButton task={task} access={access} onClaimed={onClaimed} label="Try again" /> : null}
           {more}
         </div>
+        {cashOut?.note ? <p className={css.facts}>{cashOut.note}</p> : null}
 
         {flagged.length ? (
           <section className={css.checks}>

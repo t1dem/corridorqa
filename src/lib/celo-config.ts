@@ -25,6 +25,13 @@ export const DEFAULT_WEEKLY_CAP_USDT_RAW = 10_000_000n;
 
 export type CorridorSymbol = "wBRL" | "cNGN" | "IDRX" | "wCOP" | "wARS";
 
+export interface CorridorCashOut {
+  provider: string;
+  url?: string;
+  buildUrl?: (params: { humanAmount: string; recipientAddress: Address }) => string | null;
+  note?: string;
+}
+
 export interface CorridorToken {
   symbol: CorridorSymbol;
   name: string;
@@ -37,6 +44,14 @@ export interface CorridorToken {
   defaultRecommended: boolean;
   ripioSupported: boolean;
   ripioTokenParam?: string;
+  cashOut: CorridorCashOut;
+}
+
+function ripioCashOut(corridor: CorridorSymbol): CorridorCashOut {
+  return {
+    provider: "Ripio",
+    buildUrl: ({ humanAmount, recipientAddress }) => buildRipioOffRampUrl({ corridor, humanAmount, recipientAddress }),
+  };
 }
 
 /**
@@ -57,6 +72,7 @@ export const CORRIDOR_TOKENS: Record<CorridorSymbol, CorridorToken> = {
     defaultRecommended: true,
     ripioSupported: true,
     ripioTokenParam: "WBRL",
+    cashOut: ripioCashOut("wBRL"),
   },
   cNGN: {
     symbol: "cNGN",
@@ -69,6 +85,11 @@ export const CORRIDOR_TOKENS: Record<CorridorSymbol, CorridorToken> = {
     tickerId: "USDT_NGN",
     defaultRecommended: true,
     ripioSupported: false,
+    cashOut: {
+      provider: "cNGN",
+      url: "https://app.cngn.co/",
+      note: "Redeem to a Nigerian bank account with a verified cNGN account.",
+    },
   },
   IDRX: {
     symbol: "IDRX",
@@ -81,6 +102,11 @@ export const CORRIDOR_TOKENS: Record<CorridorSymbol, CorridorToken> = {
     tickerId: "USDT_IDR",
     defaultRecommended: true,
     ripioSupported: false,
+    cashOut: {
+      provider: "IDRX",
+      url: "https://home.idrx.co/",
+      note: "Minimum redeem Rp20,000. Verified IDRX account required.",
+    },
   },
   wCOP: {
     symbol: "wCOP",
@@ -94,6 +120,7 @@ export const CORRIDOR_TOKENS: Record<CorridorSymbol, CorridorToken> = {
     defaultRecommended: true,
     ripioSupported: true,
     ripioTokenParam: "WCOP",
+    cashOut: ripioCashOut("wCOP"),
   },
   wARS: {
     symbol: "wARS",
@@ -107,6 +134,7 @@ export const CORRIDOR_TOKENS: Record<CorridorSymbol, CorridorToken> = {
     defaultRecommended: false, // Opt-in only by tester preference
     ripioSupported: true,
     ripioTokenParam: "WARS",
+    cashOut: ripioCashOut("wARS"),
   },
 };
 
@@ -162,6 +190,16 @@ export function buildRipioOffRampUrl(params: {
     address: params.recipientAddress,
   });
   return `https://ramp.ripio.com/?${qs.toString()}`;
+}
+
+export function buildCashOutUrl(params: {
+  corridor: CorridorSymbol;
+  humanAmount: string;
+  recipientAddress: Address;
+}): string | null {
+  const cashOut = CORRIDOR_TOKENS[params.corridor].cashOut;
+  if (cashOut.url) return cashOut.url;
+  return cashOut.buildUrl?.({ humanAmount: params.humanAmount, recipientAddress: params.recipientAddress }) ?? null;
 }
 
 export function celoscanTxUrl(txHash: string): string {
