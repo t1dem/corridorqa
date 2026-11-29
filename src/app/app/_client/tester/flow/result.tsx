@@ -110,7 +110,9 @@ export function ResultStep({ task, lastRun, access, onClaimed }: {
         <header className={cx(css.result, css[`result_${outcome}`])}>
           <p className={css.resultState}>{TITLE[outcome]}</p>
           {outcome !== "rejected" ? (
-            <span className={cx(css.resultPay, outcome === "paid" && css.earned)}>{formatLocal(task.corridor, amount)}</span>
+            <span className={cx(css.resultPay, outcome === "paid" && css.earned)}>
+              {outcome === "paid" ? "" : "≈ "}{formatLocal(task.corridor, amount)}
+            </span>
           ) : null}
           <h1 className={css.stepTitle}>{task.title}</h1>
           <p className={cx(css.resultText, outcome === "rejected" && css.resultReason)}>{text}</p>
