@@ -348,7 +348,8 @@ function CheckActions({ task, now, submissions, lead }: {
   const backend = useBackend();
   const action = useAction();
   const [confirming, setConfirming] = useState(false);
-  const holdActive = task.activeClaim?.status === "held" && task.activeClaim.expiresAt > now;
+  const holdActive = task.activeClaim?.status === "held"
+    && (task.activeClaim.expiresAt > now || (task.activeClaim.submissionGraceExpiresAt ?? 0) > now);
   const awaitingReview = task.status === "in_review" && submissions?.some((submission) => !submission.reviewDecision) === true;
   const canCancel = (task.status === "open" || task.status === "claimed") && !holdActive && !awaitingReview;
   const canReopen = task.status === "cancelled" || task.status === "expired";

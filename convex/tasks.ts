@@ -32,8 +32,8 @@ function taskExpiry(now: number, requested?: number) {
 async function getActiveClaim(ctx: QueryCtx, task: Doc<"tasks">) {
   const claim = task.activeClaimId ? await ctx.db.get("claims", task.activeClaimId) : null;
   if (!claim) return null;
-  const { _id, _creationTime, taskId, testerId, nonce, status, expiresAt, createdAt } = claim;
-  return { _id, _creationTime, taskId, testerId, nonce, status, expiresAt, createdAt };
+  const { _id, _creationTime, taskId, testerId, nonce, status, expiresAt, createdAt, submissionGraceExpiresAt } = claim;
+  return { _id, _creationTime, taskId, testerId, nonce, status, expiresAt, createdAt, submissionGraceExpiresAt };
 }
 
 function getTaskSubmissions(ctx: QueryCtx, taskId: Id<"tasks">) {
@@ -182,7 +182,7 @@ export const cancel = mutation({
     if (task.status === "cancelled") return;
     const now = Date.now();
     const claim = await getActiveClaim(ctx, task);
-    if (claim?.status === "held" && claim.expiresAt > now) {
+    if (claim?.status === "held" && (claim.expiresAt > now || (claim.submissionGraceExpiresAt ?? 0) > now)) {
       throw new ConvexError("A tester is working on this check. You can cancel after the hold ends.");
     }
     if (task.status === "in_review" && (await getTaskSubmissions(ctx, taskId)).some((submission) => !submission.reviewDecision)) {

@@ -36,7 +36,9 @@ export const claimTask = mutation({
     const now = Date.now();
     if (task.expiresAt <= now) throw new ConvexError("This task has expired.");
     const previous = task.activeClaimId ? await ctx.db.get("claims", task.activeClaimId) : null;
-    if (task.status === "claimed" && previous?.status === "held" && previous.expiresAt <= now) {
+    // A tester who started sending keeps the task through the submission grace, even after the hold ends.
+    if (task.status === "claimed" && previous?.status === "held" && previous.expiresAt <= now &&
+      (previous.submissionGraceExpiresAt ?? 0) <= now) {
       // A late scheduler invocation must not prevent a new claim after this hold.
       await ctx.db.patch("claims", previous._id, { status: "expired" });
     } else if (task.status !== "open") {

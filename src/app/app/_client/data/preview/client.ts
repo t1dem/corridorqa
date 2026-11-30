@@ -51,8 +51,8 @@ function requireOwnedTask(state: PreviewState, taskId: Id<"tasks">) {
 function ownerClaim(state: PreviewState, task: Doc<"tasks">) {
   const claim = state.claims.find((entry) => entry._id === task.activeClaimId);
   if (!claim) return null;
-  const { _id, _creationTime, taskId, testerId, nonce, status, expiresAt, createdAt } = claim;
-  return { _id, _creationTime, taskId, testerId, nonce, status, expiresAt, createdAt };
+  const { _id, _creationTime, taskId, testerId, nonce, status, expiresAt, createdAt, submissionGraceExpiresAt } = claim;
+  return { _id, _creationTime, taskId, testerId, nonce, status, expiresAt, createdAt, submissionGraceExpiresAt };
 }
 
 function summarize(state: PreviewState, task: Doc<"tasks">): TaskSummary {
@@ -272,7 +272,7 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
       const task = requireOwnedTask(state, taskId);
       if (task.status === "cancelled") return;
       const claim = state.claims.find((entry) => entry._id === task.activeClaimId);
-      if (claim?.status === "held" && claim.expiresAt > Date.now()) {
+      if (claim?.status === "held" && (claim.expiresAt > Date.now() || (claim.submissionGraceExpiresAt ?? 0) > Date.now())) {
         throw new ConvexError("A tester is working on this check. You can cancel after the hold ends.");
       }
       if (task.status === "in_review" && state.submissions.some((submission) => submission.taskId === taskId && !submission.reviewDecision)) {
