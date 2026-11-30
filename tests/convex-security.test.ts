@@ -144,20 +144,20 @@ test("claim activity ends at the earlier task or claim deadline and requires the
 
 test("weekly budget includes old settling payouts and recent payments and releases failed payouts", async () => {
   const payouts = [
-    { ownerId, status: "settling", updatedAt: now - 2 * WEEK_MS, rewardUsdt: 1.125 },
-    { ownerId, status: "paid", updatedAt: now, rewardUsdt: 1.375 },
-    { ownerId, status: "paid", updatedAt: now - 2 * WEEK_MS, rewardUsdt: 2 },
-    { ownerId, status: "failed", updatedAt: now, rewardUsdt: 2 },
+    { _id: "settling", ownerId, status: "settling", updatedAt: now - 2 * WEEK_MS, rewardUsdt: 1.125 },
+    { _id: "paid", ownerId, status: "paid", updatedAt: now, rewardUsdt: 1.375 },
+    { _id: "older-paid", ownerId, status: "paid", updatedAt: now - 2 * WEEK_MS, rewardUsdt: 2 },
+    { _id: "failed", ownerId, status: "failed", updatedAt: now, rewardUsdt: 2 },
   ] as const;
   type Payout = typeof payouts[number];
   type Range = {
     eq<Column extends keyof Payout>(field: Column, value: Payout[Column]): Range;
     gte(field: "updatedAt", value: number): Range;
+    gt(field: "sendStartedAt" | "callsId" | "txHash", value: "" | undefined): Range;
   };
   const db = {
     query: () => ({
       withIndex(index: string, apply: (range: Range) => unknown) {
-        assert.equal(index, "by_owner_status_updatedAt");
         let matching: readonly Payout[] = payouts;
         const conditions: Range = {
           eq<Column extends keyof Payout>(field: Column, value: Payout[Column]) {
@@ -166,6 +166,11 @@ test("weekly budget includes old settling payouts and recent payments and releas
           },
           gte(field: "updatedAt", value: number) {
             matching = matching.filter((payout) => payout[field] >= value);
+            return conditions;
+          },
+          gt(field, _value) {
+            assert.equal(index, `by_owner_status_${field}`);
+            matching = [];
             return conditions;
           },
         };

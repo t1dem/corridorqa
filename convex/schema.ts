@@ -243,10 +243,12 @@ export default defineSchema({
     firmTakerPaysRaw: v.optional(v.string()),
     textileOrderDeadlineMs: v.optional(v.number()),
     sendBlockNumber: v.optional(v.number()),
+    sendTreasury: v.optional(v.string()),
     priorSends: v.optional(v.array(v.object({
       sendStartedAt: v.optional(v.number()),
       callsId: v.optional(v.string()),
       txHash: v.optional(v.string()),
+      sendTreasury: v.optional(v.string()),
       markedUnsentAt: v.number(),
     }))),
     ripioUrl: v.optional(v.string()),
@@ -263,6 +265,10 @@ export default defineSchema({
     .index("by_tester_status_updatedAt", ["testerId", "status", "updatedAt"])
     .index("by_owner_createdAt", ["ownerId", "createdAt"])
     .index("by_owner_status_updatedAt", ["ownerId", "status", "updatedAt"])
+    .index("by_owner_status_sendStartedAt", ["ownerId", "status", "sendStartedAt"])
+    .index("by_owner_status_callsId", ["ownerId", "status", "callsId"])
+    .index("by_owner_status_txHash", ["ownerId", "status", "txHash"])
+    .index("by_status_txHash", ["status", "txHash"])
     .index("by_status_updatedAt", ["status", "updatedAt"]),
 
   evidenceLimits: defineTable({

@@ -1,5 +1,6 @@
 import { ConvexError, v } from "convex/values";
-import { CORRIDOR_TOKENS } from "../src/lib/celo-config";
+import { isAddress, zeroAddress } from "viem";
+import { CORRIDOR_TOKENS, isTransactionHash } from "../src/lib/celo-config";
 import { INSUFFICIENT_BALANCE, rewardToUnits } from "../src/lib/ledger-money";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -7,7 +8,7 @@ import { internalMutation, internalQuery, mutation, query, type MutationCtx } fr
 import { requireOwnedTask, requireUser } from "./lib/auth";
 import { finishTaskReserve, reserveTaskReward, tryReserveTaskReward } from "./lib/ledger";
 import {
-  checkTaskPolicy, committedPayoutUnits, findWalletPolicy, fitsWeeklyCap, requireWalletPolicy, taskPolicyViolation, WEEK_MS,
+  checkTaskPolicy, committedPayoutUnits, findWalletPolicy, fitsWeeklyCap, hasSendEvidence, requireWalletPolicy, taskPolicyViolation, WEEK_MS,
 } from "./lib/policy";
 import { scheduleTelegram, telegramReason } from "./lib/telegram";
 import { changeTesterStats } from "./lib/testerStats";
@@ -16,6 +17,8 @@ const SETTLEMENT_TIMEOUT_MS = 12 * 60_000;
 export const SETTLEMENT_QUEUE_DELAY_MS = 15_000;
 export const MAX_SETTLEMENT_QUEUE_STEPS = 40;
 const MANUAL_CHECK = "The payout may have been sent. Check it manually before making another payment.";
+export const EXPIRED_QUOTE = "The Textile firm quote expired before submission. You can retry this payout.";
+const RECONCILE_DELAYS_MS = [30_000, 120_000, 300_000, 900_000] as const;
 
 const attemptArgs = { payoutId: v.id("payouts"), attempt: v.number() };
 
@@ -25,8 +28,22 @@ export async function scheduleSettlement(ctx: MutationCtx, payoutId: Id<"payouts
   await ctx.scheduler.runAfter(SETTLEMENT_TIMEOUT_MS, internal.payouts.expireAttempt, { payoutId, attempt });
 }
 
-function mayHaveSent(payout: Doc<"payouts">) {
-  return payout.sendStartedAt !== undefined || Boolean(payout.callsId || payout.txHash);
+export function reconcileRetryDelay(step: number): number | undefined {
+  return RECONCILE_DELAYS_MS[Math.max(0, Math.floor(step))];
+}
+
+function reconciliationDetails(payout: Doc<"payouts">) {
+  const { sendTreasury, firmBuyAmountRaw, firmTakerPaysRaw, textileOrderDeadlineMs, sendBlockNumber } = payout;
+  // Old rows lack the original treasury and the finalized block anchor.
+  return payout.attempt !== undefined && payout.sendStartedAt !== undefined &&
+    sendTreasury !== undefined && isAddress(sendTreasury) && sendTreasury !== zeroAddress &&
+    firmBuyAmountRaw !== undefined && firmTakerPaysRaw !== undefined &&
+    textileOrderDeadlineMs !== undefined && Number.isSafeInteger(textileOrderDeadlineMs) && textileOrderDeadlineMs > 0 &&
+    sendBlockNumber !== undefined && Number.isSafeInteger(sendBlockNumber) && sendBlockNumber >= 0 &&
+    (!payout.txHash || isTransactionHash(payout.txHash)) &&
+    isAddress(payout.recipientWallet.toLowerCase())
+    ? { sendTreasury, firmBuyAmountRaw, firmTakerPaysRaw, textileOrderDeadlineMs, sendBlockNumber }
+    : null;
 }
 
 async function failAttempt(
@@ -35,16 +52,19 @@ async function failAttempt(
   reason: string,
   relay?: { callsId?: string; txHash?: string },
 ) {
-  const sentEvidence = mayHaveSent(payout) || Boolean(relay?.callsId || relay?.txHash);
+  const sentEvidence = hasSendEvidence(payout) || Boolean(relay?.callsId || relay?.txHash);
   const failureReason = sentEvidence ? MANUAL_CHECK : reason;
   const newlyFailed = payout.status !== "failed";
+  const relayMatches = !payout.callsId || payout.callsId === relay?.callsId;
   await ctx.db.patch("payouts", payout._id, {
     status: "failed", failureReason, error: failureReason, updatedAt: Date.now(),
-    callsId: relay?.callsId ?? payout.callsId,
-    txHash: relay?.txHash ?? payout.txHash,
+    callsId: payout.callsId ?? relay?.callsId,
+    txHash: payout.txHash ?? (relayMatches ? relay?.txHash?.toLowerCase() : undefined),
   });
-  if (sentEvidence) {
-    await ctx.scheduler.runAfter(30_000, internal.payoutSettlement.reconcile, { payoutId: payout._id, step: 0 });
+  if (sentEvidence && reconciliationDetails(payout)) {
+    await ctx.scheduler.runAfter(RECONCILE_DELAYS_MS[0], internal.payoutSettlement.reconcile, {
+      payoutId: payout._id, attempt: payout.attempt, step: 0,
+    });
   }
   if (newlyFailed) {
     await scheduleTelegram(ctx, {
@@ -97,8 +117,9 @@ export const retry = mutation({
     if (payout.status !== "failed" || task.status !== "in_review") {
       throw new ConvexError("This payout is unavailable for retry.");
     }
-    if (mayHaveSent(payout)) {
-      await ctx.scheduler.runAfter(0, internal.payoutSettlement.reconcile, { payoutId, step: 0 });
+    if (hasSendEvidence(payout)) {
+      if (!reconciliationDetails(payout)) throw new ConvexError(MANUAL_CHECK);
+      await ctx.scheduler.runAfter(0, internal.payoutSettlement.reconcile, { payoutId, attempt: payout.attempt, step: 0 });
       return;
     }
     const policy = await requireWalletPolicy(ctx, user._id);
@@ -128,7 +149,7 @@ export const cancelFailed = mutation({
     if (payout.status !== "failed" || task.status !== "in_review") {
       throw new ConvexError("This payout cannot be cancelled.");
     }
-    if (mayHaveSent(payout)) throw new ConvexError(MANUAL_CHECK);
+    if (hasSendEvidence(payout)) throw new ConvexError(MANUAL_CHECK);
 
     const submission = await ctx.db.get("submissions", payout.submissionId);
     if (!submission || submission.taskId !== task._id || submission.claimId !== task.activeClaimId ||
@@ -161,7 +182,7 @@ export const startAttempt = internalMutation({
   handler: async (ctx, { payoutId, attempt }): Promise<boolean> => {
     const payout = await ctx.db.get("payouts", payoutId);
     if (payout?.status !== "settling" || payout.attempt !== attempt ||
-        payout.attemptStartedAt !== undefined || mayHaveSent(payout)) return false;
+        payout.attemptStartedAt !== undefined || hasSendEvidence(payout)) return false;
     const task = await ctx.db.get("tasks", payout.taskId);
     if (!task || task.ownerId !== payout.ownerId || task.status !== "in_review" || task.rewardUsdt !== payout.rewardUsdt) {
       await failAttempt(ctx, payout, "The task is unavailable for payout.");
@@ -196,15 +217,16 @@ export const startAttempt = internalMutation({
 export const startSend = internalMutation({
   args: {
     ...attemptArgs,
-    firmBuyAmountRaw: v.optional(v.string()),
-    firmTakerPaysRaw: v.optional(v.string()),
-    textileOrderDeadlineMs: v.optional(v.number()),
-    sendBlockNumber: v.optional(v.number()),
+    firmBuyAmountRaw: v.string(),
+    firmTakerPaysRaw: v.string(),
+    textileOrderDeadlineMs: v.number(),
+    sendBlockNumber: v.number(),
+    sendTreasury: v.string(),
   },
-  handler: async (ctx, { payoutId, attempt, firmBuyAmountRaw, firmTakerPaysRaw, textileOrderDeadlineMs, sendBlockNumber }): Promise<boolean> => {
+  handler: async (ctx, { payoutId, attempt, ...send }): Promise<boolean> => {
     const payout = await ctx.db.get("payouts", payoutId);
     if (payout?.status !== "settling" || payout.attempt !== attempt ||
-        payout.attemptStartedAt === undefined || mayHaveSent(payout)) return false;
+        payout.attemptStartedAt === undefined || hasSendEvidence(payout)) return false;
 
     const now = Date.now();
     const [task, policy, committed] = await Promise.all([
@@ -235,14 +257,23 @@ export const startSend = internalMutation({
       await failAttempt(ctx, payout, INSUFFICIENT_BALANCE);
       return false;
     }
-    await ctx.db.patch("payouts", payoutId, {
-      sendStartedAt: now,
-      ...(firmBuyAmountRaw === undefined ? {} : { firmBuyAmountRaw }),
-      ...(firmTakerPaysRaw === undefined ? {} : { firmTakerPaysRaw }),
-      ...(textileOrderDeadlineMs === undefined ? {} : { textileOrderDeadlineMs }),
-      ...(sendBlockNumber === undefined ? {} : { sendBlockNumber }),
-    });
+    await ctx.db.patch("payouts", payoutId, { ...send, sendStartedAt: now });
     return true;
+  },
+});
+
+export const finishQuoteExpiredBeforeBroadcast = internalMutation({
+  args: attemptArgs,
+  handler: async (ctx, { payoutId, attempt }) => {
+    const payout = await ctx.db.get("payouts", payoutId);
+    if (!payout || payout.attempt !== attempt || payout.status === "paid" ||
+        payout.sendStartedAt === undefined || payout.callsId || payout.txHash) return;
+    // Only the sending action can take this path, before it calls execute.
+    await ctx.db.patch("payouts", payoutId, {
+      sendStartedAt: undefined, firmBuyAmountRaw: undefined, firmTakerPaysRaw: undefined,
+      textileOrderDeadlineMs: undefined, sendBlockNumber: undefined, sendTreasury: undefined,
+    });
+    await failAttempt(ctx, { ...payout, sendStartedAt: undefined }, EXPIRED_QUOTE);
   },
 });
 
@@ -250,16 +281,23 @@ export const recordRelayResult = internalMutation({
   args: { ...attemptArgs, callsId: v.string(), txHash: v.optional(v.string()) },
   handler: async (ctx, { payoutId, attempt, callsId, txHash }) => {
     const payout = await ctx.db.get("payouts", payoutId);
-    if (!payout || payout.attempt !== attempt || payout.sendStartedAt === undefined || payout.status === "paid") return;
-    await ctx.db.patch("payouts", payoutId, { callsId, txHash: txHash ?? payout.txHash });
+    const hash = txHash?.toLowerCase();
+    if (!payout || payout.attempt !== attempt || payout.sendStartedAt === undefined || payout.status === "paid" ||
+        !callsId || (payout.callsId && payout.callsId !== callsId) ||
+        (hash !== undefined && (!isTransactionHash(hash) || (payout.txHash && payout.txHash.toLowerCase() !== hash)))) return false;
+    await ctx.db.patch("payouts", payoutId, { callsId, txHash: hash ?? payout.txHash });
+    return true;
   },
 });
 
 export const getForReconciliation = internalQuery({
-  args: { payoutId: v.id("payouts") },
-  handler: async (ctx, { payoutId }) => {
+  args: { payoutId: v.id("payouts"), attempt: v.optional(v.number()) },
+  handler: async (ctx, { payoutId, attempt }) => {
     const payout = await ctx.db.get("payouts", payoutId);
-    return payout && payout.status !== "paid" && mayHaveSent(payout) ? payout : null;
+    if (payout?.status !== "failed" || payout.attempt === undefined ||
+        (attempt !== undefined && payout.attempt !== attempt)) return null;
+    const send = reconciliationDetails(payout);
+    return send ? { ...payout, ...send, attempt: payout.attempt } : null;
   },
 });
 
@@ -276,11 +314,19 @@ export const finishPaid = internalMutation({
   },
   handler: async (ctx, { payoutId, attempt, ...result }) => {
     const payout = await ctx.db.get("payouts", payoutId);
-    if (!payout || payout.attempt !== attempt || payout.sendStartedAt === undefined || payout.status === "paid") return;
+    const txHash = result.txHash.toLowerCase();
+    if (!payout || payout.attempt !== attempt || payout.sendStartedAt === undefined ||
+        !isTransactionHash(txHash) || payout.txHash?.toLowerCase() !== txHash) return false;
+    if (payout.status === "paid") return true;
+    // The paid row claims the relay receipt in the same transaction that spends the reservation.
+    const claimed = await ctx.db.query("payouts")
+      .withIndex("by_status_txHash", (q) => q.eq("status", "paid").eq("txHash", txHash))
+      .first();
+    if (claimed) return false;
     const task = await ctx.db.get("tasks", payout.taskId);
     if (!task) throw new Error("The paid payout is missing its task.");
     // A pre-ledger attempt already sent on-chain may finish without a reservation.
-    await finishTaskReserve(ctx, task, "spend", result.txHash);
+    await finishTaskReserve(ctx, task, "spend", txHash);
     const now = Date.now();
     const submission = await ctx.db.get("submissions", payout.submissionId);
     await changeTesterStats(ctx, submission?.testerId, {
@@ -288,7 +334,7 @@ export const finishPaid = internalMutation({
       pendingUnits: -rewardToUnits(task.rewardUsdt),
     });
     await ctx.db.patch("payouts", payoutId, {
-      ...result, testerId: submission?.testerId, status: "paid", failureReason: undefined, error: undefined, updatedAt: now,
+      ...result, txHash, testerId: submission?.testerId, status: "paid", failureReason: undefined, error: undefined, updatedAt: now,
     });
     await ctx.db.patch("tasks", payout.taskId, { status: "paid", updatedAt: now });
     if (submission?.testerId) {
@@ -298,25 +344,28 @@ export const finishPaid = internalMutation({
         userId: submission.testerId,
         role: "tester",
         text: `Payment sent: ${amount} ${fiatCode}.`,
-        txHash: result.txHash,
+        txHash,
         path: "/app/tester/work",
       });
     }
+    return true;
   },
 });
 
 export const markReconciledUnsent = internalMutation({
-  args: { payoutId: v.id("payouts"), attempt: v.number() },
-  handler: async (ctx, { payoutId, attempt }) => {
+  args: { ...attemptArgs, callsId: v.optional(v.string()), txHash: v.optional(v.string()) },
+  handler: async (ctx, { payoutId, attempt, callsId, txHash }) => {
     const payout = await ctx.db.get("payouts", payoutId);
-    // A late reconcile of an older attempt must not wipe the send markers of a newer one.
-    if (!payout || payout.attempt !== attempt || payout.status === "paid" || !mayHaveSent(payout)) return false;
+    // Reconcile can only clear the markers that its scan actually checked.
+    if (payout?.status !== "failed" || payout.attempt !== attempt || !reconciliationDetails(payout) ||
+        payout.callsId !== callsId || payout.txHash !== txHash) return false;
     const now = Date.now();
     const reason = "The payment was not sent. You can retry this payout.";
     const priorSend = {
       ...(payout.sendStartedAt === undefined ? {} : { sendStartedAt: payout.sendStartedAt }),
       ...(payout.callsId === undefined ? {} : { callsId: payout.callsId }),
       ...(payout.txHash === undefined ? {} : { txHash: payout.txHash }),
+      sendTreasury: payout.sendTreasury,
       markedUnsentAt: now,
     };
     await ctx.db.patch("payouts", payoutId, {
@@ -328,6 +377,7 @@ export const markReconciledUnsent = internalMutation({
       firmTakerPaysRaw: undefined,
       textileOrderDeadlineMs: undefined,
       sendBlockNumber: undefined,
+      sendTreasury: undefined,
       status: "failed",
       failureReason: reason,
       error: reason,
@@ -342,7 +392,7 @@ export const finishFailed = internalMutation({
   handler: async (ctx, { payoutId, attempt, reason, ...relay }) => {
     const payout = await ctx.db.get("payouts", payoutId);
     if (!payout || payout.attempt !== attempt || payout.status === "paid") return;
-    if (payout.status === "failed" && !mayHaveSent(payout)) return;
+    if (payout.status === "failed" && !hasSendEvidence(payout)) return;
     await failAttempt(ctx, payout, reason, relay);
   },
 });

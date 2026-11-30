@@ -77,6 +77,20 @@ test("weekly cap failure names the shared payout budget and its reset", () => {
   );
 });
 
+test("a payout greater than the weekly cap gets no reset guidance", () => {
+  const result = evaluatePolicyPreFlight({
+    amountUsdtRaw: 1_500_000n,
+    recipient: "0x2222222222222222222222222222222222222222",
+    corridor: "wBRL",
+    policy: {
+      maxPerMissionUsdtRaw: 2_000_000n, weeklyCapUsdtRaw: 1_000_000n, spentThisWeekUsdtRaw: 0n,
+      allowedCorridors: ["wBRL"], treasuryAddress: "0x1111111111111111111111111111111111111111", revoked: false,
+    },
+  });
+  assert.equal(result.code, "EXCEEDS_WEEKLY_CAP");
+  assert.equal(result.reason, "The shared weekly payout cap is below this payout amount.");
+});
+
 test("stale account spend is zero after the Monday UTC boundary", () => {
   const nowMs = Date.UTC(2026, 11, 2, 12);
   const weekStart = BigInt(Math.floor(Date.UTC(2026, 10, 30) / 1_000));
@@ -86,6 +100,7 @@ test("stale account spend is zero after the Monday UTC boundary", () => {
 });
 
 type TestPayout = {
+  _id: string;
   ownerId: string;
   status: "settling" | "paid" | "failed";
   updatedAt: number;
@@ -98,13 +113,13 @@ type TestPayout = {
 type Range = {
   eq(field: string, value: unknown): Range;
   gte(field: string, value: number): Range;
+  gt(field: "sendStartedAt" | "callsId" | "txHash", value: "" | undefined): Range;
 };
 
 function payoutDb(payouts: TestPayout[]) {
   return {
     query: () => ({
       withIndex(index: string, apply: (range: Range) => unknown) {
-        assert.equal(index, "by_owner_status_updatedAt");
         let matching = payouts;
         const range: Range = {
           eq(field, value) {
@@ -115,9 +130,19 @@ function payoutDb(payouts: TestPayout[]) {
             matching = matching.filter((payout) => Number(payout[field as keyof TestPayout]) >= value);
             return range;
           },
+          gt(field, value) {
+            assert.equal(index, `by_owner_status_${field}`);
+            matching = matching.filter((payout) => payout[field] !== undefined && payout[field] !== value);
+            return range;
+          },
         };
         apply(range);
-        return { collect: async () => matching };
+        return {
+          collect: async () => {
+            assert.ok(matching.every((payout) => payout.status !== "failed" || payout.sendStartedAt !== undefined || payout.callsId || payout.txHash));
+            return matching;
+          },
+        };
       },
     }),
   } as unknown as QueryCtx["db"];
@@ -128,9 +153,9 @@ test("weekly committed payouts use the current Monday UTC calendar week", async 
   const now = Date.UTC(2026, 11, 2, 12);
   const monday = Date.UTC(2026, 10, 30);
   const db = payoutDb([
-    { ownerId, status: "paid", updatedAt: monday, rewardUsdt: 1.25 },
-    { ownerId, status: "paid", updatedAt: monday - 1, rewardUsdt: 2 },
-    { ownerId, status: "settling", updatedAt: monday - 7 * 24 * 60 * 60 * 1000, rewardUsdt: 1.5 },
+    { _id: "paid", ownerId, status: "paid", updatedAt: monday, rewardUsdt: 1.25 },
+    { _id: "paid-last-week", ownerId, status: "paid", updatedAt: monday - 1, rewardUsdt: 2 },
+    { _id: "settling", ownerId, status: "settling", updatedAt: monday - 7 * 24 * 60 * 60 * 1000, rewardUsdt: 1.5 },
   ]);
   assert.equal(await committedPayoutUnits({ db }, ownerId, now), 2_750_000);
 });
@@ -138,12 +163,12 @@ test("weekly committed payouts use the current Monday UTC calendar week", async 
 test("failed payouts with send evidence stay committed like settling payouts", async () => {
   const ownerId = "owner" as Id<"users">;
   const now = Date.UTC(2026, 11, 2, 12);
-  const monday = Date.UTC(2026, 10, 30);
+  const lastMonth = Date.UTC(2026, 10, 2);
   const db = payoutDb([
-    { ownerId, status: "failed", updatedAt: monday - 60_000, sendStartedAt: monday - 60_000, rewardUsdt: 0.5 },
-    { ownerId, status: "failed", updatedAt: monday, callsId: "fake-calls", rewardUsdt: 0.75 },
-    { ownerId, status: "failed", updatedAt: now, txHash: `0x${"b".repeat(64)}`, rewardUsdt: 0.25 },
-    { ownerId, status: "failed", updatedAt: now, rewardUsdt: 2 },
+    { _id: "started", ownerId, status: "failed", updatedAt: lastMonth, sendStartedAt: lastMonth, callsId: "bundle", rewardUsdt: 0.5 },
+    { _id: "calls-only", ownerId, status: "failed", updatedAt: lastMonth, callsId: "fake-calls", rewardUsdt: 0.75 },
+    { _id: "hash-only", ownerId, status: "failed", updatedAt: lastMonth, txHash: `0x${"b".repeat(64)}`, rewardUsdt: 0.25 },
+    { _id: "unsent", ownerId, status: "failed", updatedAt: now, rewardUsdt: 2 },
   ]);
   assert.equal(await committedPayoutUnits({ db }, ownerId, now), 1_500_000);
 });

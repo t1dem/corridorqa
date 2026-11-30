@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { getFunctionName, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "convex/server";
-import { encodeEventTopics, numberToHex, parseAbiItem } from "viem";
+import { encodeEventTopics, keccak256, numberToHex, parseAbiItem, stringToHex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { api, internal } from "../convex/_generated/api";
 import type { Doc, Id, TableNames } from "../convex/_generated/dataModel";
@@ -15,7 +15,7 @@ import http from "../convex/http";
 import { hashAccessToken } from "../convex/lib/auth";
 import { recordEntry } from "../convex/lib/ledger";
 import { defaultWalletPolicy } from "../convex/lib/policy";
-import { finishFailed, finishPaid, retry, startAttempt, startSend } from "../convex/payouts";
+import { finishFailed, finishPaid, recordRelayResult, retry, startAttempt, startSend } from "../convex/payouts";
 import { reviewByOwner, submitForClaim } from "../convex/submissions";
 import { cancel, countMatchingTesters, create, expireTask, getMineById, listCheckReports, reopen } from "../convex/tasks";
 import { getEarnings, getProfile, getPublicTaskById, listPublicOpen, updateProfile as updateTesterProfile } from "../convex/tester";
@@ -42,6 +42,10 @@ const stranger = privateKeyToAccount(`0x${"2".repeat(64)}`);
 const txHash = `0x${"a".repeat(64)}` as const;
 const testSecret = "test-verification-key";
 const now = Date.now();
+const payoutSend = {
+  firmBuyAmountRaw: "7000000000000000000", firmTakerPaysRaw: "1500000",
+  textileOrderDeadlineMs: now + 30_000, sendBlockNumber: 100, sendTreasury: treasury,
+};
 
 type Ref = FunctionReference<"query" | "mutation" | "action", "public" | "internal">;
 
@@ -104,7 +108,12 @@ function fixture(t: TestContext) {
       const range = {
         eq(field: string, value: unknown) { filters.push((entry) => entry[field] === value); return range; },
         gte(field: string, value: number) { filters.push((entry) => Number(entry[field]) >= value); return range; },
-        gt(field: string, value: number) { filters.push((entry) => Number(entry[field]) > value); return range; },
+        gt(field: string, value: number | "" | undefined) {
+          filters.push((entry) => typeof value === "number"
+            ? Number(entry[field]) > value
+            : entry[field] !== undefined && entry[field] !== value);
+          return range;
+        },
       };
       const query = {
         withIndex(_name: string, apply: (input: typeof range) => unknown) { apply(range); return query; },
@@ -461,10 +470,13 @@ async function submit(
 
 async function settle(f: Fixture, payoutId: Id<"payouts">, attempt: number) {
   assert.equal(await f.call(internal.payouts.startAttempt, startAttempt, { payoutId, attempt }), true);
-  assert.equal(await f.call(internal.payouts.startSend, startSend, { payoutId, attempt }), true);
-  const result = { payoutId, attempt, txHash, localAmount: 7, spentUsdt: 1.51, fxRate: 5, attributionTagVerified: false };
+  assert.equal(await f.call(internal.payouts.startSend, startSend, { ...payoutSend, payoutId, attempt }), true);
+  const payoutHash = keccak256(stringToHex(payoutId));
+  await f.call(internal.payouts.recordRelayResult, recordRelayResult, { payoutId, attempt, callsId: "relay-bundle", txHash: payoutHash });
+  const result = { payoutId, attempt, txHash: payoutHash, localAmount: 7, spentUsdt: 1.51, fxRate: 5, attributionTagVerified: false };
   await f.call(internal.payouts.finishPaid, finishPaid, result);
   await f.call(internal.payouts.finishPaid, finishPaid, result);
+  return payoutHash;
 }
 
 test("cancel waits for an active hold or owner review", async (t) => {
@@ -574,7 +586,7 @@ test("pre-ledger payout attempts cannot send or retry without funds and an alrea
   const scheduled = createLegacyPayout({});
   const started = createLegacyPayout({ taskId: legacyTask(f, { status: "in_review" }), attemptStartedAt: now });
   assert.equal(await f.call(internal.payouts.startAttempt, startAttempt, { payoutId: scheduled, attempt: 1 }), false);
-  assert.equal(await f.call(internal.payouts.startSend, startSend, { payoutId: started, attempt: 1 }), false);
+  assert.equal(await f.call(internal.payouts.startSend, startSend, { ...payoutSend, payoutId: started, attempt: 1 }), false);
   for (const payout of f.all("payouts")) {
     assert.equal(payout.status, "failed");
     assert.match(payout.failureReason ?? "", /Add funds/);
@@ -587,9 +599,10 @@ test("pre-ledger payout attempts cannot send or retry without funds and an alrea
   await settle(f, scheduled, 2);
   assertBalance([0, 0, 1.5], await f.call(api.clientLedger.balance, balance, {}));
 
-  const sent = createLegacyPayout({ taskId: legacyTask(f, { status: "in_review" }), sendStartedAt: now });
+  const legacyTxHash = `0x${"b".repeat(64)}`;
+  const sent = createLegacyPayout({ taskId: legacyTask(f, { status: "in_review" }), sendStartedAt: now, txHash: legacyTxHash });
   await f.call(internal.payouts.finishPaid, finishPaid, {
-    payoutId: sent, attempt: 1, txHash, localAmount: 7, spentUsdt: 1.5, fxRate: 5, attributionTagVerified: false,
+    payoutId: sent, attempt: 1, txHash: legacyTxHash, localAmount: 7, spentUsdt: 1.5, fxRate: 5, attributionTagVerified: false,
   });
   assert.equal(f.all("payouts").find(({ _id }) => _id === sent)?.status, "paid");
   assertBalance([0, 0, 1.5], await f.call(api.clientLedger.balance, balance, {}));
@@ -934,7 +947,7 @@ test("ledger, expiry, video decisions and payout transitions schedule the correc
   await f.call(internal.payouts.finishFailed, finishFailed, failure);
   await f.call(internal.payouts.finishFailed, finishFailed, failure);
   await f.call(api.payouts.retry, retry, { payoutId });
-  await settle(f, payoutId, 2);
+  const payoutHash = await settle(f, payoutId, 2);
 
   const tasks = f.all("tasks");
   const invite = `/t/${tasks.find(({ _id }) => _id === manual)?.linkSecret}`;
@@ -945,7 +958,7 @@ test("ledger, expiry, video decisions and payout transitions schedule the correc
     { userId: owner, role: "client", text: `A video is ready for your review: ${taskArgs.title}`, path: `/app/tasks/${manual}` },
     { userId: other, role: "tester", text: "Video rejected. The code is hidden. The check has expired.", path: invite },
     { userId: owner, role: "client", text: "Payout failed: Relay unavailable.", path: `/app/tasks/${auto}` },
-    { userId: other, role: "tester", text: "Payment sent: 7.00 BRL.", path: "/app/tester/work", txHash },
+    { userId: other, role: "tester", text: "Payment sent: 7.00 BRL.", path: "/app/tester/work", txHash: payoutHash },
   ]);
 });
 

@@ -65,25 +65,33 @@ export function taskPolicyViolation(
   return null;
 }
 
-function hasSendEvidence(payout: Pick<Doc<"payouts">, "sendStartedAt" | "callsId" | "txHash">) {
+export function hasSendEvidence(payout: Pick<Doc<"payouts">, "sendStartedAt" | "callsId" | "txHash">) {
   return payout.sendStartedAt !== undefined || Boolean(payout.callsId || payout.txHash);
 }
 
 export async function committedPayoutUnits(ctx: Pick<QueryCtx, "db">, ownerId: Id<"users">, now: number) {
   const weekStartMs = startOfUtcWeekMs(now);
-  const [settling, paid, failed] = await Promise.all([
+  const [settling, paid, sendStarted, withCallsId, withTxHash] = await Promise.all([
     ctx.db.query("payouts").withIndex("by_owner_status_updatedAt", (q) =>
       q.eq("ownerId", ownerId).eq("status", "settling"),
     ).collect(),
     ctx.db.query("payouts").withIndex("by_owner_status_updatedAt", (q) =>
       q.eq("ownerId", ownerId).eq("status", "paid").gte("updatedAt", weekStartMs),
     ).collect(),
-    ctx.db.query("payouts").withIndex("by_owner_status_updatedAt", (q) =>
-      q.eq("ownerId", ownerId).eq("status", "failed"),
+    // Index each existing marker so unresolved attempts stay committed without reading unsent failures.
+    ctx.db.query("payouts").withIndex("by_owner_status_sendStartedAt", (q) =>
+      q.eq("ownerId", ownerId).eq("status", "failed").gt("sendStartedAt", undefined),
+    ).collect(),
+    ctx.db.query("payouts").withIndex("by_owner_status_callsId", (q) =>
+      q.eq("ownerId", ownerId).eq("status", "failed").gt("callsId", ""),
+    ).collect(),
+    ctx.db.query("payouts").withIndex("by_owner_status_txHash", (q) =>
+      q.eq("ownerId", ownerId).eq("status", "failed").gt("txHash", ""),
     ).collect(),
   ]);
-  const uncertain = failed.filter(hasSendEvidence);
-  return [...settling, ...paid, ...uncertain].reduce((sum, payout) => sum + Math.round(payout.rewardUsdt * 1e6), 0);
+  const committed = new Map([...settling, ...paid, ...sendStarted, ...withCallsId, ...withTxHash]
+    .map((payout) => [payout._id, payout.rewardUsdt]));
+  return [...committed.values()].reduce((sum, reward) => sum + Math.round(reward * 1e6), 0);
 }
 
 export function getTaskPayout(ctx: Pick<QueryCtx, "db">, taskId: Id<"tasks">) {

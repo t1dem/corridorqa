@@ -12,6 +12,7 @@ import {
   BaseError,
   ContractFunctionZeroDataError,
   createPublicClient,
+  decodeAbiParameters,
   encodeFunctionData,
   erc20Abi,
   formatUnits,
@@ -19,10 +20,13 @@ import {
   isAddress,
   maxUint256,
   parseAbi,
+  parseAbiItem,
+  parseAbiParameters,
   toFunctionSelector,
   zeroAddress,
   type Address,
   type Hex,
+  type TransactionReceipt,
 } from "viem";
 import {
   ACTIVE_CORRIDORS,
@@ -38,7 +42,8 @@ import {
   maxCorridorPayoutRaw,
   type CorridorSymbol,
 } from "./celo-config";
-import { decodeTextileSwap } from "./textile-fx";
+import { verifySettlementReceipt } from "./settlement";
+import { decodeTextileSwap, meetsPreviewPayoutMinimum } from "./textile-fx";
 
 export interface SpendPolicy {
   maxPerMissionUsdtRaw: bigint;
@@ -271,7 +276,9 @@ export function evaluatePolicyPreFlight(params: {
     return {
       allowed: false,
       code: "EXCEEDS_WEEKLY_CAP",
-      reason: "The shared weekly payout budget is used up; it resets Monday 00:00 UTC. You can retry this payout after the reset.",
+      reason: amountUsdtRaw > policy.weeklyCapUsdtRaw
+        ? "The shared weekly payout cap is below this payout amount."
+        : "The shared weekly payout budget is used up; it resets Monday 00:00 UTC. You can retry this payout after the reset.",
     };
   }
 
@@ -280,6 +287,110 @@ export function evaluatePolicyPreFlight(params: {
     code: "OK",
     reason: "Passed pre-flight Altana spend cap & allowlist policy.",
   };
+}
+
+export function previewPayoutMinimumFailure(params: {
+  corridor: CorridorSymbol;
+  previewLocalAmount?: number;
+  buyAmountRaw: string | bigint;
+  attempt?: number;
+}): string | undefined {
+  if ((params.attempt ?? 0) > 1 || params.previewLocalAmount === undefined) return undefined;
+  return meetsPreviewPayoutMinimum(params.corridor, params.previewLocalAmount, params.buyAmountRaw)
+    ? undefined
+    : "The rate dropped below the amount shown to the tester. Retry to pay at the current rate.";
+}
+
+const SIGNED_ORDER_ABI = parseAbiParameters(
+  "((address reactor, address swapper, uint256 nonce, uint256 deadline, address validationContract, bytes validationData) info, (address token, uint256 amount, uint256 maxAmount) input, (address token, uint256 amount, address recipient)[] outputs) order",
+);
+
+export function signedSettlementDeadlineMs(swapData: Hex): number {
+  // The entire batch must succeed. The earliest signed deadline bounds it on-chain even if the RFQ expires sooner.
+  const orders = decodeTextileSwap(swapData);
+  const deadlines = orders.map(({ order }) => {
+    const [{ info }] = decodeAbiParameters(SIGNED_ORDER_ABI, order);
+    return Number(info.deadline * 1_000n);
+  });
+  const deadline = Math.min(...deadlines);
+  if (!Number.isSafeInteger(deadline)) throw new Error("The signed Textile deadline is invalid.");
+  return deadline;
+}
+
+const TRANSFER_EVENT = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
+const ORDER_DEADLINE_SAFETY_MS = 120_000;
+const SETTLEMENT_LOG_WINDOW_BLOCKS = 7_200n;
+
+type SettlementBlock = { number: bigint | null; timestamp: bigint };
+type SettlementChainReader = {
+  getBlock(params: { blockTag: "finalized" } | { blockNumber: bigint }): Promise<SettlementBlock>;
+  getLogs(params: {
+    address: Address;
+    event: typeof TRANSFER_EVENT;
+    args: { from: Address; to: Address };
+    fromBlock: bigint;
+    toBlock: bigint;
+  }): Promise<{ args?: { value?: bigint } }[]>;
+  getTransactionReceipt(params: { hash: Hex }): Promise<TransactionReceipt>;
+};
+
+export type PayoutChainCheck =
+  | { kind: "paid"; txHash: Hex; verification: ReturnType<typeof verifySettlementReceipt> }
+  | { kind: "unsent" }
+  | { kind: "pending" };
+
+export async function checkPayoutOnChain(params: {
+  chain: SettlementChainReader;
+  corridor: CorridorSymbol;
+  recipient: Address;
+  treasury: Address;
+  fromBlock: bigint;
+  buyAmountRaw: string;
+  takerPaysRaw: string;
+  orderDeadlineMs: number;
+  knownTxHash?: Hex;
+  now?: number;
+}): Promise<PayoutChainCheck> {
+  const { chain, corridor, recipient, treasury, fromBlock, buyAmountRaw, takerPaysRaw, orderDeadlineMs, knownTxHash } = params;
+  try {
+    if (knownTxHash) {
+      const receipt = await chain.getTransactionReceipt({ hash: knownTxHash });
+      if (receipt.transactionHash.toLowerCase() !== knownTxHash.toLowerCase() || receipt.blockNumber <= fromBlock) {
+        return { kind: "pending" };
+      }
+      if (receipt.status === "success") {
+        const quote = { taker: treasury, buyAmountRaw, takerPaysRaw };
+        const verification = verifySettlementReceipt({ receipt, quote, corridor, recipient });
+        return { kind: "paid", txHash: knownTxHash, verification };
+      }
+      if (receipt.status !== "reverted") return { kind: "pending" };
+    }
+
+    if (orderDeadlineMs + ORDER_DEADLINE_SAFETY_MS > (params.now ?? Date.now())) return { kind: "pending" };
+    const finalized = await chain.getBlock({ blockTag: "finalized" });
+    if (finalized.number === null || finalized.number < fromBlock) return { kind: "pending" };
+    const windowEnd = fromBlock + SETTLEMENT_LOG_WINDOW_BLOCKS;
+    const toBlock = finalized.number <= windowEnd ? finalized.number : windowEnd;
+    const lastScanned = toBlock === finalized.number ? finalized : await chain.getBlock({ blockNumber: toBlock });
+    // Wall time and block counts cannot establish that the entire fill window has finalized.
+    if (lastScanned.number !== toBlock || lastScanned.timestamp * 1_000n <= BigInt(orderDeadlineMs)) {
+      return { kind: "pending" };
+    }
+    const logs = await chain.getLogs({
+      address: CORRIDOR_TOKENS[corridor].address,
+      event: TRANSFER_EVENT,
+      args: { from: treasury, to: recipient },
+      fromBlock,
+      toBlock,
+    });
+    const buy = BigInt(buyAmountRaw);
+    // Only the relay links a hash to this attempt. A matching transfer by itself only blocks a resend.
+    return logs.some((log) => log.args?.value === undefined || log.args.value === buy)
+      ? { kind: "pending" }
+      : { kind: "unsent" };
+  } catch {
+    return { kind: "pending" };
+  }
 }
 
 /**
