@@ -116,19 +116,23 @@ function otherShops(now: number): Doc<"tasks">[] {
  */
 function testerHistory(now: number, me: Id<"users">) {
   const owner = "demo_owner_past" as Id<"users">;
-  const wallet: Address = "0x5e3A9c1D7b2F4a6E8c0B1d3F5a7C9e2B4d6F8a01";
+  const wallet: Address = "0x4444444444444444444444444444444444444444";
   const entry = (n: number, fields: {
     title: string; path: string; rewardUsdt: number; ago: number; frame: string;
     status: Doc<"tasks">["status"]; paid?: boolean; submission?: Partial<PreviewSubmission>;
+    countryCode?: Doc<"tasks">["targetCountryCode"]; corridor?: Doc<"tasks">["corridor"]; fxRate?: number; asnOrg?: string;
   }) => {
     const taskId = `demo_task_${n}` as Id<"tasks">;
     const claimId = `demo_claim_${n}` as Id<"claims">;
     const submissionId = `demo_submission_${n}` as Id<"submissions">;
     const at = now - fields.ago;
-    const localAmount = Math.round(fields.rewardUsdt * 5.53 * 100) / 100;
+    const countryCode = fields.countryCode ?? "BR";
+    const corridor = fields.corridor ?? "wBRL";
+    const fxRate = fields.fxRate ?? 5.53;
+    const localAmount = Math.round(fields.rewardUsdt * fxRate * 100) / 100;
     const task: Doc<"tasks"> = {
       _id: taskId, _creationTime: now, ownerId: owner, title: fields.title, targetUrl: `https://feiraboa.shop/${fields.path}`,
-      targetCountryCode: "BR", corridor: "wBRL", checklistPrompt: "Open the page\nDo the task\nSay what you saw",
+      targetCountryCode: countryCode, corridor, checklistPrompt: "Open the page\nDo the task\nSay what you saw",
       rewardUsdt: fields.rewardUsdt, visibility: "public", linkSecret: n.toString(16).padStart(2, "0").repeat(32),
       payoutMode: "manual", proofRequirement: "video_required", status: fields.status, activeClaimId: claimId,
       expiresAt: at + 2 * DAY, createdAt: at - 3 * HOUR, updatedAt: at,
@@ -140,13 +144,13 @@ function testerHistory(now: number, me: Id<"users">) {
     const submission: PreviewSubmission = {
       _id: submissionId, _creationTime: now, taskId, claimId, testerId: me, testerHandle: "alex.sp", testerWallet: wallet,
       testerNotes: "", videoStorageId: "demo_video" as Id<"_storage">, videoMimeType: PIX.mime, videoSizeBytes: PIX.size,
-      videoDurationSec: PIX.duration, videoSha256: n.toString(16).padStart(2, "0").repeat(32), countryCode: "BR",
-      asnOrg: "Vivo (Telefônica Brasil)", verdictStatus: "approved", verdictChecks: cleanChecks("CQ-4TNV-K8WD"),
+      videoDurationSec: PIX.duration, videoSha256: n.toString(16).padStart(2, "0").repeat(32), countryCode,
+      asnOrg: fields.asnOrg ?? "Vivo (Telefônica Brasil)", verdictStatus: "approved", verdictChecks: cleanChecks("CQ-4TNV-K8WD"),
       videoUrl: PIX.url, screenshotUrl: poster(fields.frame), createdAt: at, ...fields.submission,
     };
     const payout: Doc<"payouts"> | null = fields.paid ? {
       _id: `demo_payout_${n}` as Id<"payouts">, _creationTime: now, taskId, submissionId, testerId: me, ownerId: owner,
-      recipientWallet: wallet, corridor: "wBRL", rewardUsdt: fields.rewardUsdt, localAmount, fxRate: 5.53, status: "paid",
+      recipientWallet: wallet, corridor, rewardUsdt: fields.rewardUsdt, localAmount, fxRate, status: "paid",
       txHash: `0x${String(n).padStart(2, "0")}a7d3e9b1c5f20846d7a3e1b9c5f2084a6d7e3b1c9f5a2084d6e7b3a1c9f52e`,
       createdAt: at + 2 * HOUR, updatedAt: at + 2 * HOUR,
     } : null;
@@ -155,7 +159,7 @@ function testerHistory(now: number, me: Id<"users">) {
   const entries = [
     entry(31, { title: "Pay with Pix and reach the QR code", path: "checkout", rewardUsdt: 1.5, ago: 3 * HOUR, frame: "pix-qr", status: "in_review" }),
     entry(32, { title: "Delivery shows after you enter a CEP", path: "carrinho", rewardUsdt: 1.2, ago: 2 * DAY + 4 * HOUR, frame: "pix-cep", status: "paid", paid: true, submission: { reviewDecision: "approved" } }),
-    entry(33, { title: "Search finds the right coffee", path: "busca", rewardUsdt: 1, ago: 5 * DAY + 1 * HOUR, frame: "pix-search", status: "paid", paid: true, submission: { reviewDecision: "approved" } }),
+    entry(33, { title: "Search finds the right coffee", path: "busca", rewardUsdt: 1.2, ago: 5 * DAY + 1 * HOUR, frame: "pix-search", status: "paid", paid: true, countryCode: "ID", corridor: "IDRX", fxRate: 18_450, asnOrg: "Telkomsel", submission: { reviewDecision: "approved" } }),
     entry(34, { title: "Cookie bar doesn’t cover the pay button", path: "carrinho", rewardUsdt: 1.2, ago: 9 * DAY, frame: "checkout-cookie", status: "expired", submission: { reviewDecision: "rejected", reviewNote: "The video stops before the pay button." } }),
   ];
   return {

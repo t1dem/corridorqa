@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { isAddress } from "viem";
 import type { Id } from "../convex/_generated/dataModel";
 import { createStore, previewHasLinkSecret } from "../src/app/app/_client/data/preview/store";
 import { createPreviewSeed } from "../src/app/app/_client/data/preview/seed";
@@ -114,4 +115,16 @@ test("preview link lookup only matches links persisted in the preview store", ()
   store.set((current) => current);
   assert.equal(previewHasLinkSecret(linkSecret), true);
   assert.equal(previewHasLinkSecret("a-real-link-secret"), false);
+});
+
+test("seeded paid tester results have a cash-out wallet and an issuer corridor", () => {
+  const seed = createPreviewSeed(Date.now());
+  const testerSubmissions = new Set(
+    seed.submissions.filter((submission) => submission.testerHandle === "alex.sp").map((submission) => submission._id),
+  );
+  const paid = seed.payouts.filter((payout) => testerSubmissions.has(payout.submissionId) && payout.status === "paid");
+
+  assert.ok(paid.length >= 2);
+  assert.ok(paid.every((payout) => isAddress(payout.recipientWallet)));
+  assert.ok(paid.some((payout) => payout.corridor === "cNGN" || payout.corridor === "IDRX"));
 });
