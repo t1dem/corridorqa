@@ -11,6 +11,7 @@ import {
 import { roleValidator } from "./lib/validators";
 
 const TASK_ALERT_BATCH_SIZE = 25;
+const TASK_ALERT_MAX_NOTIFICATIONS = 100;
 const TASK_ALERT_SPACING_MS = 50;
 
 function findLinkCode(ctx: MutationCtx, userId: Id<"users">) {
@@ -124,19 +125,23 @@ export const unlinkBlockedChat = internalMutation({
 });
 
 export const notifyTaskOpened = internalMutation({
-  args: { taskId: v.id("tasks"), openedAt: v.number(), cursor: v.union(v.string(), v.null()) },
-  handler: async (ctx, { taskId, openedAt, cursor }) => {
+  args: { taskId: v.id("tasks"), openedAt: v.number(), cursor: v.union(v.string(), v.null()), notified: v.optional(v.number()) },
+  handler: async (ctx, { taskId, openedAt, cursor, notified }) => {
     const task = await ctx.db.get("tasks", taskId);
     const now = Date.now();
     if (!task || task.visibility !== "public" || task.status !== "open" ||
       (task.reopenedAt ?? task.createdAt) !== openedAt || task.expiresAt <= now) return;
 
+    let totalNotified = notified ?? 0;
+    if (totalNotified >= TASK_ALERT_MAX_NOTIFICATIONS) return;
     const { page, continueCursor, isDone } = await ctx.db.query("users")
       .withIndex("by_country", (q) => q.eq("countryCode", task.targetCountryCode))
       .paginate({ cursor, numItems: TASK_ALERT_BATCH_SIZE });
     let delay = 0;
     for (const user of page) {
-      if (user._id === task.ownerId || !telegramEnabled(user, "tester") || !await findTelegramLink(ctx, user._id)) continue;
+      if (totalNotified >= TASK_ALERT_MAX_NOTIFICATIONS) break;
+      if (user._id === task.ownerId || !telegramEnabled(user, "tester")) continue;
+      if (!await findTelegramLink(ctx, user._id)) continue;
       let maxHolds = 1;
       if (user.testerProfile) {
         const level = reputationFromStats(await readTesterStats(ctx, user)).level;
@@ -153,12 +158,13 @@ export const notifyTaskOpened = internalMutation({
         text: `New check in your country: ${telegramText(task.title)}`,
         path: `/app/tester/tasks/${taskId}`,
       }, delay);
+      totalNotified++;
       delay += TASK_ALERT_SPACING_MS;
     }
 
-    if (!isDone) {
+    if (!isDone && totalNotified < TASK_ALERT_MAX_NOTIFICATIONS) {
       await ctx.scheduler.runAfter(TASK_ALERT_BATCH_SIZE * TASK_ALERT_SPACING_MS, internal.telegram.notifyTaskOpened, {
-        taskId, openedAt, cursor: continueCursor,
+        taskId, openedAt, cursor: continueCursor, notified: totalNotified,
       });
     }
   },

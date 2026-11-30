@@ -5,7 +5,7 @@ import { internal } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import type { ActionCtx, MutationCtx } from "../convex/_generated/server";
 import http from "../convex/http";
-import { stopChat } from "../convex/telegram";
+import { notifyTaskOpened, stopChat } from "../convex/telegram";
 import { classifyTelegramFailure, send } from "../convex/telegramSender";
 
 const userId = "user" as Id<"users">;
@@ -56,12 +56,15 @@ type Filter = (row: Row) => boolean;
 function dbFixture() {
   let count = 0;
   const rows = new Map<string, Row[]>();
+  const jobs: { delay: number; name: string; args: unknown }[] = [];
+  const queries: string[] = [];
   const stored = (table: string) => rows.get(table) ?? [];
   const db = {
     get: async (table: string, id: string) => stored(table).find((entry) => entry._id === id) ?? null,
     insert: async (table: string, data: object) => put(table, data),
     delete: async (table: string, id: string) => rows.set(table, stored(table).filter((entry) => entry._id !== id)),
     query(table: string) {
+      queries.push(table);
       const filters: Filter[] = [];
       const range = {
         eq(field: string, value: unknown) { filters.push((entry) => entry[field] === value); return range; },
@@ -110,9 +113,18 @@ function dbFixture() {
   }
 
   return {
-    ctx: { db } as unknown as MutationCtx,
+    ctx: {
+      db,
+      scheduler: {
+        runAfter: async (delay: number, reference: Parameters<typeof getFunctionName>[0], args: unknown) => {
+          jobs.push({ delay, name: getFunctionName(reference), args });
+        },
+      },
+    } as unknown as MutationCtx,
     put,
     all: (table: string) => stored(table),
+    jobs,
+    queries,
   };
 }
 
@@ -246,4 +258,59 @@ test("Telegram permanent chat failures unlink without a retry", async (t) => {
 
   assert.equal(scheduled.length, 0);
   assert.deepEqual(mutations, [{ linkId }]);
+});
+
+function openTask(db: ReturnType<typeof dbFixture>) {
+  const openedAt = 5_000;
+  const taskId = db.put("tasks", {
+    ownerId: "owner",
+    title: "Checkout",
+    targetCountryCode: "BR",
+    visibility: "public",
+    status: "open",
+    rewardUsdt: 1,
+    createdAt: openedAt,
+    expiresAt: Date.now() + 600_000,
+  }) as Id<"tasks">;
+  return { taskId, openedAt };
+}
+
+function fanoutUser(db: ReturnType<typeof dbFixture>, name: string, linked: boolean, profiled = false) {
+  const data: Record<string, unknown> = { countryCode: "BR" };
+  if (profiled) {
+    data.testerProfile = {
+      os: "android", deviceModel: "Galaxy A15", carrier: "Vivo", paymentMethods: ["Pix"], languages: ["Portuguese"],
+    };
+  }
+  const id = db.put("users", data) as Id<"users">;
+  if (linked) db.put("telegramLinks", { userId: id, chatId: name });
+  return id;
+}
+
+test("task fan-out skips stats and hold reads for users without Telegram links", async () => {
+  const db = dbFixture();
+  const { taskId, openedAt } = openTask(db);
+  fanoutUser(db, "unlinked", false, true);
+
+  await callHandler(internal.telegram.notifyTaskOpened, notifyTaskOpened, db.ctx, { taskId, openedAt, cursor: null });
+
+  assert.equal(db.jobs.filter(({ name }) => name === "telegramSender:send").length, 0);
+  assert.deepEqual(db.queries.filter((table) => table === "claims" || table === "submissions"), []);
+});
+
+test("task fan-out caps notifications for one task", async () => {
+  const db = dbFixture();
+  const { taskId, openedAt } = openTask(db);
+  for (let index = 0; index < 105; index++) fanoutUser(db, `linked-${index}`, true);
+
+  let args: FunctionArgs<typeof internal.telegram.notifyTaskOpened> = { taskId, openedAt, cursor: null };
+  for (let step = 0; step < 8; step++) {
+    const before = db.jobs.length;
+    await callHandler(internal.telegram.notifyTaskOpened, notifyTaskOpened, db.ctx, args);
+    const continuation = db.jobs.slice(before).find(({ name }) => name === "telegram:notifyTaskOpened");
+    if (!continuation) break;
+    args = continuation.args as typeof args;
+  }
+
+  assert.equal(db.jobs.filter(({ name }) => name === "telegramSender:send").length, 100);
 });
