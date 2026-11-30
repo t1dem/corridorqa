@@ -28,8 +28,10 @@ export function useDecision(submissionId: Submission["_id"]) {
       await backend.reviewSubmission({ submissionId, decision, reviewNote: note?.trim() || undefined });
       if (decision === "reject") toast("Rejected. The check is open for another tester.");
     } catch (error) {
-      setPending((pending) => pending === current ? null : pending);
       toast(errorMessage(error), "bad");
+    } finally {
+      // Queries already carry the decision when the mutation resolves; a later "Cancel payment" can reopen it.
+      setPending((pending) => pending === current ? null : pending);
     }
   }, [backend, submissionId, toast]);
   return { optimistic, decide };
