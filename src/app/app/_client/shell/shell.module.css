@@ -413,20 +413,14 @@ button.avatarButton:hover .avatar {
     min-height: 44px;
   }
 
-  /* Stays a light 32 px chip in the 52 px bar; the invisible margin makes the tap target 44 px. */
+  /* Exit preview is in the account menu; on phones the chip only says this is sample data,
+     so a tap on it must not wipe the demo. */
   .previewChip {
-    position: relative;
     height: 32px;
     padding: 0 10px;
+    pointer-events: none;
   }
 
-  .previewChip::after {
-    content: "";
-    position: absolute;
-    inset: -7px -2px;
-  }
-
-  /* Exit preview is in the account menu; the chip only says this is sample data. */
   .previewExit {
     display: none;
   }

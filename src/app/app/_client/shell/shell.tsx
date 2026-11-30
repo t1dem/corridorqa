@@ -53,15 +53,18 @@ export function ClientShell({ children }: { children: ReactNode }) {
 
   const exitPreview = useCallback(() => {
     leavePreview();
-    void import("../data/preview/store").then(({ clearPreviewData }) => clearPreviewData());
-    router.push("/app");
+    // The demo chunk may be the thing that failed to load; leaving must not depend on it.
+    void import("../data/preview/store").then(({ clearPreviewData }) => clearPreviewData()).catch(() => undefined);
+    // A real task link sent the visitor here to sign in; keep that destination through the exit.
+    const next = validTaskLinkReturn(new URLSearchParams(window.location.search).get("next"));
+    router.push(next ? `/app?next=${encodeURIComponent(next)}` : "/app");
   }, [leavePreview, router]);
 
   let content: ReactNode;
   if (preview === null || (!preview && auth.loading)) {
     content = <PendingProvider><Workspace>{children}</Workspace></PendingProvider>;
   } else if (previewError) {
-    content = <WorkspaceErrorState error={previewError} retry={retryPreviewLoad} />;
+    content = <WorkspaceErrorState error={previewError} retry={retryPreviewLoad} exitPreview={exitPreview} />;
   } else if (preview) {
     content = PreviewBackendProvider ? (
       <PreviewBackendProvider onExit={exitPreview}>
@@ -285,7 +288,7 @@ function Workspace({ children, onExitPreview }: { children: ReactNode; onExitPre
     <div className={cx(css.app, detail && css.detail)}>
       <header className={css.top}>
         <div className={css.topInner}>
-          <Link href={ROLE_HOME[role]} className={css.brand}>
+          <Link href={ROLE_HOME[role]} className={css.brand} aria-label="CorridorQA">
             <BrandMark size={18} />
             <span>CorridorQA</span>
           </Link>

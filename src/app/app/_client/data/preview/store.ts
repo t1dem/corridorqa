@@ -449,8 +449,12 @@ export function getStore() {
 
 export function clearPreviewData() {
   sharedStore?.cancelTelegramLink();
-  window.localStorage.removeItem(STORAGE_KEY);
-  sharedStore = null;
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } finally {
+    // Blocked storage must not leave the old sample workspace in memory for the next visit.
+    sharedStore = null;
+  }
 }
 
 
