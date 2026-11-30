@@ -139,9 +139,14 @@
   text-underline-offset: 3px;
 }
 
-.previewChip:hover {
+.previewButton:hover {
   border-color: var(--ink-3);
   color: var(--ink);
+}
+
+.previewLabel {
+  display: none;
+  cursor: default;
 }
 
 .accountMenu {
@@ -413,16 +418,13 @@ button.avatarButton:hover .avatar {
     min-height: 44px;
   }
 
-  /* Exit preview is in the account menu; on phones the chip only says this is sample data,
-     so a tap on it must not wipe the demo. */
-  .previewChip {
-    height: 32px;
-    padding: 0 10px;
-    pointer-events: none;
+  /* Exit preview is in the account menu; on phones the chip only says this is sample data. */
+  .previewButton {
+    display: none;
   }
 
-  .previewExit {
-    display: none;
+  .previewLabel {
+    display: inline-flex;
   }
 
   /* Balance is a tab on phones. */

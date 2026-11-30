@@ -274,6 +274,7 @@ function Workspace({ children, onExitPreview }: { children: ReactNode; onExitPre
   }, [me?.activeRole, pathname, router]);
 
   const waiting = role === "client" && me ? tasks?.filter((task) => task.ownerId === me._id && needsYou(task)).length ?? 0 : 0;
+  const previewHint = role === "tester" ? "Sample data. You play both sides." : "Sample data. Nothing leaves this browser.";
   const paused = role === "client" && policy?.paused && !pathname.startsWith("/app/wallet");
 
   const count = (href: string) => href === "/app" && waiting > 0
@@ -304,10 +305,14 @@ function Workspace({ children, onExitPreview }: { children: ReactNode; onExitPre
           </nav>
           <div className={css.topEnd}>
             {onExitPreview ? (
-              <button type="button" className={css.previewChip} onClick={onExitPreview}
-                title={role === "tester" ? "Sample data. You play both sides." : "Sample data. Nothing leaves this browser."}>
-                Preview<span className={css.previewExit}><span aria-hidden>·</span><u>Exit</u></span>
-              </button>
+              <>
+                <button type="button" className={`${css.previewChip} ${css.previewButton}`} onClick={onExitPreview}
+                  title={previewHint}>
+                  Preview<span className={css.previewExit}><span aria-hidden>·</span><u>Exit</u></span>
+                </button>
+                {/* Phones get a plain label: Exit lives in the account menu, so nothing here can wipe the demo. */}
+                <span className={`${css.previewChip} ${css.previewLabel}`} title={previewHint}>Preview</span>
+              </>
             ) : null}
             {role === "client" && pathname !== "/app/new" ? (
               <Link href="/app/new" className={buttonClass("primary", "medium", css.newCheck)} aria-label="New check">
