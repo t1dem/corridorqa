@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Id } from "../convex/_generated/dataModel";
 import { createStore } from "../src/app/app/_client/data/preview/store";
 import { createPreviewSeed } from "../src/app/app/_client/data/preview/seed";
 
@@ -46,4 +47,47 @@ test("a malformed nested preview entity falls back to the seed", () => {
   const store = createStore();
   assert.equal(store.get().me._id, "demo_user");
   assert.ok(store.get().tasks.every((task) => (task.corridor as string) !== "BTC"));
+});
+
+test("quota persistence trims inline videos and ledger entries, then retries once", () => {
+  const storage = installStorage();
+  const setItem = storage.setItem;
+  let calls = 0;
+  storage.setItem = (key, value) => {
+    calls += 1;
+    if (calls === 1) throw new DOMException("storage is full", "QuotaExceededError");
+    setItem(key, value);
+  };
+  const store = createStore();
+  const firstSubmission = store.get().submissions[0];
+  const videoSubmissions = Array.from({ length: 3 }, (_, index) => ({
+    ...firstSubmission,
+    _id: `inline-${index}` as Id<"submissions">,
+    videoUrl: `data:video/mp4;base64,${"a".repeat(2048)}`,
+  }));
+  const deposits = Array.from({ length: 60 }, (_, index) => ({
+    id: `deposit-${index}`, amountUnits: 100 + index, recordedAt: index + 1,
+  }));
+  const returns = Array.from({ length: 60 }, (_, index) => ({
+    taskId: `task-${index}` as Id<"tasks">, recordedAt: index + 1,
+  }));
+  const depositTotal = deposits.reduce((sum, deposit) => sum + deposit.amountUnits, 0);
+
+  store.set((current) => ({
+    ...current,
+    submissions: [...videoSubmissions, ...current.submissions],
+    ledger: { ...current.ledger, deposits, returns },
+  }));
+
+  assert.equal(calls, 2);
+  const persisted = JSON.parse(storage.getItem(STORAGE_KEY)!);
+  const inlineVideos = persisted.submissions.filter((submission: { videoUrl?: string | null }) =>
+    submission.videoUrl?.startsWith("data:"));
+  assert.equal(inlineVideos.length, 1);
+  assert.equal(persisted.ledger.deposits.length, 50);
+  assert.equal(
+    persisted.ledger.deposits.reduce((sum: number, deposit: { amountUnits: number }) => sum + deposit.amountUnits, 0),
+    depositTotal,
+  );
+  assert.equal(persisted.ledger.returns.length, 50);
 });

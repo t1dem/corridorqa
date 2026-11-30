@@ -15,6 +15,8 @@ const STORAGE_KEY = "corridorqa.preview.v1";
 export const PREVIEW_FLAG = "corridorqa.preview";
 export const TASK_LIFETIME_MS = 48 * 60 * 60 * 1000;
 export const CLAIM_MS = 20 * 60 * 1000;
+const MAX_PERSISTED_INLINE_VIDEOS = 1;
+const MAX_PERSISTED_LEDGER_ENTRIES = 50;
 
 type PreviewLedger = {
   deposits: { amountUnits: number; id: string; recordedAt: number }[];
@@ -269,6 +271,56 @@ function sweepExpirations(state: PreviewWorkspace, now = Date.now()): PreviewWor
   return current;
 }
 
+function compactDeposits(deposits: PreviewLedger["deposits"]): PreviewLedger["deposits"] {
+  if (deposits.length <= MAX_PERSISTED_LEDGER_ENTRIES) return deposits;
+  const rolled = deposits.slice(MAX_PERSISTED_LEDGER_ENTRIES - 1);
+  return [
+    ...deposits.slice(0, MAX_PERSISTED_LEDGER_ENTRIES - 1),
+    {
+      id: "demo_deposit_compacted",
+      amountUnits: rolled.reduce((sum, deposit) => sum + deposit.amountUnits, 0),
+      recordedAt: rolled[0]?.recordedAt ?? 0,
+    },
+  ];
+}
+
+/* Large evidence videos stay in memory for the session; only the newest inline one survives a quota trim. */
+function trimForPersistence(state: PreviewWorkspace): PreviewWorkspace {
+  let inlineVideos = 0;
+  return {
+    ...state,
+    submissions: state.submissions.map((submission) => {
+      if (!submission.videoUrl?.startsWith("data:")) return submission;
+      inlineVideos += 1;
+      return inlineVideos <= MAX_PERSISTED_INLINE_VIDEOS ? submission : { ...submission, videoUrl: null };
+    }),
+    ledger: {
+      ...state.ledger,
+      deposits: compactDeposits(state.ledger.deposits),
+      returns: state.ledger.returns.slice(-MAX_PERSISTED_LEDGER_ENTRIES),
+    },
+  };
+}
+
+function isQuotaError(error: unknown) {
+  return error instanceof DOMException && (
+    error.name === "QuotaExceededError" || error.name === "NS_ERROR_DOM_QUOTA_REACHED"
+  );
+}
+
+function persistState(state: PreviewWorkspace) {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (error) {
+    if (!isQuotaError(error)) return;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(trimForPersistence(state)));
+    } catch {
+      // Preview still works in memory when even the trimmed state does not fit.
+    }
+  }
+}
+
 export function createStore() {
   let state = sweepExpirations(loadState());
   let telegramTimer: ReturnType<typeof setTimeout> | undefined;
@@ -278,11 +330,7 @@ export function createStore() {
     get: () => state,
     set(update: (current: PreviewWorkspace) => PreviewWorkspace) {
       state = sweepExpirations(update(state));
-      try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      } catch {
-        // Preview still works in memory when storage is full or disabled.
-      }
+      persistState(state);
       notify();
     },
     createTelegramLink(): TelegramLink {
