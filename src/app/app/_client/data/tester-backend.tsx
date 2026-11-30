@@ -93,28 +93,49 @@ export function tokenArg(claimAccessToken?: string) {
   return claimAccessToken ? { claimAccessToken } : {};
 }
 
+const NETWORK_CHECK_TIMEOUT_MS = 10_000;
+
 function useNetwork() {
   const [network, setNetwork] = useState<NetworkStatus>();
+  const [check, setCheck] = useState(0);
+
+  // A tester who turns off a VPN or switches to mobile data comes back to the tab: check again then.
+  useEffect(() => {
+    const recheck = () => { if (document.visibilityState === "visible") setCheck((count) => count + 1); };
+    window.addEventListener("online", recheck);
+    document.addEventListener("visibilitychange", recheck);
+    return () => {
+      window.removeEventListener("online", recheck);
+      document.removeEventListener("visibilitychange", recheck);
+    };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), NETWORK_CHECK_TIMEOUT_MS);
+    let unmounted = false;
 
     async function loadNetwork() {
       try {
         const response = await fetch("/api/tester/network", { cache: "no-store", signal: controller.signal });
         if (!response.ok) throw new Error("Network check failed.");
         const result: NetworkStatus = await response.json();
-        if (!controller.signal.aborted) setNetwork(result);
+        if (!unmounted) setNetwork(result);
       } catch {
-        if (!controller.signal.aborted) {
-          setNetwork({ status: "unknown", countryCode: null, observedCountry: null });
-        }
+        // A hung or failed check resolves to "unknown" so the task screen never waits on it forever.
+        if (!unmounted) setNetwork({ status: "unknown", countryCode: null, observedCountry: null });
+      } finally {
+        clearTimeout(timeout);
       }
     }
 
     void loadNetwork();
-    return () => controller.abort();
-  }, []);
+    return () => {
+      unmounted = true;
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [check]);
 
   return network;
 }
