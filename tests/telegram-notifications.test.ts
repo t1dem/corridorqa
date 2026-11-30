@@ -250,6 +250,32 @@ test("a delayed Telegram link insert still honors a stop sent later", async (t) 
   assert.equal(replies.length, 2);
 });
 
+test("Telegram remembers a stop even if the older start has not arrived yet", async (t) => {
+  configure(t);
+  const db = dbFixture();
+  const { actionCtx, replies } = webhookActionCtx(db);
+  const code = "a".repeat(64);
+  db.put("telegramLinkCodes", { userId, codeHash: await hashAccessToken(code), expiresAt: Date.now() + 60_000 });
+  const update = (updateId: number, date: number, text: string) => telegramWebhook(actionCtx, {
+    update_id: updateId,
+    message: { text, date, chat: { id: 101, type: "private" } },
+  });
+
+  await update(51, 100, "/stop");
+  await update(80, 99, "/stop");
+  await update(70, 99, `/start ${code}`);
+  await update(50, 100, `/start ${code}`);
+  await update(51, 100, "/stop");
+  assert.equal(db.all("telegramLinks").length, 0);
+  assert.equal(db.all("telegramLinkCodes").length, 1);
+  assert.equal(db.all("telegramWebhookUpdates").length, 4);
+  assert.equal(replies.length, 0);
+
+  await update(52, 100, `/start ${code}`);
+  assert.equal(db.all("telegramLinks")[0]?.startUpdateId, 52);
+  assert.equal(replies.length, 1);
+});
+
 test("Telegram webhook drops a redelivered update id but accepts a lower one", async (t) => {
   configure(t);
   const db = dbFixture();

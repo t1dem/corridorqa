@@ -25,6 +25,27 @@ function findChat(ctx: MutationCtx, chatId: string) {
   return ctx.db.query("telegramLinks").withIndex("by_chat", (q) => q.eq("chatId", chatId)).unique();
 }
 
+type WebhookCommand = { messageDate?: number; updateId: number };
+
+function isAtOrBefore(command: Partial<WebhookCommand>, previous: Partial<WebhookCommand>) {
+  if (command.messageDate !== undefined && previous.messageDate !== undefined &&
+      command.messageDate !== previous.messageDate) {
+    return command.messageDate < previous.messageDate;
+  }
+  return command.updateId !== undefined && previous.updateId !== undefined && command.updateId <= previous.updateId;
+}
+
+function findChatStop(ctx: MutationCtx, chatId: string) {
+  return ctx.db.query("telegramChatStops").withIndex("by_chat", (q) => q.eq("chatId", chatId)).unique();
+}
+
+async function recordChatStop(ctx: MutationCtx, chatId: string, stop: WebhookCommand) {
+  const previous = await findChatStop(ctx, chatId);
+  if (previous && isAtOrBefore(stop, previous)) return;
+  if (previous) await ctx.db.patch("telegramChatStops", previous._id, stop);
+  else await ctx.db.insert("telegramChatStops", { chatId, ...stop });
+}
+
 async function unlinkUser(ctx: MutationCtx, userId: Id<"users">) {
   const [link, code] = await Promise.all([findTelegramLink(ctx, userId), findLinkCode(ctx, userId)]);
   if (link) await ctx.db.delete("telegramLinks", link._id);
@@ -81,7 +102,7 @@ export const setPreferences = mutation({
 });
 
 async function linkChat(
-  ctx: MutationCtx, chatId: string, code: string, start?: { updateId: number; messageDate?: number },
+  ctx: MutationCtx, chatId: string, code: string, start?: WebhookCommand,
 ) {
   const codeHash = await hashAccessToken(code);
   const pending = await ctx.db.query("telegramLinkCodes")
@@ -106,9 +127,7 @@ async function unlinkChat(ctx: MutationCtx, chatId: string, messageDate: number 
   if (!link) return false;
   // The link can be inserted after a later command was sent. Older links only have their creation time.
   const startDate = link.startMessageDate ?? Math.floor(link._creationTime / 1_000) * 1_000;
-  if (messageDate !== undefined && messageDate < startDate) return false;
-  if (messageDate === startDate && updateId !== undefined && link.startUpdateId !== undefined &&
-      updateId <= link.startUpdateId) return false;
+  if (isAtOrBefore({ messageDate, updateId }, { messageDate: startDate, updateId: link.startUpdateId })) return false;
   await unlinkUser(ctx, link.userId);
   return true;
 }
@@ -140,8 +159,17 @@ export const handleWebhookUpdate = internalMutation({
   handler: async (ctx, { chatId, text, updateId, messageDate }) => {
     if (!await recordWebhookUpdate(ctx, chatId, updateId)) return null;
     const start = /^\/start[ \t]+([a-f0-9]{64})$/.exec(text);
-    if (start) return { start: await linkChat(ctx, chatId, start[1], { updateId, messageDate }) };
-    if (text === "/stop") return { stop: await unlinkChat(ctx, chatId, messageDate, updateId) };
+    const command = { updateId, messageDate };
+    if (start) {
+      const stop = await findChatStop(ctx, chatId);
+      if (stop && isAtOrBefore(command, stop)) return null;
+      return { start: await linkChat(ctx, chatId, start[1], command) };
+    }
+    if (text === "/stop") {
+      // A delayed start must see the stop even if there was no link to remove.
+      await recordChatStop(ctx, chatId, command);
+      return { stop: await unlinkChat(ctx, chatId, messageDate, updateId) };
+    }
     return { other: true as const };
   },
 });

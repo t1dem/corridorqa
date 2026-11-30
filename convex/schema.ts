@@ -70,6 +70,12 @@ export default defineSchema({
     updateId: v.number(),
   }).index("by_chat", ["chatId"]),
 
+  telegramChatStops: defineTable({
+    chatId: v.string(),
+    messageDate: v.optional(v.number()),
+    updateId: v.number(),
+  }).index("by_chat", ["chatId"]),
+
   walletPolicies: defineTable({
     ownerId: v.id("users"),
     linkedWalletAddress: v.optional(v.string()),
