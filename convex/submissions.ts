@@ -61,6 +61,11 @@ export const isAcceptedEvidenceHash = query({
     if (!claim || !await canAccessClaim(claim, user?._id, claimAccessToken)) {
       throw new ConvexError({ code: "claim_unavailable", message: "Claim not found." });
     }
+    // Only a claim that can still submit gets an answer, so an old guest token cannot probe hashes.
+    const task = await ctx.db.get("tasks", claim.taskId);
+    if (!task || !isActiveOrSubmissionGraceClaim(task, claim, Date.now())) {
+      throw new ConvexError({ code: "claim_unavailable", message: "Claim not found." });
+    }
     return hasAcceptedEvidence(ctx, videoSha256);
   },
 });

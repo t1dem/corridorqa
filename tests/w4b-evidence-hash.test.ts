@@ -58,12 +58,13 @@ function fixture(t: TestContext) {
   return { ctx, insert };
 }
 
-async function seedGuestClaim(f: ReturnType<typeof fixture>) {
+async function seedGuestClaim(f: ReturnType<typeof fixture>, expiresAt = now + 300_000) {
   const claim: Doc<"claims"> = {
     _id: claimId, _creationTime: now, taskId, nonce: "CQ-TEST-2345", status: "held",
-    expiresAt: now + 300_000, createdAt: now, guestAccessHash: await hashAccessToken(guestToken),
+    expiresAt, createdAt: now, guestAccessHash: await hashAccessToken(guestToken),
   };
   f.insert("claims", claim, claimId);
+  f.insert("tasks", { _id: taskId, status: "claimed", activeClaimId: claimId, expiresAt: now + 3_600_000 }, taskId);
   return claim;
 }
 
@@ -89,6 +90,15 @@ test("the evidence hash query refuses without claim access", async (t) => {
   await assert.rejects(callQuery(f.ctx, { claimId, videoSha256: acceptedHash }), /Claim not found/);
   await assert.rejects(
     callQuery(f.ctx, { claimId, claimAccessToken: "b".repeat(64), videoSha256: acceptedHash }),
+    /Claim not found/,
+  );
+});
+
+test("the evidence hash query refuses a claim that can no longer submit", async (t) => {
+  const f = fixture(t);
+  await seedGuestClaim(f, now - 1);
+  await assert.rejects(
+    callQuery(f.ctx, { claimId, claimAccessToken: guestToken, videoSha256: acceptedHash }),
     /Claim not found/,
   );
 });
