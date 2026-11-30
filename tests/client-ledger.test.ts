@@ -640,6 +640,24 @@ test("preview funding, reserving, and returns work with local data", async (t) =
   assert.deepEqual(previewBalance(store.get()), funded);
 });
 
+test("preview settlement resumes after the settling timer is lost", (t) => {
+  mockPreviewStorage(t);
+  const store = createStore();
+  const original = store.get().payouts[0];
+  assert.ok(original);
+  const staleAt = Date.now() - 3_000;
+  store.set((state) => ({
+    ...state,
+    tasks: state.tasks.map((task) => task._id === original.taskId ? { ...task, status: "in_review" as const } : task),
+    payouts: state.payouts.map((payout) => payout._id === original._id
+      ? { ...payout, status: "settling" as const, updatedAt: staleAt }
+      : payout),
+  }));
+  createPreviewBackend(store, () => {});
+  assert.equal(store.get().payouts.find(({ _id }) => _id === original._id)?.status, "paid");
+  assert.equal(store.get().tasks.find(({ _id }) => _id === original.taskId)?.status, "paid");
+});
+
 test("preview clients and testers share the simulated Telegram link and preferences", async (t) => {
   mockPreviewStorage(t);
   t.mock.timers.enable({ apis: ["setTimeout"] });

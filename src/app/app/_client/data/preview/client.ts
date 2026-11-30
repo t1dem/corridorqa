@@ -21,6 +21,26 @@ import {
 const MAX_CHECKLIST_STEPS = 10;
 const MAX_CHECKLIST_STEP_LENGTH = 240;
 
+const PREVIEW_SETTLEMENT_MS = 2_500;
+
+function resumeSettlements(store: Store) {
+  const now = Date.now();
+  const due = store.get().payouts.filter((payout) =>
+    payout.status === "settling" && now - payout.updatedAt >= PREVIEW_SETTLEMENT_MS);
+  if (!due.length) return;
+  const payoutIds = new Set(due.map((payout) => payout._id));
+  const taskIds = new Set(due.map((payout) => payout.taskId));
+  store.set((current) => ({
+    ...current,
+    tasks: current.tasks.map((task) => taskIds.has(task._id) && task.status === "in_review"
+      ? { ...task, status: "paid" as const, updatedAt: now }
+      : task),
+    payouts: current.payouts.map((payout) => payoutIds.has(payout._id) && payout.status === "settling"
+      ? { ...payout, status: "paid" as const, updatedAt: now }
+      : payout),
+  }));
+}
+
 function requireOwnedTask(state: PreviewState, taskId: Id<"tasks">) {
   const task = requireTask(state, taskId);
   if (task.ownerId !== state.me._id) throw new ConvexError("Task not found.");
@@ -71,6 +91,7 @@ function detail(state: PreviewState, taskId: string): TaskDetail | null {
 
 
 export function createPreviewBackend(store: Store, onExit: () => void): ActiveClientBackend {
+  resumeSettlements(store);
   let walletChallenge: { address: string; nonce: string; expiresAt: number; message: string } | undefined;
   return {
     mode: "preview",
