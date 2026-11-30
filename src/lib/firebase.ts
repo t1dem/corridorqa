@@ -106,6 +106,12 @@ function walletErrorCode(error: unknown): number | undefined {
   return typeof parsed === "number" && Number.isFinite(parsed) ? parsed : undefined;
 }
 
+function celoSwitchError(error: unknown): Error {
+  return new Error(walletErrorCode(error) === 4001
+    ? "Wallet chain switch was rejected."
+    : "Could not switch the wallet to Celo Mainnet.");
+}
+
 async function readBrowserWalletChain(wallet: BrowserWallet): Promise<number> {
   const value = await wallet.request({ method: "eth_chainId" });
   if (typeof value !== "string" || !/^0x[0-9a-fA-F]+$/.test(value)) {
@@ -116,20 +122,24 @@ async function readBrowserWalletChain(wallet: BrowserWallet): Promise<number> {
 
 export async function ensureBrowserWalletOnCelo(wallet: BrowserWallet): Promise<void> {
   if (await readBrowserWalletChain(wallet) === CELO_CHAIN_ID) return;
+  const switchChain = () => wallet.request({ method: "wallet_switchEthereumChain", params: [{ chainId: CELO_CHAIN_HEX }] });
   try {
-    await wallet.request({ method: "wallet_switchEthereumChain", params: [{ chainId: CELO_CHAIN_HEX }] });
+    await switchChain();
   } catch (error) {
-    if (walletErrorCode(error) !== 4902) {
-      throw new Error(walletErrorCode(error) === 4001
-        ? "Wallet chain switch was rejected."
-        : "Could not switch the wallet to Celo Mainnet.");
-    }
+    if (walletErrorCode(error) !== 4902) throw celoSwitchError(error);
     try {
       await wallet.request({ method: "wallet_addEthereumChain", params: [CELO_CHAIN_PARAMETERS] });
     } catch (addError) {
       throw new Error(walletErrorCode(addError) === 4001
         ? "Wallet chain switch was rejected."
         : "Could not add Celo Mainnet to the wallet.");
+    }
+    // EIP-3085 leaves chain selection up to the wallet after adding a chain.
+    if (await readBrowserWalletChain(wallet) === CELO_CHAIN_ID) return;
+    try {
+      await switchChain();
+    } catch (switchError) {
+      throw celoSwitchError(switchError);
     }
   }
   if (await readBrowserWalletChain(wallet) !== CELO_CHAIN_ID) {

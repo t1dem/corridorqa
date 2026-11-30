@@ -48,7 +48,8 @@ export function PreviewProvider({ children }: { children: ReactNode }) {
       }
       initial = true;
     }
-    setPreview(initial);
+    // Strict Mode can replay setup after the demo parameter has been consumed.
+    setPreview((current) => current ?? initial);
 
     const onStorage = () => setPreview(readPreview());
     window.addEventListener("storage", onStorage);

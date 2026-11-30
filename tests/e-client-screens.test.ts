@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import type { FunctionArgs, FunctionReference, FunctionReturnType } from "convex/server";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 import type { QueryCtx } from "../convex/_generated/server";
 import { getMineById } from "../convex/tasks";
+import { checklistOf, verdictOf } from "../src/app/app/_client/client/checks-model";
+import { createPreviewBackend } from "../src/app/app/_client/data/preview/client";
+import { createStore } from "../src/app/app/_client/data/preview/store";
 
 const now = Date.now();
 const projectId = "e-client-screens-test";
@@ -140,4 +145,17 @@ test("owner task detail carries the nonce of the claim each video used", async (
   const current = detail.submissions.find((entry) => entry._id === newSubmissionId);
   assert.equal(older?.claimNonce, "CQ-OLD-0000");
   assert.equal(current?.claimNonce, "CQ-NEW-0000");
+});
+
+test("the seeded preview report supplies the failed step to the Checks verdict", () => {
+  const backend = createPreviewBackend(createStore(), () => {});
+  function Verdict() {
+    const task = backend.useTask("demo_task_9" as Id<"tasks">);
+    assert.ok(task);
+    const submission = task.submissions.find(({ _id }) => _id === "demo_submission_9");
+    assert.ok(submission);
+    return verdictOf(submission, submission.stepResults, checklistOf(task).length).text;
+  }
+
+  assert.equal(renderToStaticMarkup(createElement(Verdict)), "Problem at step 3");
 });

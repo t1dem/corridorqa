@@ -1,4 +1,5 @@
-import { BlockList, isIP } from "node:net";
+import type { IncomingMessage } from "node:http";
+import { BlockList, isIP, type LookupFunction } from "node:net";
 import { formatUnits, isAddress, maxUint256 } from "viem";
 import { z } from "zod";
 import { CELO_CHAIN_ID, CELO_CONTRACTS, USDT_DECIMALS } from "./celo-config";
@@ -168,16 +169,77 @@ export function parseBaselineUrl(value: string): URL {
   return url;
 }
 
-async function requestPublicPage(url: URL, signal: AbortSignal): Promise<Response> {
-  return fetch(url, {
+const probeHeaders = {
+  "User-Agent": "CorridorQA-BaselineProbe/1.0 (+https://github.com/t1dem/corridorqa)",
+  Accept: "text/html,application/xhtml+xml",
+  "Accept-Encoding": "identity",
+};
+
+function shouldReadPage(httpStatus: number, contentType?: string | null, contentEncoding?: string | null) {
+  return httpStatus >= 200 && httpStatus < 300
+    && /^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(contentType ?? "")
+    && (!contentEncoding || contentEncoding === "identity");
+}
+
+async function requestWorkerPage(url: URL, signal: AbortSignal) {
+  // Deployed Workers enforce public routing via global_fetch_strictly_public in wrangler.jsonc.
+  const response = await fetch(url, {
     redirect: "manual",
     signal,
-    headers: {
-      "User-Agent": "CorridorQA-BaselineProbe/1.0 (+https://github.com/t1dem/corridorqa)",
-      Accept: "text/html,application/xhtml+xml",
-      "Accept-Encoding": "identity",
-    },
+    headers: probeHeaders,
   });
+  const httpStatus = response.status;
+  if (shouldReadPage(httpStatus, response.headers.get("content-type"), response.headers.get("content-encoding"))) {
+    return { httpStatus, page: await readPagePrefix(response) };
+  }
+  await response.body?.cancel().catch(() => undefined);
+  return { httpStatus, page: new Uint8Array() };
+}
+
+async function requestNodePage(url: URL, signal: AbortSignal) {
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  const family = isIP(host);
+  const { default: dns } = await import("node:dns/promises");
+  signal.throwIfAborted();
+  const addresses = family ? [{ address: host, family }] : await dns.lookup(host, { all: true });
+  if (!addresses.length || addresses.some(({ address }) => !isPublicAddress(address))) {
+    throw new Error("DNS resolved to a non-public address.");
+  }
+
+  // Pin the socket to a checked address while preserving the URL hostname for Host and TLS.
+  const destination = addresses.find((address) => address.family === 4) ?? addresses[0];
+  const lookup: LookupFunction = (_hostname, options, callback) => {
+    if (options.all) callback(null, [destination]);
+    else callback(null, destination.address, destination.family);
+  };
+  const { default: transport } = url.protocol === "https:" ? await import("node:https") : await import("node:http");
+  signal.throwIfAborted();
+  const response = await new Promise<IncomingMessage>((resolve, reject) => {
+    const request = transport.request(url, {
+      agent: false,
+      family: destination.family,
+      lookup,
+      signal,
+      headers: probeHeaders,
+    }, resolve);
+    request.once("error", reject);
+    request.end();
+  });
+
+  const httpStatus = response.statusCode ?? null;
+  if (httpStatus === null || !shouldReadPage(httpStatus, response.headers["content-type"], response.headers["content-encoding"])) {
+    response.destroy();
+    return { httpStatus, page: new Uint8Array() };
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of response as AsyncIterable<Buffer>) {
+    const part = chunk.subarray(0, MAX_PAGE_BYTES - size);
+    chunks.push(part);
+    size += part.byteLength;
+    if (size === MAX_PAGE_BYTES) break;
+  }
+  return { httpStatus, page: Buffer.concat(chunks, size) };
 }
 
 async function readPagePrefix(response: Response): Promise<Uint8Array> {
@@ -218,19 +280,20 @@ export async function runDatacenterBaselineProbe(targetUrl: string): Promise<Dat
 
   activeProbes++;
   const signal = AbortSignal.timeout(10_000);
+  const request = globalThis.navigator?.userAgent === "Cloudflare-Workers"
+    ? requestWorkerPage(url, signal)
+    : requestNodePage(url, signal);
+  const releaseProbe = () => { activeProbes--; };
+  // A timed-out system DNS lookup can still be running after the response ends.
+  void request.then(releaseProbe, releaseProbe);
+  let onTimeout: (() => void) | undefined;
   try {
-    const response = await requestPublicPage(url, signal);
-    const httpStatus = response.status;
-    const reachable = httpStatus >= 200 && httpStatus < 300;
-    const isHtml = /^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(response.headers.get("content-type") ?? "");
-    const contentEncoding = response.headers.get("content-encoding");
-    const isIdentity = !contentEncoding || contentEncoding === "identity";
-    let page: Uint8Array = new Uint8Array();
-    if (reachable && isHtml && isIdentity) {
-      page = await readPagePrefix(response);
-    } else {
-      await response.body?.cancel().catch(() => undefined);
-    }
+    const timeout = new Promise<never>((_, reject) => {
+      onTimeout = () => reject(signal.reason);
+      signal.addEventListener("abort", onTimeout, { once: true });
+    });
+    const { httpStatus, page } = await Promise.race([request, timeout]);
+    const reachable = httpStatus !== null && httpStatus >= 200 && httpStatus < 300;
     const html = new TextDecoder().decode(page);
     const titleMatch = html.match(/<title(?:\s[^<>]{0,400})?>([^<]{1,140})<\/title>/i);
     return {
@@ -246,6 +309,6 @@ export async function runDatacenterBaselineProbe(targetUrl: string): Promise<Dat
       error: signal.aborted ? "Baseline probe timed out." : "Baseline probe failed or was blocked by SSRF policy.",
     };
   } finally {
-    activeProbes--;
+    if (onTimeout) signal.removeEventListener("abort", onTimeout);
   }
 }

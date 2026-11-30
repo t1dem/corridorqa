@@ -316,8 +316,8 @@ function Limits({ policy }: { policy: Policy }) {
       </summary>
       <div className={css.limitsBody}>
         <SettingRow label="Most per check" htmlFor="limit-task" status={perCheck.status} hint="Your wallet allows up to $2.00. Use at most six decimal places.">
-          <MoneyInput id="limit-task" min={1} max={2} step={0.1} value={policy.maxPerTaskUsdt}
-            onChange={(value) => void perCheck.save({ maxPerTaskUsdt: Math.round(value * 10) / 10 })} />
+          <MoneyInput id="limit-task" min={1} max={2} step={0.000001} value={policy.maxPerTaskUsdt}
+            onChange={(value) => void perCheck.save({ maxPerTaskUsdt: value })} />
         </SettingRow>
         <SettingRow label="Most per week" htmlFor="limit-week" status={perWeek.status} hint="Your wallet allows up to $10.00. Use at most six decimal places.">
           <MoneyInput id="limit-week" min={1} max={10} step={0.5} value={policy.weeklyCapUsdt}

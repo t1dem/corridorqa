@@ -3,7 +3,7 @@
 import { ConvexProviderWithAuth, ConvexReactClient, useConvexAuth, useMutation } from "convex/react";
 import { beforeAuthStateChanged, onIdTokenChanged, type User } from "firebase/auth";
 import {
-  createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode,
+  createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode,
 } from "react";
 import { api } from "../../../convex/_generated/api";
 import {
@@ -156,6 +156,7 @@ function useFirebaseConvexAuth() {
   const { firebaseUser, loading, setError, authEpoch, markTokenRefreshFailed } = useAuthSession();
   const recoveryAttempt = useRef(0);
   const recoveryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sessionLifetime = useRef<AbortController | null>(null);
   const [recoveryEpoch, setRecoveryEpoch] = useState(0);
 
   const stopRecovery = useCallback(() => {
@@ -176,24 +177,33 @@ function useFirebaseConvexAuth() {
     }, delay);
   }, [firebaseUser]);
 
-  useEffect(() => () => stopRecovery(), [stopRecovery]);
+  // Establish the lifetime before Convex starts fetching tokens in its effects.
+  useLayoutEffect(() => {
+    const lifetime = new AbortController();
+    sessionLifetime.current = lifetime;
+    return () => {
+      lifetime.abort();
+      stopRecovery();
+    };
+  }, [stopRecovery]);
 
   // authEpoch and recoveryEpoch do not change the fetch itself; changing either reinstalls Convex auth.
   const fetchAccessToken = useCallback(async ({ forceRefreshToken }: { forceRefreshToken: boolean }) => {
-    if (!firebaseUser) return null;
+    const signal = sessionLifetime.current?.signal;
+    if (!firebaseUser || !signal || signal.aborted) return null;
+    const isCurrentSession = () => !signal.aborted && auth?.currentUser === firebaseUser;
     try {
       const token = await retryWithBackoff(
-        () => getCurrentFirebaseIdToken(firebaseUser, forceRefreshToken),
-        () => auth?.currentUser === firebaseUser,
+        () => isCurrentSession() ? getCurrentFirebaseIdToken(firebaseUser, forceRefreshToken) : Promise.resolve(null),
+        isCurrentSession,
         TOKEN_RETRY_DELAYS_MS,
       );
-      if (auth?.currentUser === firebaseUser) {
-        stopRecovery();
-        setError(null);
-      }
+      if (!isCurrentSession()) return null;
+      stopRecovery();
+      setError(null);
       return token;
     } catch (error) {
-      if (auth?.currentUser === firebaseUser) {
+      if (isCurrentSession()) {
         markTokenRefreshFailed();
         scheduleRecovery();
         setError(error instanceof Error ? error : new Error("Could not refresh the Firebase session."));

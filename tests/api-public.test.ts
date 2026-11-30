@@ -68,6 +68,12 @@ test("precheck rejects oversized JSON before any upstream fetch", async (t) => {
 });
 
 test("precheck shares one in-flight baseline probe for identical targets", async (t) => {
+  const navigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { userAgent: "Cloudflare-Workers" } });
+  t.after(() => {
+    if (navigator) Object.defineProperty(globalThis, "navigator", navigator);
+    else Reflect.deleteProperty(globalThis, "navigator");
+  });
   let calls = 0;
   let release: () => void = () => undefined;
   const gate = new Promise<void>((resolve) => { release = resolve; });

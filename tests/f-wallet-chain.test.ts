@@ -45,3 +45,30 @@ test("wallet chain rejection is readable and does not retry in a loop", async ()
   await assert.rejects(ensureBrowserWalletOnCelo(wallet), /Wallet chain switch was rejected\./);
   assert.equal(switches, 1);
 });
+
+test("wallet chain check switches to Celo when adding it leaves the old chain active", async () => {
+  let chainId = "0x1";
+  let added = false;
+  const calls: string[] = [];
+  const wallet: BrowserWallet = {
+    request: async ({ method, params }) => {
+      calls.push(method);
+      if (method === "eth_chainId") return chainId;
+      if (method === "wallet_addEthereumChain") {
+        added = true;
+        return null;
+      }
+      assert.equal(method, "wallet_switchEthereumChain");
+      assert.deepEqual(params, [{ chainId: "0xa4ec" }]);
+      if (!added) throw Object.assign(new Error("Unknown chain"), { code: 4902 });
+      chainId = "0xa4ec";
+      return null;
+    },
+  };
+
+  await ensureBrowserWalletOnCelo(wallet);
+  assert.deepEqual(calls, [
+    "eth_chainId", "wallet_switchEthereumChain", "wallet_addEthereumChain",
+    "eth_chainId", "wallet_switchEthereumChain", "eth_chainId",
+  ]);
+});

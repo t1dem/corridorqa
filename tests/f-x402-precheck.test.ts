@@ -1,4 +1,10 @@
 import assert from "node:assert/strict";
+import dns from "node:dns/promises";
+import { EventEmitter } from "node:events";
+import type { IncomingMessage } from "node:http";
+import https from "node:https";
+import type { LookupFunction } from "node:net";
+import { Readable } from "node:stream";
 import { test } from "node:test";
 import { parseBaselineUrl, runDatacenterBaselineProbe } from "../src/lib/x402-client";
 
@@ -18,6 +24,12 @@ test("baseline URL validation accepts public URLs and rejects private or local h
 });
 
 test("baseline probe does not follow redirects, caps the page prefix, and keeps short pages intact", async (t) => {
+  const navigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { userAgent: "Cloudflare-Workers" } });
+  t.after(() => {
+    if (navigator) Object.defineProperty(globalThis, "navigator", navigator);
+    else Reflect.deleteProperty(globalThis, "navigator");
+  });
   const encode = new TextEncoder();
   let cancelled = false;
   const stream = new ReadableStream<Uint8Array>({
@@ -37,6 +49,7 @@ test("baseline probe does not follow redirects, caps the page prefix, and keeps 
     assert.equal(init?.redirect, "manual");
     assert.ok(init?.signal instanceof AbortSignal);
     if (calls === 1) return new Response(stream, { status: 200, headers });
+    if (calls === 3) return new Response(null, { status: 302, headers: { Location: "/next" } });
     const shortHtml = "<html><head><title>Short page</title></head></html>";
     const shortStream = new ReadableStream<Uint8Array>({
       type: "bytes",
@@ -60,4 +73,49 @@ test("baseline probe does not follow redirects, caps the page prefix, and keeps 
   assert.equal(fetch.mock.callCount(), 2);
   assert.equal(shortProbe.pageTitle, "Short page");
   assert.equal(shortProbe.contentLength, "<html><head><title>Short page</title></head></html>".length);
+
+  const redirectProbe = await runDatacenterBaselineProbe("https://public.example.com/redirect");
+  assert.equal(redirectProbe.httpStatus, 302);
+  assert.equal(fetch.mock.callCount(), 3);
+});
+
+test("the Node probe rejects a mixed public and private DNS answer before opening a connection", async (t) => {
+  const lookup = t.mock.method(dns, "lookup", async () => [
+    { address: "93.184.215.14", family: 4 },
+    { address: "::1", family: 6 },
+  ]);
+  const request = t.mock.method(https, "request", () => { throw new Error("Unexpected connection"); });
+
+  const probe = await runDatacenterBaselineProbe("https://public.example.com/");
+  assert.equal(probe.httpStatus, null);
+  assert.match(probe.error ?? "", /blocked by SSRF policy/);
+  assert.deepEqual(lookup.mock.calls[0]?.arguments, ["public.example.com", { all: true }]);
+  assert.equal(request.mock.callCount(), 0);
+});
+
+test("the Node probe uses the validated address and reads only the bounded HTML prefix", async (t) => {
+  const address = { address: "93.184.215.14", family: 4 };
+  const lookup = t.mock.method(dns, "lookup", async () => [address]);
+  const response = Object.assign(Readable.from([
+    Buffer.from("<title>Public shop</title>"),
+    Buffer.alloc(70_000, "x"),
+  ]), { statusCode: 200, headers: { "content-type": "text/html" } });
+  const request = t.mock.method(https, "request", (
+    url: URL, options: { lookup: LookupFunction; agent: boolean }, resolve: (response: IncomingMessage) => void,
+  ) => {
+    assert.equal(url.hostname, "public.example.com");
+    assert.equal(options.agent, false);
+    options.lookup(url.hostname, { all: true }, (error, addresses) => {
+      assert.equal(error, null);
+      assert.deepEqual(addresses, [address]);
+    });
+    return Object.assign(new EventEmitter(), { end: () => resolve(response as IncomingMessage) });
+  });
+
+  const probe = await runDatacenterBaselineProbe("https://public.example.com/");
+  assert.equal(probe.httpStatus, 200);
+  assert.equal(probe.pageTitle, "Public shop");
+  assert.equal(probe.contentLength, 65_536);
+  assert.equal(lookup.mock.callCount(), 1);
+  assert.equal(request.mock.callCount(), 1);
 });

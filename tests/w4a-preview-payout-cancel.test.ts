@@ -139,3 +139,19 @@ test("preview cancel payment returns a failed pre-send payout to review", async 
   });
   assert.equal(store.get().submissions.find((entry) => entry._id === payout.submissionId)?.reviewDecision, "rejected");
 });
+
+test("a stale preview tab cannot cancel a payout after another tab retries it", async (t) => {
+  mockPreviewStorage(t);
+  const firstTab = createStore();
+  const secondTab = createStore();
+  const payout = secondTab.get().payouts.find((entry) => entry.status === "failed"
+    && entry.sendStartedAt === undefined && !entry.callsId && !entry.txHash);
+  assert.ok(payout);
+
+  await createPreviewBackend(firstTab, () => {}).retryPayout(payout._id);
+  await assert.rejects(createPreviewBackend(secondTab, () => {}).cancelPayout(payout._id), /cannot be cancelled/);
+
+  const reloaded = createStore().get();
+  assert.equal(reloaded.payouts.find(({ _id }) => _id === payout._id)?.status, "settling");
+  assert.equal(reloaded.submissions.find(({ _id }) => _id === payout.submissionId)?.reviewDecision, "approved");
+});
