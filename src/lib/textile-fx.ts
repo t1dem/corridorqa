@@ -20,6 +20,8 @@ import {
 export const TEXTILE_API_BASE = "https://api.textilecredit.com";
 export const TEXTILE_QUOTE_TOO_LOW = "Textile quoted a rate below the amount shown to the tester.";
 export const TEXTILE_REQUEST_TIMEOUT_MS = 75_000;
+// Twenty seconds is about twenty Celo blocks for relay inclusion while leaving part of a normal 30-second quote for pre-send checks.
+export const TEXTILE_MIN_EXECUTION_BUFFER_MS = 20_000;
 export const TEXTILE_REACTOR_ABI = parseAbi([
   "function execute((bytes order, bytes sig) order) payable",
   "function executeBatch((bytes order, bytes sig)[] orders) payable",
@@ -92,7 +94,7 @@ export function assertTextileQuoteFresh(
 ): void {
   const expires = Date.parse(quote.expiresAt);
   const deadline = Date.parse(quote.orderDeadline ?? "");
-  if (!Number.isFinite(expires) || !Number.isFinite(deadline) || Math.min(expires, deadline) <= now + 5_000) {
+  if (!Number.isFinite(expires) || !Number.isFinite(deadline) || Math.min(expires, deadline) <= now + TEXTILE_MIN_EXECUTION_BUFFER_MS) {
     throw new Error("Textile firm quote is expired or too close to its deadline.");
   }
 }
@@ -353,7 +355,7 @@ export function validateFirmQuote(
     if (sig === "0x" || !matches(info.reactor, reactor) || info.swapper === zeroAddress ||
         matches(info.swapper, expected.taker) || !matches(input.token, token.address) ||
         input.amount <= 0n || input.amount !== input.maxAmount || outputs.length === 0 ||
-        info.deadline * 1_000n <= BigInt(Date.now() + 5_000)) {
+        info.deadline * 1_000n <= BigInt(Date.now() + TEXTILE_MIN_EXECUTION_BUFFER_MS)) {
       throw new Error("Textile signed order has an invalid maker, token, amount or deadline.");
     }
     if (!matches(info.validationContract, CELO_CONTRACTS.TEXTILE_PREFERRED_FILLER)) {

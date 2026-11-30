@@ -269,7 +269,7 @@ export const settle = internalAction({
       });
       if (!currentCheck.allowed) throw new SettlementFailure(currentCheck.reason);
 
-      failureReason = "The Textile firm quote expired before submission.";
+      failureReason = "The Textile firm quote expired before submission. You can retry this payout.";
       assertTextileQuoteFresh(quote);
       failureReason = "Could not prepare the payout for submission.";
       const sendBlockNumber = await publicClient.getBlockNumber();

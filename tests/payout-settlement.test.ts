@@ -13,7 +13,8 @@ import { checkPayoutOnChain, previewPayoutMinimumFailure, reconcileRetryDelay, s
 import { CELO_CONTRACTS, CORRIDOR_TOKENS } from "../src/lib/celo-config";
 import { verifySettlementReceipt } from "../src/lib/settlement";
 import {
-  meetsPreviewPayoutMinimum, TEXTILE_QUOTE_TOO_LOW, TEXTILE_REACTOR_ABI, TextileQuoteTooLowError, validateFirmQuote,
+  assertTextileQuoteFresh, meetsPreviewPayoutMinimum, TEXTILE_MIN_EXECUTION_BUFFER_MS, TEXTILE_QUOTE_TOO_LOW,
+  TEXTILE_REACTOR_ABI, TextileQuoteTooLowError, validateFirmQuote,
 } from "../src/lib/textile-fx";
 import {
   cancelFailed, expireAttempt, finishFailed, finishPaid, getForSettlement, listPaidProofs, markLegacyUnscheduled,
@@ -277,6 +278,17 @@ test("cancelFailed refuses non-failed payouts and non-owners", async (t) => {
   await assert.rejects(callHandler(api.payouts.cancelFailed, cancelFailed, foreign.ctx, { payoutId }), /Payout not found/);
   assert.equal(foreign.rows.payouts.length, 1);
   assert.equal(foreign.submission.reviewDecision, "approved");
+});
+
+test("firm quotes keep enough execution time for relay inclusion", () => {
+  const start = Date.now();
+  const validUntil = new Date(start + TEXTILE_MIN_EXECUTION_BUFFER_MS + 1).toISOString();
+  assert.doesNotThrow(() => assertTextileQuoteFresh({ expiresAt: validUntil, orderDeadline: validUntil }, start));
+  const staleUntil = new Date(start + TEXTILE_MIN_EXECUTION_BUFFER_MS).toISOString();
+  assert.throws(
+    () => assertTextileQuoteFresh({ expiresAt: staleUntil, orderDeadline: staleUntil }, start),
+    /too close to its deadline/,
+  );
 });
 
 test("firm quotes enforce the corridor floor and limit preview slippage to the first attempt", () => {
