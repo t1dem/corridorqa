@@ -228,8 +228,9 @@ function Report({ task, detail }: { task: TaskBase; detail: TaskDetail | undefin
 
         {payoutFailed ? null : detail ? payment : <Skeleton height={96} />}
 
-        {waiting && waitingSubmission && shown?._id === waitingSubmission._id ? (
-          <DecisionBar reward={task.rewardUsdt} onDecide={(choice, note) => void decision.decide(choice, note)} />
+        {waitingSubmission && shown?._id === waitingSubmission._id ? (
+          <DecisionBar reward={task.rewardUsdt} pending={decision.optimistic !== null}
+            onDecide={(choice, note) => void decision.decide(choice, note)} />
         ) : null}
       </div>
     </div>

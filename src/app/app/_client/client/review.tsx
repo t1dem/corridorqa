@@ -61,9 +61,10 @@ function typing(target: EventTarget | null) {
  * the decision is pending. A approves and R rejects when focus isn't in a text field.
  * Rejecting needs the note: it is the only way the tester learns why, so Reject without one opens the field.
  */
-export function DecisionBar({ reward, onDecide }: {
+export function DecisionBar({ reward, onDecide, pending }: {
   reward: number;
   onDecide(decision: Decision, note?: string): void;
+  pending: boolean;
 }) {
   const [note, setNote] = useState("");
   const [noteOpen, setNoteOpen] = useState(false);
@@ -84,15 +85,16 @@ export function DecisionBar({ reward, onDecide }: {
   }, [noteOpen, note]);
 
   const reject = useCallback(() => {
+    if (pending) return;
     if (note.trim()) return onDecide("reject", note);
     setNoteOpen(true);
     setAsking(true);
     field.current?.focus();
-  }, [note, onDecide]);
+  }, [note, onDecide, pending]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
+      if (pending || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
       if (event.key === "a" || event.key === "A") onDecide("approve", note);
       else if (event.key === "r" || event.key === "R") {
         event.preventDefault();
@@ -101,12 +103,12 @@ export function DecisionBar({ reward, onDecide }: {
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [note, onDecide, reject]);
+  }, [note, onDecide, pending, reject]);
 
   return (
     <div ref={bar} className={css.bar} role="region" aria-label="Your decision">
       {noteOpen ? (
-        <input ref={field} className={cx(s.input, css.note)} autoFocus value={note} onChange={(event) => setNote(event.target.value)}
+        <input ref={field} className={cx(s.input, css.note)} autoFocus value={note} disabled={pending} onChange={(event) => setNote(event.target.value)}
           placeholder={asking ? "Why are you rejecting it? The tester will see this" : "Note to the tester"}
           aria-label={asking ? "Why you’re rejecting it" : "Note to the tester"} maxLength={280}
           onKeyDown={(event) => {
@@ -118,15 +120,15 @@ export function DecisionBar({ reward, onDecide }: {
           }} />
       ) : null}
       <div className={css.buttons}>
-        <Button variant="primary" size="large" className={css.approve} onClick={() => onDecide("approve", note)}
+        <Button variant="primary" size="large" className={css.approve} disabled={pending} onClick={() => onDecide("approve", note)}
           aria-keyshortcuts="A" title="Approve and pay (A)">
           Approve & pay <span className={css.approveAmount}>{formatUsd(reward)}</span>
         </Button>
-        <Button variant="danger" size="large" onClick={reject} aria-keyshortcuts="R" title="Reject (R)">
+        <Button variant="danger" size="large" disabled={pending} onClick={reject} aria-keyshortcuts="R" title="Reject (R)">
           Reject
         </Button>
         {!noteOpen ? (
-          <Button variant="quiet" size="large" className={css.addNote} onClick={() => setNoteOpen(true)} aria-label="Add a note">
+          <Button variant="quiet" size="large" className={css.addNote} disabled={pending} onClick={() => setNoteOpen(true)} aria-label="Add a note">
             <NoteIcon /><span className={css.addNoteLabel}>Add a note</span>
           </Button>
         ) : null}
