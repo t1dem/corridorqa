@@ -7,6 +7,8 @@ import { recordEntry } from "./ledger";
 import { scheduleTelegram } from "./telegram";
 
 export const DEPOSIT_CONFIRMATIONS = 24n;
+// 0.01 USDT, far below the $1 minimum task reward.
+export const MIN_DEPOSIT_AMOUNT_UNITS = 10_000n;
 
 export type ScannedDepositTransfer = {
   txHash: string;

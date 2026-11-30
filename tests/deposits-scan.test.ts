@@ -151,14 +151,29 @@ function overlappingScanContext(mutationCtx: MutationCtx) {
   return { ctx, firstMutationDone };
 }
 
+function recordingScanContext(mutationCtx: MutationCtx) {
+  return {
+    runMutation: async (ref: Ref, input: unknown) => {
+      switch (getFunctionName(ref)) {
+        case "clientLedger:getNextBlock":
+          return 50n;
+        case "celoDeposits:recordDepositBatch":
+          return callMutation(recordDepositBatch, mutationCtx, input);
+        default:
+          throw new Error(`Unexpected mutation ${getFunctionName(ref)}`);
+      }
+    },
+  } as unknown as ActionCtx;
+}
+
 const transferEvent = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
 const sender = "0x1111111111111111111111111111111111111111" as const;
 
-function transferLog(txHash: `0x${string}`, logIndex: number, blockNumber: number) {
+function transferLog(txHash: `0x${string}`, logIndex: number, blockNumber: number, amountUnits = 1_200_000) {
   return {
     address: CELO_CONTRACTS.USDT,
     topics: encodeEventTopics({ abi: [transferEvent], eventName: "Transfer", args: { from: sender, to: treasury } }),
-    data: numberToHex(1_200_000, { size: 32 }),
+    data: numberToHex(amountUnits, { size: 32 }),
     logIndex: numberToHex(logIndex),
     blockNumber: numberToHex(blockNumber),
     transactionIndex: "0x0",
@@ -195,4 +210,27 @@ test("interleaved scans keep unique transfers idempotently and advance the curso
   assert.equal(store.all("depositCursors")[0].nextBlock, 100n);
   const keys = store.all("treasuryTransfers").map((row) => `${String(row.txHash)}:${String(row.logIndex)}`).sort();
   assert.deepEqual(keys, [`${firstHash}:0`, `${secondHash}:1`].sort());
+});
+
+test("zero and dust transfers are ignored without blocking cursor advancement", async (t) => {
+  configure(t);
+  const store = depositStore();
+  store.db.insert("depositCursors", { treasury, nextBlock: 50n }, "cursor");
+  const zeroHash = `0x${"c".repeat(64)}` as `0x${string}`;
+  const dustHash = `0x${"d".repeat(64)}` as `0x${string}`;
+  const minimumHash = `0x${"e".repeat(64)}` as `0x${string}`;
+  const depositHash = `0x${"f".repeat(64)}` as `0x${string}`;
+  mockRpc(t, 123n, () => [
+    transferLog(zeroHash, 0, 60, 0),
+    transferLog(dustHash, 1, 61, 9_999),
+    transferLog(minimumHash, 2, 62, 10_000),
+    transferLog(depositHash, 3, 63, 1_200_000),
+  ]);
+
+  const result = await callAction<Record<string, never>, ScanResult>(scanCron, recordingScanContext(store.ctx), {});
+
+  assert.deepEqual(result, { scannedThroughBlock: 99, caughtUp: true, blocksBehind: 0 });
+  assert.equal(store.all("depositCursors")[0].nextBlock, 100n);
+  const keys = store.all("treasuryTransfers").map((row) => `${String(row.txHash)}:${String(row.logIndex)}`).sort();
+  assert.deepEqual(keys, [`${minimumHash}:2`, `${depositHash}:3`].sort());
 });

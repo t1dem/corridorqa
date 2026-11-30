@@ -6,7 +6,9 @@ import { celo } from "viem/chains";
 import { CELO_CHAIN_ID, CELO_CONTRACTS, CELO_RPC_OPTIONS, CELO_RPC_URL } from "../src/lib/celo-config";
 import { internal } from "./_generated/api";
 import { action, internalAction, internalMutation, type ActionCtx } from "./_generated/server";
-import { DEPOSIT_CONFIRMATIONS, findDepositCursor, recordDepositTransfers, requireTreasury } from "./lib/deposits";
+import {
+  DEPOSIT_CONFIRMATIONS, MIN_DEPOSIT_AMOUNT_UNITS, findDepositCursor, recordDepositTransfers, requireTreasury,
+} from "./lib/deposits";
 
 const TRANSFER = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
 const BLOCKS_PER_SCAN = 1_000n;
@@ -85,7 +87,7 @@ async function scan(ctx: ActionCtx): Promise<ScanResult> {
       throw new Error("Celo RPC returned an invalid deposit log.");
     }
     return { txHash: transactionHash, logIndex, blockNumber, sender: args.from, amountUnits: args.value };
-  });
+  }).filter((transfer) => transfer.amountUnits >= MIN_DEPOSIT_AMOUNT_UNITS);
   // The cursor advances only after every batch commits. A retry can replay committed batches safely.
   const batchCount = Math.max(1, Math.ceil(transfers.length / TRANSFERS_PER_MUTATION));
   let scanned = fromBlock - 1n;
