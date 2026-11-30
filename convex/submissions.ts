@@ -3,6 +3,7 @@ import {
   MAX_VIDEO_BYTES, MAX_VIDEO_DURATION_SEC, MIN_VIDEO_DURATION_SEC, VIDEO_MIME_TYPES,
   verifyTesterVerification,
 } from "../src/lib/tester-verification";
+import { isReservedSettlementAddress } from "../src/lib/celo-config";
 import { INSUFFICIENT_BALANCE, rewardToUnits } from "../src/lib/ledger-money";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, type MutationCtx } from "./_generated/server";
@@ -41,6 +42,7 @@ function validateRecipient(wallet: string) {
   if (recipient.toLowerCase() === process.env.ALTANA_WALLET_ADDRESS?.trim().toLowerCase()) {
     throw new ConvexError("Payouts to the treasury wallet are prohibited.");
   }
+  if (isReservedSettlementAddress(recipient)) throw new ConvexError("This payout address is unavailable.");
   return recipient;
 }
 
