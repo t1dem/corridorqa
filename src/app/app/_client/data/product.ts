@@ -130,9 +130,7 @@ export function matchTask(
 /** Kind, time and requirements for many tasks at once (lists). */
 export function useTaskMetas(countryCode?: CountryCode): Record<string, TaskMeta> | undefined {
   const backend = useTesterBackend();
-  const served = backend.useTaskMetas(countryCode);
-  const preview = backend.mode === "preview";
-  return useMemo(() => preview ? { ...PREVIEW_PRODUCT.taskMeta, ...served } : served, [preview, served]);
+  return backend.useTaskMetas(countryCode);
 }
 
 /** Same as useTaskMetas, for one task on the client side of the workspace. */
@@ -157,9 +155,7 @@ export function useCheckReport(submissionId: string | undefined): CheckReport | 
 
 export function useTesterProfile(): TesterProfile | null | undefined {
   const backend = useTesterBackend();
-  const served = backend.useTesterProfile();
-  if (served !== undefined) return served;
-  return backend.mode === "preview" ? PREVIEW_PRODUCT.testerProfile : undefined;
+  return backend.useTesterProfile();
 }
 
 export function useEarnings(): Earnings | undefined {

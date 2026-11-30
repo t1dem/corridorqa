@@ -180,7 +180,7 @@ export function createPreviewTesterBackend(store: Store): ActiveTesterBackend {
             PREVIEW_PRODUCT.taskMeta[task._id] || task.kind === undefined) return [];
           return [[task._id, { taskId: task._id, ...previewTaskFields(task) }] as const];
         });
-        return entries.length ? Object.fromEntries(entries) : undefined;
+        return { ...PREVIEW_PRODUCT.taskMeta, ...Object.fromEntries(entries) };
       }, [state.tasks, countryCode]);
     },
     useTaskMatches: () => undefined,
@@ -192,7 +192,7 @@ export function createPreviewTesterBackend(store: Store): ActiveTesterBackend {
         payoutWallet: state.me.payoutAddress,
         telegramLinked: state.telegram.linked,
         reputation: PREVIEW_PRODUCT.testerProfile.reputation,
-      } : undefined, [setup, state.me.payoutAddress, state.telegram.linked]);
+      } : PREVIEW_PRODUCT.testerProfile, [setup, state.me.payoutAddress, state.telegram.linked]);
     },
     useEarnings: () => undefined,
     async updateTesterProfile({ countryCode, ...profile }) {
