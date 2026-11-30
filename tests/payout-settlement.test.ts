@@ -16,9 +16,10 @@ import {
   meetsPreviewPayoutMinimum, TEXTILE_QUOTE_TOO_LOW, TEXTILE_REACTOR_ABI, TextileQuoteTooLowError, validateFirmQuote,
 } from "../src/lib/textile-fx";
 import {
-  expireAttempt, finishFailed, finishPaid, getForSettlement, listPaidProofs, markLegacyUnscheduled, markReconciledUnsent,
-  MAX_SETTLEMENT_QUEUE_STEPS, recordRelayResult, retry, SETTLEMENT_QUEUE_DELAY_MS, startAttempt, startSend,
+  cancelFailed, expireAttempt, finishFailed, finishPaid, getForSettlement, listPaidProofs, markLegacyUnscheduled,
+  markReconciledUnsent, MAX_SETTLEMENT_QUEUE_STEPS, recordRelayResult, retry, SETTLEMENT_QUEUE_DELAY_MS, startAttempt, startSend,
 } from "../convex/payouts";
+import { reviewByOwner } from "../convex/submissions";
 
 const now = Date.now();
 const ownerId = "owner" as Id<"users">;
@@ -130,6 +131,153 @@ function fixture(initial: Partial<Doc<"payouts">> = {}) {
   } as unknown as MutationCtx;
   return { ctx, row, task, policy, payouts, jobs, balance };
 }
+
+function cancellationFixture(initial: Partial<Doc<"payouts">> = {}) {
+  type Row = { _id: string; [key: string]: any };
+  const claimId = "claim" as Id<"claims">;
+  const testerId = "tester" as Id<"users">;
+  const submissionId = "submission" as Id<"submissions">;
+  const testerStats = { videosSent: 1, videosApproved: 1, totalEarnedUnits: 0, pendingUnits: 1_500_000 };
+  const payout: Doc<"payouts"> = {
+    _id: payoutId, _creationTime: now, taskId, ownerId, submissionId, testerId,
+    recipientWallet: recipientAddress, corridor: "wBRL", rewardUsdt: 1.5, status: "failed", attempt: 1,
+    failureReason: "The recipient wallet address is invalid.", createdAt: now, updatedAt: now,
+    ...initial,
+  };
+  const submission = {
+    _id: submissionId, taskId, claimId, testerId, verdictStatus: "needs_review",
+    reviewDecision: "approved", reviewNote: "Looks good", automaticPayoutBlockedReason: undefined,
+  };
+  const task = {
+    _id: taskId, ownerId, title: "Checkout", rewardUsdt: payout.rewardUsdt, status: "in_review", activeClaimId: claimId,
+    rewardReserved: true, visibility: "private", linkSecret: "secret", expiresAt: now + 60_000, updatedAt: now,
+  };
+  const balance = { _id: "balance", ownerId, availableUnits: 0n, reservedUnits: 1_500_000n, spentUnits: 0n };
+  const tester = { _id: testerId, tokenIdentifier: "tester-token", testerStats };
+  const rows: Record<string, Row[]> = {
+    payouts: [payout as unknown as Row],
+    submissions: [submission as unknown as Row],
+    tasks: [task as unknown as Row],
+    users: [
+      { _id: ownerId, tokenIdentifier: "owner-token" },
+      tester as unknown as Row,
+    ],
+    clientBalances: [balance as unknown as Row],
+    ledgerEntries: [],
+  };
+  const deleted: string[] = [];
+  const tableRows = (table: string) => rows[table] ?? [];
+  const ctx = {
+    auth: {
+      getUserIdentity: async () => ({
+        issuer: `https://securetoken.google.com/${process.env.FIREBASE_PROJECT_ID}`,
+        tokenIdentifier: "owner-token",
+      }),
+    },
+    db: {
+      get: async (table: string, id?: string) => tableRows(table).find((row) => row._id === id) ?? null,
+      patch: async (table: string, id: string, patch: object) => {
+        const target = tableRows(table).find((row) => row._id === id);
+        if (target) Object.assign(target, patch);
+      },
+      delete: async (table: string, id: string) => {
+        const rowsInTable = tableRows(table);
+        const index = rowsInTable.findIndex((row) => row._id === id);
+        if (index >= 0) {
+          rowsInTable.splice(index, 1);
+          deleted.push(id);
+        }
+      },
+      insert: async (table: string, value: Row) => {
+        tableRows(table).push(value);
+        return value._id;
+      },
+      query: (table: string) => ({
+        withIndex(_index: string, apply: (range: {
+          eq(field: string, value: unknown): unknown;
+          gte(field: string, value: number): unknown;
+        }) => unknown) {
+          let matching = tableRows(table).slice();
+          const range = {
+            eq(field: string, value: unknown) {
+              matching = matching.filter((row) => row[field] === value);
+              return range;
+            },
+            gte(field: string, value: number) {
+              matching = matching.filter((row) => Number(row[field]) >= value);
+              return range;
+            },
+          };
+          apply(range);
+          return {
+            unique: async () => matching[0] ?? null,
+            collect: async () => matching,
+          };
+        },
+      }),
+    },
+    scheduler: { runAfter: async () => undefined },
+  } as unknown as MutationCtx;
+  return { ctx, payout, submission, task, tester, balance, rows, deleted };
+}
+
+function useFirebaseProject(t: { after(callback: () => void): void }) {
+  const previous = process.env.FIREBASE_PROJECT_ID;
+  process.env.FIREBASE_PROJECT_ID = "payout-test";
+  t.after(() => {
+    if (previous === undefined) delete process.env.FIREBASE_PROJECT_ID;
+    else process.env.FIREBASE_PROJECT_ID = previous;
+  });
+}
+
+test("cancelFailed returns a failed pre-send payout to review without moving the reserve", async (t) => {
+  useFirebaseProject(t);
+  const { ctx, payout, submission, task, tester, balance, rows, deleted } = cancellationFixture();
+  await callHandler(api.payouts.cancelFailed, cancelFailed, ctx, { payoutId });
+
+  assert.deepEqual(deleted, [payoutId]);
+  assert.equal(rows.payouts.length, 0);
+  assert.equal(submission.reviewDecision, undefined);
+  assert.equal(submission.reviewNote, undefined);
+  assert.equal(submission.automaticPayoutBlockedReason, undefined);
+  assert.equal(submission.claimId, task.activeClaimId);
+  assert.equal(task.status, "in_review");
+  assert.equal(tester.testerStats.videosApproved, 0);
+  assert.equal(tester.testerStats.pendingUnits, 1_500_000);
+  assert.equal(balance.reservedUnits, 1_500_000n);
+  assert.equal(rows.ledgerEntries.length, 0);
+  assert.equal(payout.status, "failed");
+
+  await callHandler(api.submissions.reviewByOwner, reviewByOwner, ctx, {
+    submissionId: submission._id, decision: "reject", reviewNote: "Not usable",
+  });
+  assert.equal(submission.reviewDecision, "rejected");
+  assert.equal(task.status, "open");
+  assert.equal(tester.testerStats.pendingUnits, 0);
+});
+
+test("cancelFailed refuses a payout that may have been sent", async (t) => {
+  useFirebaseProject(t);
+  const { ctx, submission, tester, rows, deleted } = cancellationFixture({ sendStartedAt: now - 1_000 });
+  await assert.rejects(callHandler(api.payouts.cancelFailed, cancelFailed, ctx, { payoutId }), /Check it manually/);
+  assert.equal(rows.payouts.length, 1);
+  assert.equal(deleted.length, 0);
+  assert.equal(submission.reviewDecision, "approved");
+  assert.equal(tester.testerStats.videosApproved, 1);
+});
+
+test("cancelFailed refuses non-failed payouts and non-owners", async (t) => {
+  useFirebaseProject(t);
+  const settling = cancellationFixture({ status: "settling" });
+  await assert.rejects(callHandler(api.payouts.cancelFailed, cancelFailed, settling.ctx, { payoutId }), /cannot be cancelled/);
+  assert.equal(settling.rows.payouts.length, 1);
+
+  const otherOwner = "other-owner" as Id<"users">;
+  const foreign = cancellationFixture({ ownerId: otherOwner });
+  await assert.rejects(callHandler(api.payouts.cancelFailed, cancelFailed, foreign.ctx, { payoutId }), /Payout not found/);
+  assert.equal(foreign.rows.payouts.length, 1);
+  assert.equal(foreign.submission.reviewDecision, "approved");
+});
 
 test("firm quotes enforce the corridor floor and limit preview slippage to the first attempt", () => {
   const treasury = "0x1111111111111111111111111111111111111111" as Address;

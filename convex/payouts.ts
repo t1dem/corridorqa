@@ -111,6 +111,36 @@ export const retry = mutation({
   },
 });
 
+export const cancelFailed = mutation({
+  args: { payoutId: v.id("payouts") },
+  handler: async (ctx, { payoutId }) => {
+    const user = await requireUser(ctx);
+    const payout = await ctx.db.get("payouts", payoutId);
+    if (!payout || payout.ownerId !== user._id) throw new ConvexError("Payout not found.");
+    const task = await requireOwnedTask(ctx, payout.taskId, user._id);
+    if (payout.status !== "failed" || task.status !== "in_review") {
+      throw new ConvexError("This payout cannot be cancelled.");
+    }
+    if (mayHaveSent(payout)) throw new ConvexError(MANUAL_CHECK);
+
+    const submission = await ctx.db.get("submissions", payout.submissionId);
+    if (!submission || submission.taskId !== task._id || submission.claimId !== task.activeClaimId ||
+        (submission.verdictStatus !== "approved" && submission.verdictStatus !== "needs_review") ||
+        submission.reviewDecision === "rejected") {
+      throw new ConvexError("This submission is unavailable for review.");
+    }
+
+    await changeTesterStats(ctx, submission.testerId, { videosApproved: -1 });
+    await ctx.db.patch("submissions", submission._id, {
+      reviewDecision: undefined,
+      reviewNote: undefined,
+      automaticPayoutBlockedReason: undefined,
+    });
+    await ctx.db.patch("tasks", task._id, { updatedAt: Date.now() });
+    await ctx.db.delete("payouts", payoutId);
+  },
+});
+
 export const getForSettlement = internalQuery({
   args: attemptArgs,
   handler: async (ctx, { payoutId, attempt }) => {
