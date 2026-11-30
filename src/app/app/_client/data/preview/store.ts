@@ -401,6 +401,11 @@ export function getStore() {
   return sharedStore;
 }
 
+export function previewHasLinkSecret(linkSecret: string) {
+  const state = sharedStore?.get() ?? readStoredState();
+  return state?.tasks.some((task) => task.linkSecret === linkSecret) ?? false;
+}
+
 export function clearPreviewData() {
   sharedStore?.cancelTelegramLink();
   window.localStorage.removeItem(STORAGE_KEY);

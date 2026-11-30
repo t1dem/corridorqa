@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Id } from "../convex/_generated/dataModel";
-import { createStore } from "../src/app/app/_client/data/preview/store";
+import { createStore, previewHasLinkSecret } from "../src/app/app/_client/data/preview/store";
 import { createPreviewSeed } from "../src/app/app/_client/data/preview/seed";
 
 const STORAGE_KEY = "corridorqa.preview.v1";
@@ -103,4 +103,15 @@ test("a writing tab applies its change to the newer shared state", () => {
   assert.equal(secondTab.get().telegram.testerEnabled, false);
   assert.equal(secondTab.get().telegram.clientEnabled, false);
   assert.equal(secondTab.get()._revision, 2);
+});
+
+test("preview link lookup only matches links persisted in the preview store", () => {
+  installStorage();
+  const store = createStore();
+  const linkSecret = store.get().tasks[0].linkSecret;
+
+  assert.equal(previewHasLinkSecret(linkSecret), false);
+  store.set((current) => current);
+  assert.equal(previewHasLinkSecret(linkSecret), true);
+  assert.equal(previewHasLinkSecret("a-real-link-secret"), false);
 });
