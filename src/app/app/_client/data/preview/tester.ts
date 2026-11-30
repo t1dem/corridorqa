@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { isAddress } from "viem";
 import type { Doc, Id } from "../../../../../../convex/_generated/dataModel";
 import { validateEvmAddress } from "../../../../../../convex/lib/auth";
+import { TESTER_WORK_HISTORY_LIMIT } from "../../../../../../convex/lib/testerStats";
 import { taskPolicyViolation, WEEK_MS } from "../../../../../../convex/lib/policy";
 import { buildRipioOffRampUrl } from "@/lib/celo-config";
 import { HOLD_LIMIT, LEVELS, supportsPaymentMethods, taskMismatch } from "@/lib/tester-product";
@@ -37,6 +38,10 @@ function publicTask(task: Doc<"tasks">) {
 
 function taskDetails(state: PreviewState, task: Doc<"tasks">) {
   return { ...publicTask(task), visibility: task.visibility, status: task.status, ownerPaused: state.policy.paused };
+}
+
+function workTaskDetails(task: Doc<"tasks">) {
+  return { ...publicTask(task), visibility: task.visibility, status: task.status };
 }
 
 function claimDetails(claim: Doc<"claims">) {
@@ -84,14 +89,14 @@ function myWork(state: PreviewState, now: number): MyWork {
     const task = state.tasks.find((entry) => entry._id === claim.taskId);
     if (claim.testerId !== me || claim.status !== "held" || claim.expiresAt <= now) return [];
     if (task?.status !== "claimed" || task.activeClaimId !== claim._id) return [];
-    return [{ ...claimDetails(claim), task: taskDetails(state, task) }];
+    return [{ ...claimDetails(claim), task: workTaskDetails(task) }];
   });
-  const mine = state.submissions.filter((entry) => entry.testerId === me).sort((a, b) => b.createdAt - a.createdAt);
+  const mine = state.submissions.filter((entry) => entry.testerId === me).sort((a, b) => b.createdAt - a.createdAt).slice(0, TESTER_WORK_HISTORY_LIMIT);
   return {
     claims,
     submissions: mine.map((submission) => {
       const task = state.tasks.find((entry) => entry._id === submission.taskId);
-      return { ...submission, task: task ? taskDetails(state, task) : null };
+      return { ...submission, task: task ? workTaskDetails(task) : null };
     }),
     payouts: mine.flatMap((submission) => {
       const payout = state.payouts.find((entry) => entry.submissionId === submission._id);

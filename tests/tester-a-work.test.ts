@@ -4,7 +4,7 @@ import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 import type { QueryCtx } from "../convex/_generated/server";
-import { getPublicTaskById } from "../convex/tester";
+import { getPublicTaskById, listMyWork } from "../convex/tester";
 
 const now = Date.now();
 const testerId = "tester" as Id<"users">;
@@ -71,7 +71,7 @@ function fixture(t: TestContext) {
     auth: { getUserIdentity: async () => ({ issuer: "https://securetoken.google.com/tester-a", tokenIdentifier: "tester-token" }) },
     storage: { getUrl: async (id: Id<"_storage">) => `https://storage.example/${id}` },
   } as unknown as QueryCtx;
-  return { ctx };
+  return { ctx, put, submission };
 }
 
 function callGetPublicTaskById(
@@ -82,6 +82,13 @@ function callGetPublicTaskById(
   };
   return registered._handler(ctx, args);
 }
+function callListMyWork(ctx: QueryCtx): Promise<FunctionReturnType<typeof api.tester.listMyWork>> {
+  const registered = listMyWork as unknown as {
+    _handler(context: QueryCtx, input: Record<string, never>): Promise<FunctionReturnType<typeof api.tester.listMyWork>>;
+  };
+  return registered._handler(ctx, {});
+}
+
 
 test("the tester task detail can load one exact own submission and keeps task-only URLs on the latest", async (t) => {
   const { ctx } = fixture(t);
@@ -96,4 +103,16 @@ test("the tester task detail can load one exact own submission and keeps task-on
   assert.equal(foreign?.submission, null);
   const wrongTask = await callGetPublicTaskById(ctx, { taskId, submissionId: "missing" as Id<"submissions"> });
   assert.equal(wrongTask?.submission, null);
+});
+
+test("work history is capped at the most recent fifty submissions", async (t) => {
+  const { ctx, put, submission } = fixture(t);
+  for (let index = 0; index < 60; index++) {
+    const id = `bulk-${index}` as Id<"submissions">;
+    put("submissions", submission(id, testerId, now + index));
+  }
+  const work = await callListMyWork(ctx);
+  assert.equal(work.submissions.length, 50);
+  assert.equal(work.submissions[0]?._id, "bulk-59");
+  assert.ok(!work.submissions.some((entry) => ["bulk-0", "bulk-9", olderId].includes(entry._id as string)));
 });

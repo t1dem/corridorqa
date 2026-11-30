@@ -11,7 +11,9 @@ import { requireActiveClaim, canAccessClaim, isActiveClaim, SUBMISSION_GRACE_MS 
 import { findWalletPolicy } from "./lib/policy";
 import { consumeEvidenceLimit } from "./lib/evidenceLimits";
 import { findTelegramLink } from "./lib/telegram";
-import { readTesterEarnings, readTesterStats, recomputeStats, reputationFromStats } from "./lib/testerStats";
+import {
+  readTesterEarnings, readTesterStats, recomputeStats, reputationFromStats, TESTER_WORK_HISTORY_LIMIT,
+} from "./lib/testerStats";
 import { countryCodeValidator, testerSetupFields } from "./lib/validators";
 
 function publicTask(task: Doc<"tasks">) {
@@ -34,6 +36,10 @@ function publicTask(task: Doc<"tasks">) {
 async function taskDetails(ctx: QueryCtx, task: Doc<"tasks">) {
   const policy = await findWalletPolicy(ctx, task.ownerId);
   return { ...publicTask(task), visibility: task.visibility, status: task.status, ownerPaused: policy?.paused ?? false };
+}
+
+function workTaskDetails(task: Doc<"tasks">) {
+  return { ...publicTask(task), visibility: task.visibility, status: task.status };
 }
 
 function claimDetails(claim: Doc<"claims">) {
@@ -221,14 +227,14 @@ export const listMyWork = query({
       Promise.all(heldClaims.filter((claim) => isHeld(claim, now)).map(async (claim) => {
         const task = await ctx.db.get("tasks", claim.taskId);
         if (!task || !isActiveClaim(task, claim, now)) return null;
-        return { ...claimDetails(claim), task: await taskDetails(ctx, task) };
+        return { ...claimDetails(claim), task: workTaskDetails(task) };
       })),
-      Promise.all(entries.sort((a, b) => b.createdAt - a.createdAt).map(async (entry) => {
+      Promise.all(entries.sort((a, b) => b.createdAt - a.createdAt).slice(0, TESTER_WORK_HISTORY_LIMIT).map(async (entry) => {
         const [task, { submission, payout }] = await Promise.all([
           ctx.db.get("tasks", entry.taskId),
           submissionAndPayout(ctx, entry),
         ]);
-        return { submission: submission && { ...submission, task: task && await taskDetails(ctx, task) }, payout };
+        return { submission: submission && { ...submission, task: task && workTaskDetails(task) }, payout };
       })),
     ]);
     return {

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, ViewTransition } from "react";
+import { useEffect, useMemo, useRef, useState, ViewTransition } from "react";
 import { IconExternal } from "@/components/icons";
 import { celoscanTxUrl } from "@/lib/celo-config";
 import { checkLabel, shortAddress, shortDate, timeLeft, type Tone } from "../data/format";
@@ -170,6 +170,21 @@ function StartHere() {
  */
 function Tile({ submission, state, work }: { submission: WorkSubmission; state: RowState; work: MyWork }) {
   const { rates } = useCorridorRates();
+  const tile = useRef<HTMLLIElement>(null);
+  const [nearViewport, setNearViewport] = useState(false);
+  useEffect(() => {
+    const element = tile.current;
+    if (!element) return;
+    if (!("IntersectionObserver" in window)) {
+      setNearViewport(true);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setNearViewport(true);
+    }, { rootMargin: "300px" });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const payout = work.payouts.find((entry) => entry.submissionId === submission._id);
   const task = submission.task;
   const amount = task ? payout?.localAmount ?? task.rewardUsdt * rates[task.corridor] : null;
@@ -182,7 +197,7 @@ function Tile({ submission, state, work }: { submission: WorkSubmission; state: 
     <span className={css.cover}>
       <ViewTransition name={`video-${submission._id}`} share="video-morph video-fold" default="none">
         <span className={css.sheet}>
-          {still ? <img src={still} alt="" loading="lazy" /> : submission.videoUrl ? (
+          {still ? <img src={still} alt="" loading="lazy" /> : submission.videoUrl && nearViewport ? (
             <video src={`${submission.videoUrl}#t=0.5`} preload="metadata" muted playsInline tabIndex={-1} aria-hidden />
           ) : null}
         </span>
@@ -191,7 +206,7 @@ function Tile({ submission, state, work }: { submission: WorkSubmission; state: 
   );
 
   return (
-    <li className={cx(css.tile, state.tone === "bad" && css.tileLost)}>
+    <li ref={tile} className={cx(css.tile, state.tone === "bad" && css.tileLost)}>
       {href ? <Link href={href} tabIndex={-1} aria-hidden>{cover}</Link> : cover}
       {href ? <Link href={href} className={css.title}>{task?.title}</Link> : <span className={css.title}>Removed task</span>}
       <span className={css.line}>

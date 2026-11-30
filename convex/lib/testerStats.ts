@@ -4,6 +4,8 @@ import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { WEEK_MS } from "./policy";
 
+export const TESTER_WORK_HISTORY_LIMIT = 50;
+
 type TesterStats = NonNullable<Doc<"users">["testerStats"]>;
 
 export const EMPTY_TESTER_STATS: TesterStats = {
