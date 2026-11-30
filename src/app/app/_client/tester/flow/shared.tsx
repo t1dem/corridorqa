@@ -33,9 +33,12 @@ export interface PickedVideo { file: File; url: string; duration: number; sample
 /**
  * Clock skew between this phone and the server, derived once per query result: serverNow rides along
  * with the task query, so the offset is recomputed only when a fresh serverNow arrives, not on every render.
+ * Convex may serve a cached result whose serverNow is minutes old, which would look like the server
+ * running behind and stretch every countdown. Only a server ahead of the phone is trusted, so the
+ * timer can run short but never promises time the server will not give.
  */
 export function useServerOffset(serverNow: number) {
-  return useMemo(() => serverNow - Date.now(), [serverNow]);
+  return useMemo(() => Math.max(serverNow - Date.now(), 0), [serverNow]);
 }
 
 /** The task's checklist as separate lines; clients write one step per line. */
