@@ -1,14 +1,9 @@
 import { ConvexError, v } from "convex/values";
-import { formatUnits } from "viem";
-import { USDT_DECIMALS } from "../src/lib/celo-config";
 import { unitsToUsdt } from "../src/lib/ledger-money";
 import { internalMutation, internalQuery, query } from "./_generated/server";
 import { requireUser } from "./lib/auth";
-import {
-  ensureDepositCursor, findDepositCursor, findVerifiedWallet, findWalletByAddress, requireTreasury, treasuryAddress,
-} from "./lib/deposits";
+import { ensureDepositCursor, findVerifiedWallet, treasuryAddress } from "./lib/deposits";
 import { applyEntry, EMPTY_BALANCE, findBalance, recordEntry, validBalance } from "./lib/ledger";
-import { scheduleTelegram } from "./lib/telegram";
 
 const HISTORY_LIMIT = 50;
 const CHECK_INTERVAL_MS = 60_000;
@@ -108,53 +103,4 @@ export const allowDepositCheck = internalMutation({
 export const getNextBlock = internalMutation({
   args: { treasury: v.string(), head: v.int64() },
   handler: (ctx, { treasury, head }) => ensureDepositCursor(ctx, treasury, head),
-});
-
-export const recordTransfers = internalMutation({
-  args: {
-    treasury: v.string(),
-    fromBlock: v.int64(),
-    transfers: v.array(v.object({
-      txHash: v.string(), logIndex: v.number(), blockNumber: v.int64(), sender: v.string(), amountUnits: v.int64(),
-    })),
-  },
-  handler: async (ctx, { treasury, fromBlock, transfers }) => {
-    const cursor = await findDepositCursor(ctx, treasury);
-    if (treasury !== requireTreasury()) throw new Error("The treasury changed during the deposit scan.");
-    if (cursor?.nextBlock !== fromBlock) return;
-    for (const transfer of transfers) {
-      const txHash = transfer.txHash.toLowerCase();
-      const existing = await ctx.db.query("treasuryTransfers").withIndex("by_tx_log", (q) =>
-        q.eq("txHash", txHash).eq("logIndex", transfer.logIndex),
-      ).unique();
-      if (existing) continue;
-
-      const sender = transfer.sender.toLowerCase();
-      const wallet = sender === treasury ? null : await findWalletByAddress(ctx, sender);
-      const ownerId = wallet && transfer.amountUnits > 0n && transfer.blockNumber > wallet.linkedAfterBlock
-        ? wallet.ownerId : undefined;
-      await ctx.db.insert("treasuryTransfers", { ...transfer, txHash, sender, treasury, ownerId, recordedAt: Date.now() });
-      if (ownerId) {
-        await recordEntry(ctx, ownerId, { kind: "deposit", amountUnits: transfer.amountUnits, txHash });
-        await scheduleTelegram(ctx, {
-          userId: ownerId,
-          role: "client",
-          text: `Deposit credited: ${formatUnits(transfer.amountUnits, USDT_DECIMALS)} USDT.`,
-          path: "/app/wallet",
-        });
-      }
-    }
-  },
-});
-
-export const advanceCursor = internalMutation({
-  args: { treasury: v.string(), fromBlock: v.int64(), toBlock: v.int64() },
-  handler: async (ctx, { treasury, fromBlock, toBlock }) => {
-    const cursor = await findDepositCursor(ctx, treasury);
-    if (treasury !== requireTreasury()) throw new Error("The treasury changed during the deposit scan.");
-    if (!cursor) throw new Error("The deposit cursor is missing.");
-    if (cursor.nextBlock !== fromBlock) return cursor.nextBlock - 1n;
-    await ctx.db.patch("depositCursors", cursor._id, { nextBlock: toBlock + 1n });
-    return toBlock;
-  },
 });
