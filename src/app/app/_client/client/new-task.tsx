@@ -25,6 +25,19 @@ const EXAMPLE_TITLE = "Pay with Pix at checkout";
 const STEP_EXAMPLES = ["Add any product to the cart", "Enter a local address", "Pay and reach the confirmation page"];
 const MAX_CHECKLIST_STEPS = 10;
 const MAX_CHECKLIST_STEP_LENGTH = 240;
+const MAX_CHECKLIST_LENGTH = 4_096;
+const MAX_TARGET_URL_LENGTH = 2_048;
+
+function canonicalHttpsUrl(value: string) {
+  const input = value.trim();
+  if (!/^https:\/\//i.test(input)) return null;
+  try {
+    const url = new URL(input);
+    return url.protocol === "https:" && url.hostname && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
+  }
+}
 
 const KINDS = (Object.keys(KIND_LABEL) as TaskKind[]).map((value) => ({ value, label: KIND_LABEL[value] }));
 const MINUTES = ([2, 5, 10] as const).map((value) => ({ value: String(value) as `${EstMinutes}`, label: `${value} min` }));
@@ -84,18 +97,38 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
     setMethods((current) => current.includes(method) ? current.filter((entry) => entry !== method) : [...current, method]);
   }
 
+  function validateInput() {
+    const targetUrl = canonicalHttpsUrl(url);
+    if (!targetUrl) return { error: "Enter a valid HTTPS URL." } as const;
+    const trimmedTitle = title.trim();
+    const checklistPrompt = filled.join("\n").trim();
+    if (!trimmedTitle || !checklistPrompt) return { error: "Enter a title and checklist." } as const;
+    if (checklistPrompt.length > MAX_CHECKLIST_LENGTH || targetUrl.length > MAX_TARGET_URL_LENGTH) {
+      return { error: "Use at most 4,096 characters for the checklist and 2,048 for the target URL." } as const;
+    }
+    if (filled.length > MAX_CHECKLIST_STEPS || filled.some((step) => step.length > MAX_CHECKLIST_STEP_LENGTH)) {
+      return { error: "Use at most 10 steps of 240 characters each." } as const;
+    }
+    return { error: null, title: trimmedTitle, checklistPrompt, targetUrl } as const;
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (blocked || publishStarted.current) return;
+    const input = validateInput();
+    if (input.error) {
+      action.setError(input.error);
+      return;
+    }
     publishStarted.current = true;
     setPublishLocked(true);
     void action.run(async () => {
       const taskId = await backend.createTask({
-        title,
-        targetUrl: url,
+        title: input.title,
+        targetUrl: input.targetUrl,
         targetCountryCode: market.code,
         corridor,
-        checklistPrompt: filled.join("\n"),
+        checklistPrompt: input.checklistPrompt,
         rewardUsdt: reward,
         visibility,
         payoutMode,
@@ -118,7 +151,7 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
       <BackLink href="/app">Checks</BackLink>
       <h1 className={css.title}>New check</h1>
 
-      <form className={css.layout} onSubmit={submit}>
+      <form className={css.layout} onSubmit={submit} noValidate>
         <div className={css.fields}>
           <Section title="What to check">
             <Field label="Link" htmlFor="task-url">
