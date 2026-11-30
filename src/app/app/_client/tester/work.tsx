@@ -8,7 +8,7 @@ import { checkLabel, shortAddress, shortDate, timeLeft, type Tone } from "../dat
 import { useCorridorRates, useNow } from "../data/live-data";
 import { formatLocal } from "../data/money";
 import { useShellNetwork } from "../data/pending";
-import { useEarnings, useTaskMatches, useTaskMetas, type Earnings } from "../data/product";
+import { useEarnings, useTaskMatches, type Earnings } from "../data/product";
 import { useTesterBackend, type MyWork, type WorkPayout, type WorkSubmission } from "../data/tester-backend";
 import { buttonClass, cx, s, Skeleton, toneClass } from "../ui/ui";
 import { TaskCard } from "./task-card";
@@ -147,7 +147,6 @@ function FirstVideo({ corridor, rate }: { corridor: Earnings["corridor"]; rate: 
 /** Under empty totals: the three best-paid tasks, one tap from recording. */
 function StartHere() {
   const open = useOpenForMe().slice(0, 3);
-  const metas = useTaskMetas();
   const { rates } = useCorridorRates();
   const now = useNow(30_000);
   if (!open.length) return null;
@@ -156,7 +155,8 @@ function StartHere() {
       <h2 id="start-title" className={css.sectionTitle}>Start with one of these</h2>
       <div className={css.start}>
         {open.map((task) => (
-          <TaskCard key={task._id} task={task} rate={rates[task.corridor]} now={now} meta={metas?.[task._id]}
+          <TaskCard key={task._id} task={task} rate={rates[task.corridor]} now={now}
+            meta={{ taskId: task._id, kind: task.kind, estMinutes: task.estMinutes, requirements: task.requirements }}
             match={{ taskId: task._id, forYou: true }} href={`/app/tester/tasks/${task._id}`} />
         ))}
       </div>

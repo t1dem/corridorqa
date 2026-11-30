@@ -117,13 +117,18 @@ function useNetwork() {
   return network;
 }
 
+function openTasksArgs(filterCountryCode?: CountryCode, networkCountryCode?: CountryCode | null) {
+  const countryCode = networkCountryCode ?? undefined;
+  return filterCountryCode === countryCode ? { countryCode } : { countryCode, filterCountryCode };
+}
+
 const liveQueries = {
   useMe: () => useQuery(api.users.me),
   useNetwork,
   useOpenTasks: (filterCountryCode?: CountryCode, networkCountryCode?: CountryCode | null) =>
-    useQuery(api.tester.listPublicOpen, { countryCode: networkCountryCode ?? undefined, filterCountryCode }),
+    useQuery(api.tester.listPublicOpen, openTasksArgs(filterCountryCode, networkCountryCode)),
   useTaskMetas(filterCountryCode?: CountryCode) {
-    const tasks = useQuery(api.tester.listPublicOpen, { filterCountryCode });
+    const tasks = useQuery(api.tester.listPublicOpen, openTasksArgs(filterCountryCode, filterCountryCode));
     return useMemo(() => tasks && Object.fromEntries(tasks.map(({ _id: taskId, kind, estMinutes, requirements }) =>
       [taskId, { taskId, kind, estMinutes, requirements }],
     )), [tasks]);
