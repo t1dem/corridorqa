@@ -253,8 +253,11 @@ function Workspace({ children, onExitPreview }: { children: ReactNode; onExitPre
   const nav = NAV[role];
 
   // The checks list is the client's home; a tester who lands on /app goes to their own home instead.
+  // A sign-in that came from a task link goes back there (SignInReturn), not to the tester home.
   useEffect(() => {
-    if (me?.activeRole === "tester" && pathname === "/app") router.replace(ROLE_HOME.tester);
+    if (me?.activeRole !== "tester" || pathname !== "/app") return;
+    if (validTaskLinkReturn(new URLSearchParams(window.location.search).get("next"))) return;
+    router.replace(ROLE_HOME.tester);
   }, [me?.activeRole, pathname, router]);
 
   const waiting = role === "client" && me ? tasks?.filter((task) => task.ownerId === me._id && needsYou(task)).length ?? 0 : 0;
