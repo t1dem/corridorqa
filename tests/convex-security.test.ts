@@ -127,7 +127,7 @@ test("invitation holders cannot access guest claim details, a submission video, 
     ...params, claimAccessToken: guestToken,
   });
   assert.deepEqual(ownResult?.activeClaim, {
-    _id: claimId, nonce: claim.nonce, status: "held", expiresAt: claim.expiresAt,
+    _id: claimId, nonce: claim.nonce, status: "held", expiresAt: claim.expiresAt, submissionGraceExpiresAt: undefined,
   });
   assert.equal(ownResult?.submission?.videoUrl, "https://example.org/video");
   assert.equal(readsOfVideo, 1);

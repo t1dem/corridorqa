@@ -46,7 +46,10 @@ function workTaskDetails(task: Doc<"tasks">) {
 }
 
 function claimDetails(claim: Doc<"claims">) {
-  return { _id: claim._id, nonce: claim.nonce, expiresAt: claim.expiresAt, status: claim.status };
+  return {
+    _id: claim._id, nonce: claim.nonce, expiresAt: claim.expiresAt, status: claim.status,
+    submissionGraceExpiresAt: claim.submissionGraceExpiresAt,
+  };
 }
 
 function payoutDetails(payout: Doc<"payouts">) {

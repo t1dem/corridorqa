@@ -11,9 +11,15 @@ import { ResultStep } from "./result";
 import { useServerOffset, type HeldClaim, type LastRun, type TaskAccess } from "./shared";
 import { UploadStep } from "./upload";
 
-function heldClaim(task: TesterTask, now: number): HeldClaim | null {
+/**
+ * A send that started before the hold ended may finish within the server's submission grace,
+ * so the Upload step (with its file and verification) stays mounted until that grace ends.
+ */
+function heldClaim(task: TesterTask, now: number, uploading: boolean): HeldClaim | null {
   const claim = task.activeClaim;
-  if (!claim || !("nonce" in claim) || claim.status !== "held" || claim.expiresAt <= now) return null;
+  if (!claim || !("nonce" in claim) || claim.status !== "held") return null;
+  const sending = uploading && (claim.submissionGraceExpiresAt ?? 0) > now;
+  if (claim.expiresAt <= now && !sending) return null;
   return { _id: claim._id, nonce: claim.nonce, expiresAt: claim.expiresAt, status: "held" };
 }
 
@@ -46,8 +52,8 @@ export function TesterFlow({ task, access, claimAccess, onClaimed, back }: {
 }) {
   // Holds and countdowns compare against server-written expiry times, so they run on the server clock.
   const now = useNow(1000) + useServerOffset(task.serverNow);
-  const claim = heldClaim(task, now);
   const [uploading, setUploading] = useState(false);
+  const claim = heldClaim(task, now, uploading);
   const [lastRun, setLastRun] = useState<LastRun | null>(null);
   const [timedOut, setTimedOut] = useState(false);
   const previousClaim = useRef<HeldClaim | null>(null);
