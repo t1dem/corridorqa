@@ -5,7 +5,7 @@ import { useMemo } from "react";
 import { isAddress, recoverMessageAddress } from "viem";
 import type { Doc, Id } from "../../../../../../convex/_generated/dataModel";
 import { generateLinkSecret, validateEvmAddress, validateHttpsUrl } from "../../../../../../convex/lib/auth";
-import { checkTaskPolicy, validateAmount, WEEK_MS } from "../../../../../../convex/lib/policy";
+import { checkTaskPolicy, startOfUtcWeekMs, validateAmount } from "../../../../../../convex/lib/policy";
 import { buildRipioOffRampUrl, CORRIDOR_TOKENS } from "@/lib/celo-config";
 import { PREVIEW_PRODUCT } from "./product-seed";
 import { supportsPaymentMethods } from "@/lib/tester-product";
@@ -117,7 +117,7 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
     usePolicy() {
       const state = useSnapshot(store);
       return useMemo(() => {
-        const weekAgo = Date.now() - WEEK_MS;
+        const weekAgo = startOfUtcWeekMs(Date.now());
         const spentThisWeekUsdt = unitsToUsdt(previewCommittedUnits(state, weekAgo));
         return { ...state.policy, spentThisWeekUsdt };
       }, [state]);
@@ -213,7 +213,7 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
         throw new ConvexError("Choose payment methods available in the task country.");
       }
       const now = Date.now();
-      if (previewCommittedUnits(state, now - WEEK_MS) + rewardToUnits(args.rewardUsdt) > rewardToUnits(policy.weeklyCapUsdt)) {
+      if (previewCommittedUnits(state, startOfUtcWeekMs(now)) + rewardToUnits(args.rewardUsdt) > rewardToUnits(policy.weeklyCapUsdt)) {
         throw new ConvexError("The task reward would exceed the remaining weekly cap.");
       }
       requirePreviewFunds(state, args.rewardUsdt);
@@ -274,7 +274,7 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
         throw new ConvexError("Only cancelled or expired tasks can be reopened.");
       }
       checkTaskPolicy(state.policy, task);
-      if (previewCommittedUnits(state, Date.now() - WEEK_MS) + rewardToUnits(task.rewardUsdt) >
+      if (previewCommittedUnits(state, startOfUtcWeekMs(Date.now())) + rewardToUnits(task.rewardUsdt) >
         rewardToUnits(state.policy.weeklyCapUsdt)) {
         throw new ConvexError("The task reward would exceed the remaining weekly cap.");
       }
@@ -319,7 +319,7 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
 
       checkTaskPolicy(state.policy, task);
       const now = Date.now();
-      const committed = previewCommittedUnits(state, now - WEEK_MS);
+      const committed = previewCommittedUnits(state, startOfUtcWeekMs(now));
       if (committed + rewardToUnits(task.rewardUsdt) > rewardToUnits(state.policy.weeklyCapUsdt)) {
         throw new ConvexError("This payout would exceed the weekly cap.");
       }
@@ -368,7 +368,7 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
       }
       checkTaskPolicy(policy, payout);
       const now = Date.now();
-      const committed = previewCommittedUnits(state, now - WEEK_MS);
+      const committed = previewCommittedUnits(state, startOfUtcWeekMs(now));
       if (committed + rewardToUnits(payout.rewardUsdt) > rewardToUnits(policy.weeklyCapUsdt)) {
         throw new ConvexError("This payout would exceed the weekly cap.");
       }
