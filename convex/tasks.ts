@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import { CORRIDOR_TOKENS } from "../src/lib/celo-config";
 import { ACTIVE_TESTER_MS, requirementMismatch, supportsPaymentMethods, taskFields } from "../src/lib/tester-product";
 import { readTesterStats, reputationFromStats } from "./lib/testerStats";
 import { internal } from "./_generated/api";
@@ -118,6 +119,9 @@ export const create = mutation({
     const user = await requireUser(ctx);
     const policy = await requireWalletPolicy(ctx, user._id);
     checkTaskPolicy(policy, args);
+    if (CORRIDOR_TOKENS[args.corridor].countryCode !== args.targetCountryCode) {
+      throw new ConvexError("Choose the payout token for the task country.");
+    }
     const title = args.title.trim();
     const checklistPrompt = args.checklistPrompt.trim();
     const targetUrl = validateHttpsUrl(args.targetUrl);

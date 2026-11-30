@@ -6,7 +6,7 @@ import { isAddress, recoverMessageAddress } from "viem";
 import type { Doc, Id } from "../../../../../../convex/_generated/dataModel";
 import { generateLinkSecret, validateEvmAddress, validateHttpsUrl } from "../../../../../../convex/lib/auth";
 import { checkTaskPolicy, validateAmount, WEEK_MS } from "../../../../../../convex/lib/policy";
-import { buildRipioOffRampUrl } from "@/lib/celo-config";
+import { buildRipioOffRampUrl, CORRIDOR_TOKENS } from "@/lib/celo-config";
 import { PREVIEW_PRODUCT } from "./product-seed";
 import { supportsPaymentMethods } from "@/lib/tester-product";
 import { rewardToUnits, unitsToUsdt, walletLinkMessage } from "@/lib/ledger-money";
@@ -186,6 +186,9 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
       const state = store.get();
       const { policy, me } = state;
       checkTaskPolicy(policy, args);
+      if (CORRIDOR_TOKENS[args.corridor].countryCode !== args.targetCountryCode) {
+        throw new ConvexError("Choose the payout token for the task country.");
+      }
       const title = args.title.trim();
       const checklistPrompt = args.checklistPrompt.trim();
       if (!title || !checklistPrompt) throw new ConvexError("Enter a title and checklist.");

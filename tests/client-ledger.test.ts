@@ -1041,6 +1041,17 @@ test("match counts aggregate only active profiles with all requirements and touc
   await assert.rejects(count({}), /Sign in/);
 });
 
+test("task creation requires the payout corridor for the target country", async (t) => {
+  const f = fixture(t);
+  await credit(f, 1_500_000n);
+  await assert.rejects(f.call(api.tasks.create, create, {
+    ...taskArgs, targetCountryCode: "BR", corridor: "cNGN",
+  }), /payout token for the task country/);
+  assert.equal(f.all("tasks").length, 0);
+  const taskId = await f.call(api.tasks.create, create, { ...taskArgs, targetCountryCode: "NG", corridor: "cNGN" });
+  assert.equal(f.all("tasks").find(({ _id }) => _id === taskId)?.corridor, "cNGN");
+});
+
 test("task creation validates country payment methods and older task reads supply defaults", async (t) => {
   const f = fixture(t);
   await credit(f, 1_500_000n);
