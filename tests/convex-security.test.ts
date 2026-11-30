@@ -145,7 +145,7 @@ test("claim activity ends at the earlier task or claim deadline and requires the
 test("weekly budget includes old settling payouts and recent payments and releases failed payouts", async () => {
   const payouts = [
     { ownerId, status: "settling", updatedAt: now - 2 * WEEK_MS, rewardUsdt: 1.125 },
-    { ownerId, status: "paid", updatedAt: now - WEEK_MS / 2, rewardUsdt: 1.375 },
+    { ownerId, status: "paid", updatedAt: now, rewardUsdt: 1.375 },
     { ownerId, status: "paid", updatedAt: now - 2 * WEEK_MS, rewardUsdt: 2 },
     { ownerId, status: "failed", updatedAt: now, rewardUsdt: 2 },
   ] as const;
