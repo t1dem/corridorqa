@@ -20,7 +20,10 @@ const telegramWebhook = httpAction(async (ctx, request) => {
     return new Response(null, { status: 401 });
   }
 
-  let update: { message?: { chat?: { id?: unknown; type?: unknown }; text?: unknown; date?: unknown } } | null;
+  let update: {
+    update_id?: unknown;
+    message?: { chat?: { id?: unknown; type?: unknown }; text?: unknown; date?: unknown };
+  } | null;
   try {
     update = await request.json();
   } catch {
@@ -35,12 +38,25 @@ const telegramWebhook = httpAction(async (ctx, request) => {
   const text = message.text.trim();
   const messageDate = typeof message.date === "number" && Number.isSafeInteger(message.date) &&
     message.date > 0 && message.date <= Number.MAX_SAFE_INTEGER / 1_000 ? message.date * 1_000 : undefined;
+  const updateId = typeof update?.update_id === "number" && Number.isSafeInteger(update.update_id)
+    ? update.update_id : undefined;
+  const expiredStart = { text: "This link has expired or already been used. Get a new link in CorridorQA." };
+
+  if (updateId !== undefined) {
+    const result = await ctx.runMutation(internal.telegram.handleWebhookUpdate, { chatId, text, updateId, messageDate });
+    if (!result) return new Response(null);
+    if ("start" in result) {
+      await ctx.runAction(internal.telegramSender.send, { reply: { chatId, ...(result.start ?? expiredStart) } });
+    } else if ("stop" in result && result.stop) {
+      await ctx.runAction(internal.telegramSender.send, { reply: { chatId, text: "Telegram is unlinked." } });
+    }
+    return new Response(null);
+  }
+
   const start = /^\/start[ \t]+([a-f0-9]{64})$/.exec(text);
   if (start) {
     const result = await ctx.runMutation(internal.telegram.startChat, { chatId, code: start[1] });
-    await ctx.runAction(internal.telegramSender.send, {
-      reply: { chatId, ...(result ?? { text: "This link has expired or already been used. Get a new link in CorridorQA." }) },
-    });
+    await ctx.runAction(internal.telegramSender.send, { reply: { chatId, ...(result ?? expiredStart) } });
   } else if (text === "/stop") {
     const unlinked = await ctx.runMutation(internal.telegram.stopChat, { chatId, messageDate });
     if (unlinked) {

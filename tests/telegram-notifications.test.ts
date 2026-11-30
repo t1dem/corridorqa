@@ -5,7 +5,8 @@ import { internal } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import type { ActionCtx, MutationCtx } from "../convex/_generated/server";
 import http from "../convex/http";
-import { notifyTaskOpened, stopChat } from "../convex/telegram";
+import { hashAccessToken } from "../convex/lib/auth";
+import { handleWebhookUpdate, notifyTaskOpened } from "../convex/telegram";
 import { classifyTelegramFailure, send } from "../convex/telegramSender";
 
 const userId = "user" as Id<"users">;
@@ -62,6 +63,10 @@ function dbFixture() {
   const db = {
     get: async (table: string, id: string) => stored(table).find((entry) => entry._id === id) ?? null,
     insert: async (table: string, data: object) => put(table, data),
+    patch: async (table: string, id: string, patch: object) => {
+      assert.ok(stored(table).some((entry) => entry._id === id), `Missing ${id}`);
+      rows.set(table, stored(table).map((entry) => entry._id === id ? { ...entry, ...patch } : entry));
+    },
     delete: async (table: string, id: string) => rows.set(table, stored(table).filter((entry) => entry._id !== id)),
     query(table: string) {
       queries.push(table);
@@ -139,6 +144,18 @@ function telegramWebhook(ctx: ActionCtx, update: object) {
   }));
 }
 
+function webhookActionCtx(db: ReturnType<typeof dbFixture>) {
+  const replies: unknown[] = [];
+  const actionCtx = {
+    runMutation: async (reference: unknown, args: FunctionArgs<typeof internal.telegram.handleWebhookUpdate>) => {
+      assert.equal(getFunctionName(reference as Parameters<typeof getFunctionName>[0]), "telegram:handleWebhookUpdate");
+      return callHandler(internal.telegram.handleWebhookUpdate, handleWebhookUpdate, db.ctx, args);
+    },
+    runAction: async (_reference: unknown, args: unknown) => { replies.push(args); },
+  } as unknown as ActionCtx;
+  return { actionCtx, replies };
+}
+
 test("Telegram delivery rewrites invitation links to the tester work page", async (t) => {
   configure(t);
   const secret = "f".repeat(64);
@@ -161,14 +178,7 @@ test("Telegram delivery rewrites invitation links to the tester work page", asyn
 test("a replayed Telegram stop cannot unlink a newer connection", async (t) => {
   configure(t);
   const db = dbFixture();
-  const replies: unknown[] = [];
-  const actionCtx = {
-    runMutation: async (reference: unknown, args: FunctionArgs<typeof internal.telegram.stopChat>) => {
-      assert.equal(getFunctionName(reference as Parameters<typeof getFunctionName>[0]), "telegram:stopChat");
-      return callHandler(internal.telegram.stopChat, stopChat, db.ctx, args);
-    },
-    runAction: async (_reference: unknown, args: unknown) => { replies.push(args); },
-  } as unknown as ActionCtx;
+  const { actionCtx, replies } = webhookActionCtx(db);
   const stop = (date: number) => telegramWebhook(actionCtx, {
     update_id: date,
     message: { text: "/stop", date, chat: { id: 101, type: "private" } },
@@ -186,6 +196,53 @@ test("a replayed Telegram stop cannot unlink a newer connection", async (t) => {
 
   assert.equal((await stop(31)).status, 200);
   assert.equal(db.all("telegramLinks").length, 0);
+  assert.equal(replies.length, 2);
+});
+
+test("a Telegram start update is linked through the watermark path", async (t) => {
+  configure(t);
+  const db = dbFixture();
+  const { actionCtx, replies } = webhookActionCtx(db);
+  const code = "a".repeat(64);
+  db.put("telegramLinkCodes", { userId, codeHash: await hashAccessToken(code), expiresAt: Date.now() + 60_000 });
+
+  const response = await telegramWebhook(actionCtx, {
+    update_id: 50,
+    message: { text: `/start ${code}`, chat: { id: 101, type: "private" } },
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal(db.all("telegramLinks").length, 1);
+  assert.equal(db.all("telegramWebhookUpdates")[0]?.updateId, 50);
+  assert.equal(replies.length, 1);
+});
+
+test("Telegram webhook update ids form a per-chat high-watermark", async (t) => {
+  configure(t);
+  const db = dbFixture();
+  const { actionCtx, replies } = webhookActionCtx(db);
+  const stop = (updateId: number, date: number) => telegramWebhook(actionCtx, {
+    update_id: updateId,
+    message: { text: "/stop", date, chat: { id: 101, type: "private" } },
+  });
+  const watermark = () => db.all("telegramWebhookUpdates")[0]?.updateId;
+
+  db.put("telegramLinks", { userId, chatId: "101" }, 1_000);
+  assert.equal((await stop(100, 2)).status, 200);
+  assert.equal(db.all("telegramLinks").length, 0);
+  assert.equal(watermark(), 100);
+  assert.equal(replies.length, 1);
+
+  db.put("telegramLinks", { userId, chatId: "101" }, 10_000);
+  assert.equal((await stop(100, 11)).status, 200);
+  assert.equal((await stop(99, 11)).status, 200);
+  assert.equal(db.all("telegramLinks").length, 1);
+  assert.equal(watermark(), 100);
+  assert.equal(replies.length, 1);
+
+  assert.equal((await stop(101, 11)).status, 200);
+  assert.equal(db.all("telegramLinks").length, 0);
+  assert.equal(watermark(), 101);
   assert.equal(replies.length, 2);
 });
 

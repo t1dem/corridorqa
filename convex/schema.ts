@@ -63,6 +63,11 @@ export default defineSchema({
     .index("by_user", ["userId"])
     .index("by_codeHash", ["codeHash"]),
 
+  telegramWebhookUpdates: defineTable({
+    chatId: v.string(),
+    updateId: v.number(),
+  }).index("by_chat", ["chatId"]),
+
   walletPolicies: defineTable({
     ownerId: v.id("users"),
     linkedWalletAddress: v.optional(v.string()),

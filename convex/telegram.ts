@@ -77,35 +77,62 @@ export const setPreferences = mutation({
   },
 });
 
+async function linkChat(ctx: MutationCtx, chatId: string, code: string) {
+  const codeHash = await hashAccessToken(code);
+  const pending = await ctx.db.query("telegramLinkCodes")
+    .withIndex("by_codeHash", (q) => q.eq("codeHash", codeHash)).unique();
+  if (!pending || pending.expiresAt <= Date.now()) return null;
+
+  const [chat, previous] = await Promise.all([findChat(ctx, chatId), findTelegramLink(ctx, pending.userId)]);
+  if (chat && chat.userId !== pending.userId) {
+    return { text: "This chat is already linked. Send /stop before linking another account." };
+  }
+  // A fresh link ID lets the sender distinguish this connection from an older in-flight delivery.
+  await ctx.db.delete("telegramLinkCodes", pending._id);
+  if (previous) await ctx.db.delete("telegramLinks", previous._id);
+  const linkId = await ctx.db.insert("telegramLinks", { userId: pending.userId, chatId });
+  return { text: "Telegram is linked to your CorridorQA account.", linkId };
+}
+
+async function unlinkChat(ctx: MutationCtx, chatId: string, messageDate: number | undefined) {
+  const link = await findChat(ctx, chatId);
+  if (!link) return false;
+  // A replayed /stop must not delete a connection created after that command was sent.
+  if (messageDate !== undefined && messageDate <= link._creationTime) return false;
+  await unlinkUser(ctx, link.userId);
+  return true;
+}
+
+async function advanceWebhookUpdate(ctx: MutationCtx, chatId: string, updateId: number) {
+  const current = await ctx.db.query("telegramWebhookUpdates")
+    .withIndex("by_chat", (q) => q.eq("chatId", chatId)).unique();
+  if (current) {
+    if (updateId <= current.updateId) return false;
+    await ctx.db.patch("telegramWebhookUpdates", current._id, { updateId });
+  } else {
+    await ctx.db.insert("telegramWebhookUpdates", { chatId, updateId });
+  }
+  return true;
+}
+
 export const startChat = internalMutation({
   args: { chatId: v.string(), code: v.string() },
-  handler: async (ctx, { chatId, code }) => {
-    const codeHash = await hashAccessToken(code);
-    const pending = await ctx.db.query("telegramLinkCodes")
-      .withIndex("by_codeHash", (q) => q.eq("codeHash", codeHash)).unique();
-    if (!pending || pending.expiresAt <= Date.now()) return null;
-
-    const [chat, previous] = await Promise.all([findChat(ctx, chatId), findTelegramLink(ctx, pending.userId)]);
-    if (chat && chat.userId !== pending.userId) {
-      return { text: "This chat is already linked. Send /stop before linking another account." };
-    }
-    // A fresh link ID lets the sender distinguish this connection from an older in-flight delivery.
-    await ctx.db.delete("telegramLinkCodes", pending._id);
-    if (previous) await ctx.db.delete("telegramLinks", previous._id);
-    const linkId = await ctx.db.insert("telegramLinks", { userId: pending.userId, chatId });
-    return { text: "Telegram is linked to your CorridorQA account.", linkId };
-  },
+  handler: async (ctx, { chatId, code }) => linkChat(ctx, chatId, code),
 });
 
 export const stopChat = internalMutation({
   args: { chatId: v.string(), messageDate: v.optional(v.number()) },
-  handler: async (ctx, { chatId, messageDate }) => {
-    const link = await findChat(ctx, chatId);
-    if (!link) return false;
-    // A replayed /stop must not delete a connection created after that command was sent.
-    if (messageDate !== undefined && messageDate <= link._creationTime) return false;
-    await unlinkUser(ctx, link.userId);
-    return true;
+  handler: async (ctx, { chatId, messageDate }) => unlinkChat(ctx, chatId, messageDate),
+});
+
+export const handleWebhookUpdate = internalMutation({
+  args: { chatId: v.string(), text: v.string(), updateId: v.number(), messageDate: v.optional(v.number()) },
+  handler: async (ctx, { chatId, text, updateId, messageDate }) => {
+    if (!await advanceWebhookUpdate(ctx, chatId, updateId)) return null;
+    const start = /^\/start[ \t]+([a-f0-9]{64})$/.exec(text);
+    if (start) return { start: await linkChat(ctx, chatId, start[1]) };
+    if (text === "/stop") return { stop: await unlinkChat(ctx, chatId, messageDate) };
+    return { other: true as const };
   },
 });
 
