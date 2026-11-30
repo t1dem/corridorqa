@@ -10,12 +10,16 @@ import { buildRipioOffRampUrl, CORRIDOR_TOKENS } from "@/lib/celo-config";
 import { PREVIEW_PRODUCT } from "./product-seed";
 import { supportsPaymentMethods } from "@/lib/tester-product";
 import { rewardToUnits, unitsToUsdt, walletLinkMessage } from "@/lib/ledger-money";
+import { checklistSteps } from "@/lib/recording-evidence";
 import type { ActiveClientBackend, TaskDetail, TaskSummary } from "../backend";
 import type { PreviewState } from "./seed";
 import {
   createPreviewTelegramBackend, demoRate, patchTask, previewBalance, previewCommittedUnits, previewHistory, requirePreviewFunds,
   previewTaskFields, requireTask, settleLater, TASK_LIFETIME_MS, useSnapshot, type PreviewWorkspace, type Store,
 } from "./store";
+
+const MAX_CHECKLIST_STEPS = 10;
+const MAX_CHECKLIST_STEP_LENGTH = 240;
 
 /** The owner's view of a hold, without the guest token hash and counters (same fields as convex/tasks.ts). */
 function ownerClaim(state: PreviewState, task: Doc<"tasks">) {
@@ -192,6 +196,10 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
       const title = args.title.trim();
       const checklistPrompt = args.checklistPrompt.trim();
       if (!title || !checklistPrompt) throw new ConvexError("Enter a title and checklist.");
+      const steps = checklistSteps(checklistPrompt);
+      if (steps.length > MAX_CHECKLIST_STEPS || steps.some((step) => step.length > MAX_CHECKLIST_STEP_LENGTH)) {
+        throw new ConvexError("Use at most 10 steps of 240 characters each.");
+      }
       const methods = args.requirements?.paymentMethods ?? [];
       if (new Set(methods).size !== methods.length || !supportsPaymentMethods(args.targetCountryCode, methods)) {
         throw new ConvexError("Choose payment methods available in the task country.");

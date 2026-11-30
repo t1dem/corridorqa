@@ -23,6 +23,8 @@ type OsChoice = "any" | DeviceOs;
 // Shown greyed in the fields until the client types their own.
 const EXAMPLE_TITLE = "Pay with Pix at checkout";
 const STEP_EXAMPLES = ["Add any product to the cart", "Enter a local address", "Pay and reach the confirmation page"];
+const MAX_CHECKLIST_STEPS = 10;
+const MAX_CHECKLIST_STEP_LENGTH = 240;
 
 const KINDS = (Object.keys(KIND_LABEL) as TaskKind[]).map((value) => ({ value, label: KIND_LABEL[value] }));
 const MINUTES = ([2, 5, 10] as const).map((value) => ({ value: String(value) as `${EstMinutes}`, label: `${value} min` }));
@@ -296,8 +298,10 @@ function StepList({ steps, onChange }: { steps: string[]; onChange(steps: string
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>, index: number) {
     if (event.key === "Enter") {
       event.preventDefault();
-      onChange([...steps.slice(0, index + 1), "", ...steps.slice(index + 1)]);
-      focus(index + 1);
+      if (steps.length < MAX_CHECKLIST_STEPS) {
+        onChange([...steps.slice(0, index + 1), "", ...steps.slice(index + 1)]);
+        focus(index + 1);
+      }
     } else if (event.key === "Backspace" && steps[index] === "" && steps.length > 1) {
       event.preventDefault();
       onChange(steps.filter((_, i) => i !== index));
@@ -306,11 +310,14 @@ function StepList({ steps, onChange }: { steps: string[]; onChange(steps: string
   }
 
   function onPaste(event: ClipboardEvent<HTMLInputElement>, index: number) {
-    const lines = event.clipboardData.getData("text").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-    if (lines.length < 2) return;
+    const pasted = event.clipboardData.getData("text").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    if (pasted.length < 2) return;
     event.preventDefault();
     const rest = steps.slice(index + 1);
-    onChange([...steps.slice(0, index), ...lines, ...(rest.length ? rest : [])]);
+    const room = Math.max(0, MAX_CHECKLIST_STEPS - index - rest.length);
+    const lines = pasted.slice(0, room).map((line) => line.slice(0, MAX_CHECKLIST_STEP_LENGTH));
+    if (!lines.length) return;
+    onChange([...steps.slice(0, index), ...lines, ...rest]);
     focus(index + lines.length - 1);
   }
 
@@ -321,7 +328,7 @@ function StepList({ steps, onChange }: { steps: string[]; onChange(steps: string
           <li key={index} className={css.step}>
             <span className={css.stepNumber} aria-hidden>{index + 1}</span>
             <input ref={(node) => { refs.current[index] = node; }} className={css.stepInput}
-              aria-label={`Step ${index + 1}`} value={step} required={index === 0}
+              aria-label={`Step ${index + 1}`} value={step} required={index === 0} maxLength={MAX_CHECKLIST_STEP_LENGTH}
               placeholder={STEP_EXAMPLES[index] ?? "Next step"}
               onChange={(event) => update(index, event.target.value)}
               onKeyDown={(event) => onKeyDown(event, index)}
@@ -333,8 +340,12 @@ function StepList({ steps, onChange }: { steps: string[]; onChange(steps: string
           </li>
         ))}
       </ol>
-      <button type="button" className={css.addStep}
-        onClick={() => { onChange([...steps, ""]); focus(steps.length); }}>
+      <button type="button" className={css.addStep} disabled={steps.length >= MAX_CHECKLIST_STEPS}
+        onClick={() => {
+          if (steps.length >= MAX_CHECKLIST_STEPS) return;
+          onChange([...steps, ""]);
+          focus(steps.length);
+        }}>
         <span aria-hidden>+</span>Add step
       </button>
     </div>

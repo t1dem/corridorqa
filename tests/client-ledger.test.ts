@@ -1052,6 +1052,16 @@ test("task creation requires the payout corridor for the target country", async 
   assert.equal(f.all("tasks").find(({ _id }) => _id === taskId)?.corridor, "cNGN");
 });
 
+test("task creation bounds checklist steps for the verifier budget", async (t) => {
+  const f = fixture(t);
+  await credit(f, 1_500_000n);
+  const steps = (count: number) => Array.from({ length: count }, (_, index) => `Step ${index + 1}`).join("\n");
+  await assert.rejects(f.call(api.tasks.create, create, { ...taskArgs, checklistPrompt: steps(11) }), /at most 10 steps/);
+  await assert.rejects(f.call(api.tasks.create, create, { ...taskArgs, checklistPrompt: "x".repeat(241) }), /240 characters each/);
+  const taskId = await f.call(api.tasks.create, create, { ...taskArgs, checklistPrompt: `${steps(9)}\n${"x".repeat(240)}` });
+  assert.equal(f.all("tasks").find(({ _id }) => _id === taskId)?.checklistPrompt.split("\n").length, 10);
+});
+
 test("task creation validates country payment methods and older task reads supply defaults", async (t) => {
   const f = fixture(t);
   await credit(f, 1_500_000n);

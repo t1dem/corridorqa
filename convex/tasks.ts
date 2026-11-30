@@ -1,5 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { CORRIDOR_TOKENS } from "../src/lib/celo-config";
+import { checklistSteps } from "../src/lib/recording-evidence";
 import { ACTIVE_TESTER_MS, requirementMismatch, supportsPaymentMethods, taskFields } from "../src/lib/tester-product";
 import { readTesterStats, reputationFromStats } from "./lib/testerStats";
 import { internal } from "./_generated/api";
@@ -17,6 +18,8 @@ import {
 } from "./lib/validators";
 
 const DEFAULT_TASK_LIFETIME_MS = 48 * 60 * 60 * 1000;
+const MAX_CHECKLIST_STEPS = 10;
+const MAX_CHECKLIST_STEP_LENGTH = 240;
 
 function taskExpiry(now: number, requested?: number) {
   const expiresAt = requested ?? now + DEFAULT_TASK_LIFETIME_MS;
@@ -128,6 +131,10 @@ export const create = mutation({
     if (!title || !checklistPrompt) throw new ConvexError("Enter a title and checklist.");
     if (checklistPrompt.length > 4_096 || targetUrl.length > 2_048) {
       throw new ConvexError("Use at most 4,096 characters for the checklist and 2,048 for the target URL.");
+    }
+    const steps = checklistSteps(checklistPrompt);
+    if (steps.length > MAX_CHECKLIST_STEPS || steps.some((step) => step.length > MAX_CHECKLIST_STEP_LENGTH)) {
+      throw new ConvexError("Use at most 10 steps of 240 characters each.");
     }
 
     const paymentMethods = args.requirements?.paymentMethods ?? [];
