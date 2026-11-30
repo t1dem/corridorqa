@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { BrandMark, IconContrast, IconGear, IconMonitor, IconMoon, IconPlus, IconSignOut, IconSun, IconSwap, IconWallet } from "@/components/icons";
 import { useAuth } from "@/components/providers/AppProviders";
 import { usePreviewMode } from "@/components/providers/PreviewProvider";
@@ -18,9 +18,21 @@ import { Email } from "../ui/private-email";
 import { needsYou } from "../client/checks-model";
 import { ToastProvider } from "../ui/toast";
 import { buttonClass, cx, PageState, s, useAction } from "../ui/ui";
+import { validTaskLinkReturn } from "./return-path";
 import css from "./shell.module.css";
 
 type Role = Me["activeRole"];
+
+function SignInReturn({ active }: { active: boolean }) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const next = validTaskLinkReturn(searchParams.get("next"));
+
+  useEffect(() => {
+    if (active && next) router.replace(next);
+  }, [active, next, router]);
+  return null;
+}
 
 /**
  * The workspace frame. It renders on the server with the bar, tabs and the page's skeleton, and never waits
@@ -67,7 +79,14 @@ export function ClientShell({ children }: { children: ReactNode }) {
     );
   }
 
-  return <div className={s.root}><ToastProvider>{content}</ToastProvider></div>;
+  return (
+    <div className={s.root}>
+      <Suspense fallback={null}>
+        <SignInReturn active={preview === false && auth.firebaseUser !== null} />
+      </Suspense>
+      <ToastProvider>{content}</ToastProvider>
+    </div>
+  );
 }
 
 function WorkspaceError({ message, onSignOut }: { message: string; onSignOut(): void }) {
