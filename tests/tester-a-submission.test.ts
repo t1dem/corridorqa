@@ -6,9 +6,9 @@ import type { Doc, Id } from "../convex/_generated/dataModel";
 import type { MutationCtx } from "../convex/_generated/server";
 import { expireClaim } from "../convex/claims";
 import { hashAccessToken } from "../convex/lib/auth";
-import { SUBMISSION_GRACE_MS } from "../convex/lib/claims";
+import { hasReachedClaimLimit, SUBMISSION_GRACE_MS } from "../convex/lib/claims";
 import { generateUploadUrlForClaim, submitForClaim } from "../convex/submissions";
-import { releaseVerification, reserveVerification } from "../convex/tester";
+import { beginVerificationUpload, releaseVerification, reserveVerification } from "../convex/tester";
 import { CORRIDOR_TOKENS, CELO_CONTRACTS } from "../src/lib/celo-config";
 import { signTesterVerification } from "../src/lib/tester-verification";
 import { signVerificationRelease } from "../src/lib/verification-release";
@@ -167,6 +167,16 @@ function callReserveVerification(ctx: MutationCtx) {
   return registered._handler(ctx, { claimId, claimAccessToken: guestToken, missionNonce: "CQ-TEST-2345" });
 }
 
+function callBeginVerificationUpload(ctx: MutationCtx) {
+  const registered = beginVerificationUpload as unknown as {
+    _handler(
+      context: MutationCtx,
+      input: FunctionArgs<typeof api.tester.beginVerificationUpload>,
+    ): Promise<FunctionReturnType<typeof api.tester.beginVerificationUpload>>;
+  };
+  return registered._handler(ctx, { claimId, claimAccessToken: guestToken, missionNonce: "CQ-TEST-2345" });
+}
+
 function callReleaseVerification(ctx: MutationCtx, attempt: number, signature: string) {
   const registered = releaseVerification as unknown as {
     _handler(context: MutationCtx, input: FunctionArgs<typeof api.tester.releaseVerification>): Promise<boolean>;
@@ -215,13 +225,18 @@ test("submission rejects settlement contract wallets before storing evidence", a
 test("a reserved verification can finish uploading inside its one submission grace", async (t) => {
   const f = fixture(t);
   const { task, claim } = await seedHeldClaim(f);
-  await callReserveVerification(f.ctx);
-  const reserved = f.all("claims")[0];
-  assert.equal(reserved.verificationAttempts, 1);
-  assert.equal(reserved.submissionGraceExpiresAt, claim.expiresAt + SUBMISSION_GRACE_MS);
-
+  const { completionExpiresAt } = await callBeginVerificationUpload(f.ctx);
+  assert.equal(completionExpiresAt, claim.expiresAt + SUBMISSION_GRACE_MS);
+  assert.equal(f.all("claims")[0].verificationAttempts, undefined);
+  assert.equal(f.all("claims")[0].submissionGraceExpiresAt, completionExpiresAt);
   const args = await signedSubmitArgs(f, task, claim);
+
   f.advance(301_000);
+  assert.deepEqual(await callBeginVerificationUpload(f.ctx), { completionExpiresAt });
+  const reserved = await callReserveVerification(f.ctx);
+  assert.equal(reserved.attempt, 1);
+  assert.equal(reserved.missionExpiresAt, claim.expiresAt);
+  assert.equal(reserved.completionExpiresAt, completionExpiresAt);
   assert.equal(await callGenerateUploadUrl(f.ctx), "https://upload.example/url");
   const result = await callSubmit(f.ctx, args);
   assert.equal(result.taskStatus, "in_review");
@@ -262,9 +277,25 @@ test("an expired claim without a reserved verification gets no submission grace"
   const { task, claim } = await seedHeldClaim(f, { expiresAt: Date.now() - 1 });
   const args = await signedSubmitArgs(f, task, claim);
 
+  await assert.rejects(callBeginVerificationUpload(f.ctx), /no longer active/);
+  await assert.rejects(callReserveVerification(f.ctx), /no longer active/);
   await assert.rejects(callGenerateUploadUrl(f.ctx), /no longer active/);
   await assert.rejects(callSubmit(f.ctx, args), /no longer active/);
   assert.equal(f.all("submissions").length, 0);
+});
+
+test("the hold limit counts both recording time and active submission grace", async (t) => {
+  const f = fixture(t);
+  const testerId = "tester" as Id<"users">;
+  f.insert("claims", { testerId, status: "held", expiresAt: now + 5_000 });
+  f.insert("claims", { testerId, status: "held", expiresAt: now - 5_000, submissionGraceExpiresAt: now + 2_000 });
+  f.insert("claims", { testerId, status: "held", expiresAt: now - 6_000 });
+  f.insert("claims", { testerId, status: "released", expiresAt: now + 5_000 });
+  f.insert("claims", { testerId: ownerId, status: "held", expiresAt: now + 5_000 });
+
+  assert.equal(await hasReachedClaimLimit(f.ctx, testerId, 2, now), true);
+  assert.equal(await hasReachedClaimLimit(f.ctx, testerId, 3, now), false);
+  assert.equal(await hasReachedClaimLimit(f.ctx, testerId, 2, now + 2_000), false);
 });
 
 test("claim expiry waits for the grace and then releases the task", async (t) => {

@@ -5,7 +5,7 @@ import { readTesterStats, reputationFromStats } from "./lib/testerStats";
 import { internal } from "./_generated/api";
 import { internalMutation, mutation } from "./_generated/server";
 import { findUser, generateClaimNonce, generateLinkSecret, getCurrentIdentity } from "./lib/auth";
-import { claimAccessArgs, hashClaimAccessToken, requireActiveClaim } from "./lib/claims";
+import { claimAccessArgs, hashClaimAccessToken, hasReachedClaimLimit, requireActiveClaim } from "./lib/claims";
 import { finishTaskReserve } from "./lib/ledger";
 import { findWalletPolicy, getTaskPayout } from "./lib/policy";
 
@@ -57,10 +57,7 @@ export const claimTask = mutation({
       const reason = taskMismatch(task, tester.testerProfile, level, network.country);
       if (reason) throw new ConvexError(reason);
       const maxHolds = LEVELS[level].maxHolds;
-      const held = await ctx.db.query("claims").withIndex("by_tester_status_expiry", (q) =>
-        q.eq("testerId", tester._id).eq("status", "held").gt("expiresAt", now),
-      ).take(maxHolds);
-      if (held.length >= maxHolds) throw new ConvexError(HOLD_LIMIT);
+      if (await hasReachedClaimLimit(ctx, tester._id, maxHolds, now)) throw new ConvexError(HOLD_LIMIT);
     }
 
     const expiresAt = Math.min(now + CLAIM_DURATION_MS, task.expiresAt);

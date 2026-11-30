@@ -3,13 +3,14 @@ import { createHash } from "node:crypto";
 import { test, type TestContext } from "node:test";
 import { GET as readTesterNetwork } from "../src/app/api/tester/network/route";
 import { verifyClaimNetwork } from "../src/lib/claim-network";
-import { POST } from "../src/app/api/tester/verify/route";
+import { POST, PUT } from "../src/app/api/tester/verify/route";
 import { readNetworkTelemetry } from "../src/lib/network-telemetry";
 import { validateStepResults, verifyGeoQaSubmission, type VisionExtraction, type VerificationVerdict } from "../src/lib/fraud-verifier";
 import type { TextilePreviewQuote } from "../src/lib/textile-fx";
 import {
   getVerifiedSubmissionFields, MAX_VIDEO_BYTES, TESTER_VERIFICATION_HEADER, verifyTesterVerification,
 } from "../src/lib/tester-verification";
+import { verifyVerificationRelease } from "../src/lib/verification-release";
 
 const video = "tester evidence";
 const mission = {
@@ -28,11 +29,13 @@ const claim = {
   claimId: "convex-claim-one",
   missionNonce: mission.missionNonce,
   missionExpiresAt: Date.parse(mission.missionExpiresAt),
+  completionExpiresAt: Date.parse(mission.missionExpiresAt) + 300_000,
   expectedCountryCode: mission.expectedCountryCode,
   targetUrl: mission.targetUrl,
   checklistPrompt: mission.checklistPrompt,
   corridor: mission.corridor,
   rewardUsdt: Number(mission.rewardUsdt),
+  attempt: 1,
 };
 const secret = "local-test-verification-secret";
 const accessToken = "a".repeat(64);
@@ -76,6 +79,86 @@ test("tester verification rejects unsupported content types and oversized payloa
     ...{ duplex: "half" },
   });
   assert.equal((await POST(streamed)).status, 413);
+});
+
+test("the client can reserve grace before the video transfer and verify during grace", async (t) => {
+  setEnv(t, {
+    TESTER_VERIFICATION_SECRET: secret,
+    NEXT_PUBLIC_CONVEX_URL: "https://test.convex.cloud",
+  });
+  const originalExpiry = Date.now() + 1_000;
+  const reserved = { ...claim, missionExpiresAt: originalExpiry, completionExpiresAt: originalExpiry + 300_000 };
+  let now = originalExpiry - 1;
+  let expireDuringCheck = false;
+  t.mock.method(Date, "now", () => now);
+  const paths: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
+    const { path, args } = JSON.parse(String(options.body));
+    paths.push(path);
+    if (path === "tester:beginVerificationUpload") {
+      assert.equal(url, "https://test.convex.cloud/api/mutation");
+      assert.equal(args[0].claimAccessToken, accessToken);
+      return Response.json({ status: "success", value: { completionExpiresAt: reserved.completionExpiresAt } });
+    }
+    if (path === "tester:reserveVerification") return Response.json({ status: "success", value: reserved });
+    assert.equal(path, "submissions:isAcceptedEvidenceHash");
+    if (expireDuringCheck) now = reserved.completionExpiresAt;
+    return Response.json({ status: "success", value: false });
+  });
+
+  const prepared = await PUT(new Request("http://localhost/api/tester/verify", {
+    method: "PUT", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ missionNonce: mission.missionNonce, claimId: claim.claimId, claimAccessToken: accessToken }),
+  }));
+  assert.equal(prepared.status, 200);
+  assert.deepEqual(await prepared.json(), { completionExpiresAt: reserved.completionExpiresAt });
+  assert.deepEqual(paths, ["tester:beginVerificationUpload"]);
+
+  now = originalExpiry + 20_000;
+  const verified = await POST(videoRequest("video/mp4", {}, { claimAccessToken: accessToken }));
+  assert.equal(verified.status, 200);
+  const token = verified.headers.get(TESTER_VERIFICATION_HEADER);
+  assert.ok(token);
+  const { verdict }: { verdict: VerificationVerdict } = await verified.json();
+  assert.equal(verdict.checks.find((check) => check.id === "nonce_ttl")?.passed, true);
+  assert.equal(await verifyTesterVerification(secret, {
+    ...reserved,
+    testerWallet: mission.testerWallet,
+    testerNotes: mission.testerNotes,
+    videoSha256: verdict.proofSha256,
+    videoSizeBytes: Buffer.byteLength(video),
+    videoMimeType: "video/mp4",
+    videoDurationSec: Number(mission.videoDurationSec),
+    ...getVerifiedSubmissionFields(verdict, null, null),
+  }, token), true);
+
+  now = reserved.completionExpiresAt - 1;
+  expireDuringCheck = true;
+  const expired = await POST(videoRequest("video/mp4", {}, { claimAccessToken: accessToken }));
+  assert.equal(expired.status, 409);
+  assert.equal(expired.headers.has(TESTER_VERIFICATION_HEADER), false);
+});
+
+test("a failed evidence lookup returns the reserved attempt with a server signature", async (t) => {
+  setEnv(t, {
+    TESTER_VERIFICATION_SECRET: secret,
+    NEXT_PUBLIC_CONVEX_URL: "https://test.convex.cloud",
+  });
+  let released = false;
+  t.mock.method(globalThis, "fetch", async (_url: string, options: RequestInit) => {
+    const { path, args } = JSON.parse(String(options.body));
+    if (path === "tester:reserveVerification") return Response.json({ status: "success", value: claim });
+    if (path === "submissions:isAcceptedEvidenceHash") return new Response(null, { status: 500 });
+    assert.equal(path, "tester:releaseVerification");
+    const [{ claimId, attempt, signature }] = args;
+    assert.equal(claimId, claim.claimId);
+    assert.equal(attempt, claim.attempt);
+    released = await verifyVerificationRelease(secret, claimId, attempt, signature);
+    return Response.json({ status: "success", value: released });
+  });
+  const response = await POST(videoRequest("video/mp4", {}, { claimAccessToken: accessToken }));
+  assert.equal(response.status, 503);
+  assert.equal(released, true);
 });
 
 test("live verification uses Convex claim data and signs the exact evidence and payout fields", async (t) => {

@@ -5,10 +5,10 @@ import {
   supportsPaymentMethods, taskFields, taskMismatch,
 } from "../src/lib/tester-product";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type QueryCtx } from "./_generated/server";
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { getCurrentUser, requireUser } from "./lib/auth";
 import { verifyVerificationRelease } from "../src/lib/verification-release";
-import { requireActiveClaim, canAccessClaim, isActiveClaim, SUBMISSION_GRACE_MS } from "./lib/claims";
+import { requireSubmittableClaim, canAccessClaim, isActiveClaim, SUBMISSION_GRACE_MS } from "./lib/claims";
 import { findWalletPolicy } from "./lib/policy";
 import { consumeEvidenceLimit } from "./lib/evidenceLimits";
 import { findTelegramLink } from "./lib/telegram";
@@ -58,36 +58,59 @@ function isHeld(claim: Doc<"claims"> | null, now: number) {
   return claim?.status === "held" && claim.expiresAt > now;
 }
 
-export const reserveVerification = mutation({
-  args: {
-    missionNonce: v.string(),
-    claimId: v.optional(v.string()),
-    claimAccessToken: v.optional(v.string()),
+const verificationClaimArgs = {
+  missionNonce: v.string(),
+  claimId: v.optional(v.string()),
+  claimAccessToken: v.optional(v.string()),
+};
+
+async function verificationClaim(
+  ctx: MutationCtx,
+  { missionNonce, claimId, claimAccessToken }: { missionNonce: string; claimId?: string; claimAccessToken?: string },
+) {
+  const id = claimId
+    ? ctx.db.normalizeId("claims", claimId)
+    : (await ctx.db.query("claims").withIndex("by_nonce", (q) => q.eq("nonce", missionNonce)).unique())?._id;
+  if (!id) throw new ConvexError({ code: "claim_unavailable", message: "Claim not found." });
+  const { claim, task, now } = await requireSubmittableClaim(ctx, { claimId: id, claimAccessToken });
+  if (claim.nonce !== missionNonce) {
+    throw new ConvexError({ code: "claim_unavailable", message: "Claim not found." });
+  }
+  const attempts = claim.verificationAttempts ?? 0;
+  if (attempts >= 5) {
+    throw new ConvexError({ code: "evidence_limit", message: "Verification limit reached for this claim." });
+  }
+  return { claim, task, now, attempts, completionExpiresAt: claim.submissionGraceExpiresAt ?? claim.expiresAt + SUBMISSION_GRACE_MS };
+}
+
+export const beginVerificationUpload = mutation({
+  args: verificationClaimArgs,
+  handler: async (ctx, args) => {
+    const { claim, completionExpiresAt } = await verificationClaim(ctx, args);
+    // The small request grants the fixed grace before the video is transferred. Only POST spends an attempt.
+    if (claim.submissionGraceExpiresAt === undefined) {
+      await ctx.db.patch("claims", claim._id, { submissionGraceExpiresAt: completionExpiresAt });
+    }
+    return { completionExpiresAt };
   },
-  handler: async (ctx, { missionNonce, claimId, claimAccessToken }) => {
-    const id = claimId
-      ? ctx.db.normalizeId("claims", claimId)
-      : (await ctx.db.query("claims").withIndex("by_nonce", (q) => q.eq("nonce", missionNonce)).unique())?._id;
-    if (!id) throw new ConvexError({ code: "claim_unavailable", message: "Claim not found." });
-    const { claim, task, now } = await requireActiveClaim(ctx, { claimId: id, claimAccessToken });
-    if (claim.nonce !== missionNonce) {
-      throw new ConvexError({ code: "claim_unavailable", message: "Claim not found." });
-    }
-    const attempts = claim.verificationAttempts ?? 0;
-    if (attempts >= 5) {
-      throw new ConvexError({ code: "evidence_limit", message: "Verification limit reached for this claim." });
-    }
+});
+
+export const reserveVerification = mutation({
+  args: verificationClaimArgs,
+  handler: async (ctx, args) => {
+    const { claim, task, now, attempts, completionExpiresAt } = await verificationClaim(ctx, args);
     await consumeEvidenceLimit(ctx, `verify:${claim.testerId ?? task._id}`, 15, now);
-    await ctx.db.patch("claims", id, {
+    await ctx.db.patch("claims", claim._id, {
       verificationAttempts: attempts + 1,
-      submissionGraceExpiresAt: claim.submissionGraceExpiresAt ?? claim.expiresAt + SUBMISSION_GRACE_MS,
+      submissionGraceExpiresAt: completionExpiresAt,
     });
     const tester = claim.testerId ? await ctx.db.get("users", claim.testerId) : null;
     return {
       testerDeviceModel: tester?.testerProfile?.deviceModel,
-      claimId: id,
+      claimId: claim._id,
       missionNonce: claim.nonce,
       missionExpiresAt: claim.expiresAt,
+      completionExpiresAt,
       expectedCountryCode: task.targetCountryCode,
       targetUrl: task.targetUrl,
       checklistPrompt: task.checklistPrompt,

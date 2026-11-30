@@ -11,7 +11,13 @@ export const PREVIEW_INLINE_BYTES = 2 * 1024 * 1024;
 
 export type TaskAccess = { kind: "task" } | { kind: "link"; linkSecret: string };
 
-export type HeldClaim = { _id: Id<"claims">; nonce: string; expiresAt: number; status: "held" };
+export type HeldClaim = {
+  _id: Id<"claims">;
+  nonce: string;
+  expiresAt: number;
+  status: "held";
+  submissionGraceExpiresAt?: number;
+};
 
 export interface VerifyResponse {
   videoSha256: string;

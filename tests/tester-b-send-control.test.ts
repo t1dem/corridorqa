@@ -8,6 +8,15 @@ function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+test("an already-cancelled send rejects without starting work", async () => {
+  const controller = new AbortController();
+  const failure = new SendStopped("cancel");
+  controller.abort(failure);
+  await assert.rejects(withEndToEndTimeout(async () => {
+    assert.fail("Cancelled work started");
+  }, controller, 100), (error) => error === failure);
+});
+
 test("an end-to-end cancellation stops before the guarded work can complete", async () => {
   const controller = new AbortController();
   let completed = false;

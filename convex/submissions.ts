@@ -1,4 +1,4 @@
-import { Base64, ConvexError, v } from "convex/values";
+import { Base64, ConvexError, convexToJson, v, type Value } from "convex/values";
 import {
   MAX_VIDEO_BYTES, MAX_VIDEO_DURATION_SEC, MIN_VIDEO_DURATION_SEC, VIDEO_MIME_TYPES,
   verifyTesterVerification,
@@ -46,6 +46,35 @@ function validateRecipient(wallet: string) {
   }
   if (isReservedSettlementAddress(recipient)) throw new ConvexError("This payout address is unavailable.");
   return recipient;
+}
+
+type SubmissionVerdict = Pick<Doc<"submissions">, "verdictStatus" | "verdictChecks" | "stepResults">;
+
+function replayVerdict(verdict: SubmissionVerdict): SubmissionVerdict {
+  return {
+    verdictStatus: "rejected_fraud",
+    verdictChecks: [
+      ...verdict.verdictChecks.filter((check) => check.id !== "duplicate_hash"),
+      {
+        id: "duplicate_hash",
+        label: "Unique evidence artifact (SHA-256 replay protection)",
+        passed: false,
+        severity: "hard",
+        detail: "This video was already submitted.",
+      },
+    ],
+    stepResults: verdict.stepResults?.map(({ step }) => ({ step, passed: null })),
+  };
+}
+
+function sameJson(left: Value | undefined, right: Value | undefined) {
+  if (left === undefined || right === undefined) return left === right;
+  return JSON.stringify(convexToJson(left)) === JSON.stringify(convexToJson(right));
+}
+
+function sameVerdict(left: SubmissionVerdict, right: SubmissionVerdict) {
+  return left.verdictStatus === right.verdictStatus &&
+    sameJson(left.verdictChecks, right.verdictChecks) && sameJson(left.stepResults, right.stepResults);
 }
 
 /** Replay check for the verify route: one boolean, so a tester learns nothing else about other submissions. */
@@ -119,13 +148,28 @@ export const submitForClaim = mutation({
       throw new ConvexError({ code: "claim_unavailable", message: "Claim not found." });
     }
     const videoSha256 = args.videoSha256.toLowerCase();
+    const testerHandle = args.testerHandle.trim();
+    const testerNotes = args.testerNotes.trim();
+    const secret = process.env.TESTER_VERIFICATION_SECRET?.trim();
+    const verify = (secret: string, task: Doc<"tasks">, testerWallet: string) =>
+      verifyTesterVerification(secret, {
+        ...args,
+        missionNonce: claim.nonce,
+        missionExpiresAt: claim.expiresAt,
+        expectedCountryCode: task.targetCountryCode,
+        targetUrl: task.targetUrl,
+        checklistPrompt: task.checklistPrompt,
+        corridor: task.corridor,
+        rewardUsdt: task.rewardUsdt,
+        testerWallet,
+        testerNotes,
+        videoSha256,
+      }, args.verificationToken);
     const existing = await ctx.db.query("submissions").withIndex("by_claim", (q) => q.eq("claimId", claim._id)).unique();
-    const sameJson = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
-    // A mutation can commit while its response is lost; only a field-for-field repeat is safe to treat as that retry.
-    const exactRepeat = (submission: Doc<"submissions">) =>
-      submission.testerHandle === args.testerHandle.trim() &&
+    const sameEvidence = (submission: Doc<"submissions">) =>
+      submission.testerHandle === testerHandle &&
       submission.testerWallet === args.testerWallet.trim() &&
-      submission.testerNotes === args.testerNotes.trim() &&
+      submission.testerNotes === testerNotes &&
       submission.videoStorageId === args.videoStorageId &&
       submission.videoMimeType === args.videoMimeType &&
       submission.videoSizeBytes === args.videoSizeBytes &&
@@ -133,32 +177,24 @@ export const submitForClaim = mutation({
       submission.videoSha256 === videoSha256 &&
       submission.countryCode === args.countryCode &&
       submission.asnOrg === args.asnOrg &&
-      sameJson(submission.stepResults, args.stepResults) &&
       sameJson(submission.recordingFacts, args.recordingFacts) &&
-      submission.verdictStatus === args.verdictStatus &&
-      sameJson(submission.verdictChecks, args.verdictChecks) &&
       submission.aiSummary === args.aiSummary &&
       submission.localAmount === args.localAmount &&
       submission.fxRate === args.fxRate &&
       submission.ripioUrl === (args.ripioUrl ?? undefined);
-    if (existing && exactRepeat(existing)) {
-      const [existingTask, payout] = await Promise.all([
-        ctx.db.get("tasks", claim.taskId),
-        ctx.db.query("payouts").withIndex("by_submission", (q) => q.eq("submissionId", existing._id)).unique(),
-      ]);
-      if (existingTask) {
-        return { submissionId: existing._id, payoutId: payout?._id ?? null, taskStatus: existingTask.status, verdictStatus: existing.verdictStatus };
-      }
+    const task = await ctx.db.get("tasks", claim.taskId);
+    // The replay verdict can replace signed fields at commit, so verify those fields before comparing its canonical form.
+    if (task && existing && sameEvidence(existing) && (sameVerdict(existing, args) ||
+        (secret && sameVerdict(existing, replayVerdict(args)) && await verify(secret, task, existing.testerWallet)))) {
+      const payout = await ctx.db.query("payouts").withIndex("by_submission", (q) => q.eq("submissionId", existing._id)).unique();
+      return { submissionId: existing._id, payoutId: payout?._id ?? null, taskStatus: task.status, verdictStatus: existing.verdictStatus };
     }
 
-    const task = await ctx.db.get("tasks", claim.taskId);
     const now = Date.now();
     if (!task || !isActiveOrSubmissionGraceClaim(task, claim, now)) {
       throw new ConvexError({ code: "claim_unavailable", message: "This claim is no longer active." });
     }
     const testerWallet = validateRecipient(args.testerWallet);
-    const testerHandle = args.testerHandle.trim();
-    const testerNotes = args.testerNotes.trim();
     if (testerHandle.length < 2) throw new ConvexError("Enter a tester handle of at least two characters.");
     if (testerNotes.length < 5) throw new ConvexError("Enter at least five characters of tester notes.");
     if (!VIDEO_MIME_TYPES.has(args.videoMimeType)) throw new ConvexError("Use an MP4, WebM, or QuickTime video.");
@@ -181,35 +217,11 @@ export const submitForClaim = mutation({
       throw new ConvexError("The uploaded file does not match the verified video.");
     }
 
-    const secret = process.env.TESTER_VERIFICATION_SECRET?.trim();
     if (!secret) throw new ConvexError("Server video verification is not configured.");
-    const verified = await verifyTesterVerification(secret, {
-      ...args,
-      missionNonce: claim.nonce,
-      missionExpiresAt: claim.expiresAt,
-      expectedCountryCode: task.targetCountryCode,
-      targetUrl: task.targetUrl,
-      checklistPrompt: task.checklistPrompt,
-      corridor: task.corridor,
-      rewardUsdt: task.rewardUsdt,
-      testerWallet,
-      testerNotes,
-      videoSha256,
-    }, args.verificationToken);
-    if (!verified) throw new ConvexError("Verify this video for the active claim before submitting.");
+    if (!await verify(secret, task, testerWallet)) throw new ConvexError("Verify this video for the active claim before submitting.");
 
     const prior = await hasAcceptedEvidence(ctx, videoSha256);
-    const verdictStatus = prior ? "rejected_fraud" : args.verdictStatus;
-    const verdictChecks = prior ? [
-      ...args.verdictChecks.filter((check) => check.id !== "duplicate_hash"),
-      {
-        id: "duplicate_hash",
-        label: "Unique evidence artifact (SHA-256 replay protection)",
-        passed: false,
-        severity: "hard" as const,
-        detail: "This video was already submitted.",
-      },
-    ] : args.verdictChecks;
+    const { verdictStatus, verdictChecks, stepResults } = prior ? replayVerdict(args) : args;
 
     await changeTesterStats(ctx, claim.testerId, {
       videosSent: 1,
@@ -230,7 +242,7 @@ export const submitForClaim = mutation({
       videoSha256,
       countryCode: args.countryCode,
       asnOrg: args.asnOrg,
-      stepResults: prior ? args.stepResults?.map(({ step }) => ({ step, passed: null })) : args.stepResults,
+      stepResults,
       recordingFacts: args.recordingFacts,
       verdictStatus,
       verdictChecks,

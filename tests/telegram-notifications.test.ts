@@ -62,7 +62,7 @@ function dbFixture() {
   const stored = (table: string) => rows.get(table) ?? [];
   const db = {
     get: async (table: string, id: string) => stored(table).find((entry) => entry._id === id) ?? null,
-    insert: async (table: string, data: object) => put(table, data),
+    insert: async (table: string, data: object) => put(table, data, Date.now()),
     patch: async (table: string, id: string, patch: object) => {
       assert.ok(stored(table).some((entry) => entry._id === id), `Missing ${id}`);
       rows.set(table, stored(table).map((entry) => entry._id === id ? { ...entry, ...patch } : entry));
@@ -213,7 +213,13 @@ test("Telegram orders start and stop updates sent in the same second", async (t)
 
   assert.equal((await update(50, `/start ${code}`)).status, 200);
   assert.equal(db.all("telegramLinks").length, 1);
+  assert.equal(db.all("telegramLinks")[0].startMessageDate, 1_000);
+  assert.ok(db.all("telegramLinks")[0]._creationTime > 2_000);
   assert.equal(db.all("telegramWebhookUpdates")[0]?.updateId, 50);
+  assert.equal(replies.length, 1);
+
+  assert.equal((await update(52, "hello")).status, 200);
+  assert.equal((await update(50, `/start ${code}`)).status, 200);
   assert.equal(replies.length, 1);
 
   assert.equal((await update(49, "/stop")).status, 200);
@@ -221,6 +227,25 @@ test("Telegram orders start and stop updates sent in the same second", async (t)
   assert.equal(replies.length, 1);
 
   assert.equal((await update(51, "/stop")).status, 200);
+  assert.equal(db.all("telegramLinks").length, 0);
+  assert.equal(replies.length, 2);
+});
+
+test("a delayed Telegram link insert still honors a stop sent later", async (t) => {
+  configure(t);
+  t.mock.method(Date, "now", () => 102_000);
+  const db = dbFixture();
+  const { actionCtx, replies } = webhookActionCtx(db);
+  const code = "a".repeat(64);
+  db.put("telegramLinkCodes", { userId, codeHash: await hashAccessToken(code), expiresAt: 120_000 });
+  await telegramWebhook(actionCtx, {
+    update_id: 50,
+    message: { text: `/start ${code}`, date: 100, chat: { id: 101, type: "private" } },
+  });
+  await telegramWebhook(actionCtx, {
+    update_id: 51,
+    message: { text: "/stop", date: 101, chat: { id: 101, type: "private" } },
+  });
   assert.equal(db.all("telegramLinks").length, 0);
   assert.equal(replies.length, 2);
 });
@@ -233,7 +258,7 @@ test("Telegram webhook drops a redelivered update id but accepts a lower one", a
     update_id: updateId,
     message: { text: "/stop", date, chat: { id: 101, type: "private" } },
   });
-  const lastSeen = () => db.all("telegramWebhookUpdates")[0]?.updateId;
+  const lastSeen = () => db.all("telegramWebhookUpdates").at(-1)?.updateId;
 
   db.put("telegramLinks", { userId, chatId: "101" }, 1_000);
   assert.equal((await stop(100, 2)).status, 200);
@@ -251,6 +276,25 @@ test("Telegram webhook drops a redelivered update id but accepts a lower one", a
   assert.equal(db.all("telegramLinks").length, 0);
   assert.equal(lastSeen(), 7);
   assert.equal(replies.length, 2);
+});
+
+test("Telegram may accept a reused update id after the retry window", async (t) => {
+  configure(t);
+  let now = 10_000;
+  t.mock.method(Date, "now", () => now);
+  const db = dbFixture();
+  const { actionCtx, replies } = webhookActionCtx(db);
+  const update = (text: string) => telegramWebhook(actionCtx, {
+    update_id: 100,
+    message: { text, date: now / 1_000, chat: { id: 101, type: "private" } },
+  });
+
+  await update("hello");
+  now += 24 * 60 * 60 * 1_000;
+  db.put("telegramLinks", { userId, chatId: "101" }, now - 1_000);
+  await update("/stop");
+  assert.equal(replies.length, 1);
+  assert.equal(db.all("telegramWebhookUpdates").length, 1);
 });
 
 test("Telegram failure classification separates retryable and permanent failures", () => {

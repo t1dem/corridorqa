@@ -52,6 +52,7 @@ export default defineSchema({
     userId: v.id("users"),
     chatId: v.string(),
     startUpdateId: v.optional(v.number()),
+    startMessageDate: v.optional(v.number()),
   })
     .index("by_user", ["userId"])
     .index("by_chat", ["chatId"]),

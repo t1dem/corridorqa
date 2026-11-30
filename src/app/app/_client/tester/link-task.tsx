@@ -20,11 +20,13 @@ function accessKey(linkSecret: string) {
   return `corridorqa.claim.${linkSecret}`;
 }
 
-function parseAccess(value: string | null): ClaimAccess | undefined {
+type SavedAccess = ClaimAccess & { savedAt?: number };
+
+function parseAccess(value: string | null): SavedAccess | undefined {
   try {
     const saved: unknown = JSON.parse(value ?? "null");
     if (saved && typeof saved === "object" && "claimId" in saved && typeof saved.claimId === "string") {
-      return saved as ClaimAccess;
+      return saved as SavedAccess;
     }
   } catch {
     // Corrupt storage is treated as no saved claim.
@@ -34,8 +36,8 @@ function parseAccess(value: string | null): ClaimAccess | undefined {
 
 function readAccess(linkSecret: string): ClaimAccess | undefined {
   const key = accessKey(linkSecret);
-  let local: ClaimAccess | undefined;
-  let session: ClaimAccess | undefined;
+  let local: SavedAccess | undefined;
+  let session: SavedAccess | undefined;
   try {
     local = parseAccess(window.localStorage.getItem(key));
   } catch {
@@ -46,14 +48,16 @@ function readAccess(linkSecret: string): ClaimAccess | undefined {
   } catch {
     // Blocked storage: the tester can still claim again.
   }
-  if (!local && session) {
+  // A failed durable write can leave a previous claim in local storage.
+  if (session && (!local || (session.savedAt ?? 0) > (local.savedAt ?? 0))) {
     try {
       window.localStorage.setItem(key, JSON.stringify(session));
     } catch {
       // Without durable storage the migrated hold still works in this tab.
     }
+    return session;
   }
-  return local ?? session;
+  return local;
 }
 
 function LinkNetwork({ children }: { children: ReactNode }) {
@@ -101,11 +105,17 @@ function LinkPage({ linkSecret }: { linkSecret: string }) {
   const task = backend.useTaskByLink(linkSecret, access);
 
   const onClaimed = useCallback((result: ClaimResult) => {
-    const next: ClaimAccess = { claimId: result.claimId, claimAccessToken: result.claimAccessToken };
+    const next: SavedAccess = { claimId: result.claimId, claimAccessToken: result.claimAccessToken, savedAt: Date.now() };
+    const key = accessKey(linkSecret);
+    const value = JSON.stringify(next);
     try {
-      window.localStorage.setItem(accessKey(linkSecret), JSON.stringify(next));
+      window.localStorage.setItem(key, value);
     } catch {
-      // Without storage the hold still works until this tab reloads.
+      try {
+        window.sessionStorage.setItem(key, value);
+      } catch {
+        // The in-memory hold still works until this tab reloads.
+      }
     }
     setAccess(next);
   }, [linkSecret]);

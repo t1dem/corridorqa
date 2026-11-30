@@ -11,16 +11,21 @@ import { ResultStep } from "./result";
 import { useServerOffset, type HeldClaim, type LastRun, type TaskAccess } from "./shared";
 import { UploadStep } from "./upload";
 
-/**
- * A send that started before the hold ended may finish within the server's submission grace,
- * so the Upload step (with its file and verification) stays mounted until that grace ends.
- */
-function heldClaim(task: TesterTask, now: number, uploading: boolean): HeldClaim | null {
+type UploadProgress = {
+  claimId: HeldClaim["_id"];
+  preparing?: boolean;
+  completionExpiresAt?: number;
+};
+
+function heldClaim(task: TesterTask, now: number, upload: UploadProgress | null): HeldClaim | null {
   const claim = task.activeClaim;
   if (!claim || !("nonce" in claim) || claim.status !== "held") return null;
-  const sending = uploading && (claim.submissionGraceExpiresAt ?? 0) > now;
+  const current = upload?.claimId === claim._id ? upload : null;
+  const submissionGraceExpiresAt = claim.submissionGraceExpiresAt ?? current?.completionExpiresAt;
+  // Keep the file mounted while the small reservation request races the last tick of the hold.
+  const sending = current && (submissionGraceExpiresAt === undefined ? current.preparing : submissionGraceExpiresAt > now);
   if (claim.expiresAt <= now && !sending) return null;
-  return { _id: claim._id, nonce: claim.nonce, expiresAt: claim.expiresAt, status: "held" };
+  return { _id: claim._id, nonce: claim.nonce, expiresAt: claim.expiresAt, status: "held", submissionGraceExpiresAt };
 }
 
 /** Why a task can't be taken right now, in one sentence. Null means it can. */
@@ -52,8 +57,9 @@ export function TesterFlow({ task, access, claimAccess, onClaimed, back }: {
 }) {
   // Holds and countdowns compare against server-written expiry times, so they run on the server clock.
   const now = useNow(1000) + useServerOffset(task.serverNow);
-  const [uploading, setUploading] = useState(false);
-  const claim = heldClaim(task, now, uploading);
+  const [upload, setUpload] = useState<UploadProgress | null>(null);
+  const claim = heldClaim(task, now, upload);
+  const uploading = claim !== null && upload?.claimId === claim._id;
   const [lastRun, setLastRun] = useState<LastRun | null>(null);
   const [timedOut, setTimedOut] = useState(false);
   const previousClaim = useRef<HeldClaim | null>(null);
@@ -66,7 +72,7 @@ export function TesterFlow({ task, access, claimAccess, onClaimed, back }: {
     if (claim) setTimedOut(false);
     if (!claim) {
       released.current = false;
-      setUploading(false);
+      setUpload(null);
     }
     previousClaim.current = claim;
   }, [claim, task.submission?.claimId]);
@@ -80,16 +86,23 @@ export function TesterFlow({ task, access, claimAccess, onClaimed, back }: {
       {back}
       {step === 4 ? null : <Progress step={step} />}
       {claim && uploading ? (
-        <UploadStep task={task} claim={claim} now={now} linkSecret={linkSecret} claimAccessToken={token}
-          onBack={() => setUploading(false)} onDone={(run) => { setLastRun(run); setUploading(false); }} />
+        <UploadStep key={claim._id} task={task} claim={claim} now={now} linkSecret={linkSecret} claimAccessToken={token}
+          onReservation={(preparing, completionExpiresAt) => setUpload((current) => current?.claimId === claim._id
+            ? { ...current, preparing, completionExpiresAt: completionExpiresAt ?? current.completionExpiresAt }
+            : current)}
+          onBack={() => setUpload(null)} onDone={(run) => {
+            setLastRun(run);
+            setUpload((current) => current?.claimId === claim._id ? null : current);
+          }} />
       ) : claim ? (
         <RecordStep task={task} claim={claim} now={now} linkSecret={linkSecret} claimAccessToken={token}
-          onUpload={() => setUploading(true)} onRelease={async (release) => {
+          onUpload={() => setUpload({ claimId: claim._id })} onRelease={async (release) => {
             released.current = true;
             await release();
           }} />
       ) : task.submission ? (
-        <ResultStep task={task} lastRun={lastRun} access={access} onClaimed={onClaimed} />
+        <ResultStep task={task} lastRun={lastRun?.outcome.submissionId === task.submission._id ? lastRun : null}
+          access={access} onClaimed={onClaimed} />
       ) : (
         <ReviewStep task={task} now={now} access={access} onClaimed={onClaimed} timedOut={timedOut} />
       )}

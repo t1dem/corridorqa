@@ -331,6 +331,7 @@ export function validateStepResults(value: unknown, stepCount: number, duration?
 export interface VerifySubmissionInput {
   missionNonce: string;
   missionExpiresAt: string;
+  completionExpiresAt?: number;
   expectedCountryCode: string;
   targetUrl: string;
   checklistPrompt: string;
@@ -496,14 +497,12 @@ async function runGeminiVideoTranscription(params: {
     },
   });
 
-  const finishReason = response.candidates?.[0]?.finishReason;
-  const usableTranscript = finishReason === FinishReason.STOP || finishReason === FinishReason.MAX_TOKENS ||
-    finishReason === FinishReason.CONTINUATION;
-  if (response.promptFeedback?.blockReason || response.candidates?.length !== 1 || !usableTranscript) {
-    throw new Error("Vision returned no transcript.");
+  if (response.promptFeedback?.blockReason || response.candidates?.length !== 1 ||
+      response.candidates[0].finishReason !== FinishReason.STOP) {
+    throw new Error("Vision returned no complete transcript.");
   }
   // An empty answer is the model saying no text is legible, not a failure.
-  return (response.text ?? "").slice(0, 16_384);
+  return response.text ?? "";
 }
 
 export async function verifyGeoQaSubmission(
@@ -516,8 +515,10 @@ export async function verifyGeoQaSubmission(
   const evidence = { stepResults: unclearSteps(steps.length), recordingFacts: input.recordingFacts };
 
   // 1. Nonce TTL check (deterministic)
-  const expiresAt = Date.parse(input.missionExpiresAt);
-  const expired = !Number.isFinite(expiresAt) || Date.now() >= expiresAt;
+  const recordingExpiresAt = Date.parse(input.missionExpiresAt);
+  // Only the live route supplies a server-reserved completion deadline. The signed evidence still binds the hold.
+  const expiresAt = input.completionExpiresAt ?? recordingExpiresAt;
+  const expired = !Number.isFinite(recordingExpiresAt) || !Number.isFinite(expiresAt) || Date.now() >= expiresAt;
   const nonceTtlCheck: FraudCheckItem = {
     id: "nonce_ttl",
     label: "One-time mission nonce active (within TTL)",
@@ -755,9 +756,11 @@ export async function verifyGeoQaSubmission(
         return null;
       }),
     ]);
-    transcript = typeof rawTranscript === "string" && rawTranscript.trim()
-      ? rawTranscript.slice(0, 16_384)
-      : null;
+    // A prefix can't stand in for the on-screen injection scan of the whole recording.
+    if (typeof rawTranscript === "string") {
+      if (rawTranscript.length > 16_384) transcriptFailed = true;
+      else transcript = rawTranscript;
+    }
     try {
       if (raw && typeof raw === "object" && !Array.isArray(raw)) {
         const { stepResults, ...observations } = raw as Record<string, unknown>;
@@ -796,7 +799,7 @@ export async function verifyGeoQaSubmission(
       label: "On-screen text transcribed for the prompt-injection scan",
       passed: false,
       severity: "soft",
-      detail: "Video transcription failed, so on-screen text was not scanned. Auto-approval disabled.",
+      detail: "A complete transcript was unavailable, so on-screen text was not scanned. Auto-approval disabled.",
     });
   }
 

@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { getCurrentUser, hashAccessToken } from "./auth";
 
 export { hashAccessToken as hashClaimAccessToken };
@@ -12,6 +12,18 @@ export const claimAccessArgs = {
 };
 
 export const SUBMISSION_GRACE_MS = 5 * 60 * 1000;
+
+export async function hasReachedClaimLimit(ctx: QueryCtx | MutationCtx, testerId: Id<"users">, maxHolds: number, now: number) {
+  // Grace can keep a recently expired hold unavailable for up to five minutes.
+  const held = ctx.db.query("claims").withIndex("by_tester_status_expiry", (q) =>
+    q.eq("testerId", testerId).eq("status", "held").gt("expiresAt", now - SUBMISSION_GRACE_MS),
+  );
+  let count = 0;
+  for await (const claim of held) {
+    if (Math.max(claim.expiresAt, claim.submissionGraceExpiresAt ?? 0) > now && ++count >= maxHolds) return true;
+  }
+  return false;
+}
 
 export async function canAccessClaim(
   claim: Doc<"claims">,

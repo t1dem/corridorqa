@@ -5,6 +5,7 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, mutation, query, type MutationCtx } from "./_generated/server";
 import { generateLinkSecret, getCurrentUser, hashAccessToken, requireUser } from "./lib/auth";
+import { hasReachedClaimLimit } from "./lib/claims";
 import {
   findTelegramLink, LINK_CODE_LIFETIME_MS, scheduleTelegram, telegramBotUsername, telegramEnabled, telegramText,
 } from "./lib/telegram";
@@ -13,6 +14,8 @@ import { roleValidator } from "./lib/validators";
 const TASK_ALERT_BATCH_SIZE = 25;
 const TASK_ALERT_MAX_NOTIFICATIONS = 100;
 const TASK_ALERT_SPACING_MS = 50;
+const WEBHOOK_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000;
+const MAX_RECENT_WEBHOOK_UPDATES = 128;
 
 function findLinkCode(ctx: MutationCtx, userId: Id<"users">) {
   return ctx.db.query("telegramLinkCodes").withIndex("by_user", (q) => q.eq("userId", userId)).unique();
@@ -77,7 +80,9 @@ export const setPreferences = mutation({
   },
 });
 
-async function linkChat(ctx: MutationCtx, chatId: string, code: string, startUpdateId?: number) {
+async function linkChat(
+  ctx: MutationCtx, chatId: string, code: string, start?: { updateId: number; messageDate?: number },
+) {
   const codeHash = await hashAccessToken(code);
   const pending = await ctx.db.query("telegramLinkCodes")
     .withIndex("by_codeHash", (q) => q.eq("codeHash", codeHash)).unique();
@@ -90,32 +95,33 @@ async function linkChat(ctx: MutationCtx, chatId: string, code: string, startUpd
   // A fresh link ID lets the sender distinguish this connection from an older in-flight delivery.
   await ctx.db.delete("telegramLinkCodes", pending._id);
   if (previous) await ctx.db.delete("telegramLinks", previous._id);
-  const linkId = await ctx.db.insert("telegramLinks", { userId: pending.userId, chatId, startUpdateId });
+  const linkId = await ctx.db.insert("telegramLinks", {
+    userId: pending.userId, chatId, startUpdateId: start?.updateId, startMessageDate: start?.messageDate,
+  });
   return { text: "Telegram is linked to your CorridorQA account.", linkId };
 }
 
 async function unlinkChat(ctx: MutationCtx, chatId: string, messageDate: number | undefined, updateId?: number) {
   const link = await findChat(ctx, chatId);
   if (!link) return false;
-  // Telegram timestamps have one-second resolution, so use update IDs to order commands within that second.
-  const linkSecond = Math.floor(link._creationTime / 1_000) * 1_000;
-  if (messageDate !== undefined && messageDate < linkSecond) return false;
-  if (messageDate === linkSecond && updateId !== undefined && link.startUpdateId !== undefined &&
+  // The link can be inserted after a later command was sent. Older links only have their creation time.
+  const startDate = link.startMessageDate ?? Math.floor(link._creationTime / 1_000) * 1_000;
+  if (messageDate !== undefined && messageDate < startDate) return false;
+  if (messageDate === startDate && updateId !== undefined && link.startUpdateId !== undefined &&
       updateId <= link.startUpdateId) return false;
   await unlinkUser(ctx, link.userId);
   return true;
 }
 
-async function advanceWebhookUpdate(ctx: MutationCtx, chatId: string, updateId: number) {
-  const current = await ctx.db.query("telegramWebhookUpdates")
-    .withIndex("by_chat", (q) => q.eq("chatId", chatId)).unique();
-  if (current) {
-    // Exact match only: Telegram retries the same update_id, and after a quiet week it may start from a random lower one.
-    if (updateId === current.updateId) return false;
-    await ctx.db.patch("telegramWebhookUpdates", current._id, { updateId });
-  } else {
-    await ctx.db.insert("telegramWebhookUpdates", { chatId, updateId });
-  }
+async function recordWebhookUpdate(ctx: MutationCtx, chatId: string, updateId: number) {
+  const cutoff = Date.now() - WEBHOOK_RETRY_WINDOW_MS;
+  const recent = await ctx.db.query("telegramWebhookUpdates")
+    .withIndex("by_chat", (q) => q.eq("chatId", chatId)).order("desc").take(MAX_RECENT_WEBHOOK_UPDATES);
+  // Seen IDs are dropped even when other messages arrived between deliveries. Unseen IDs can arrive out of order.
+  if (recent.some((entry) => entry._creationTime > cutoff && entry.updateId === updateId)) return false;
+  const remove = recent.filter((entry, index) => entry._creationTime <= cutoff || index === MAX_RECENT_WEBHOOK_UPDATES - 1);
+  await Promise.all(remove.map((entry) => ctx.db.delete("telegramWebhookUpdates", entry._id)));
+  await ctx.db.insert("telegramWebhookUpdates", { chatId, updateId });
   return true;
 }
 
@@ -132,9 +138,9 @@ export const stopChat = internalMutation({
 export const handleWebhookUpdate = internalMutation({
   args: { chatId: v.string(), text: v.string(), updateId: v.number(), messageDate: v.optional(v.number()) },
   handler: async (ctx, { chatId, text, updateId, messageDate }) => {
-    if (!await advanceWebhookUpdate(ctx, chatId, updateId)) return null;
+    if (!await recordWebhookUpdate(ctx, chatId, updateId)) return null;
     const start = /^\/start[ \t]+([a-f0-9]{64})$/.exec(text);
-    if (start) return { start: await linkChat(ctx, chatId, start[1], updateId) };
+    if (start) return { start: await linkChat(ctx, chatId, start[1], { updateId, messageDate }) };
     if (text === "/stop") return { stop: await unlinkChat(ctx, chatId, messageDate, updateId) };
     return { other: true as const };
   },
@@ -179,10 +185,7 @@ export const notifyTaskOpened = internalMutation({
         if (profileMismatch(task, user.testerProfile, level)) continue;
         maxHolds = LEVELS[level].maxHolds;
       }
-      const held = await ctx.db.query("claims").withIndex("by_tester_status_expiry", (q) =>
-        q.eq("testerId", user._id).eq("status", "held").gt("expiresAt", now),
-      ).take(maxHolds);
-      if (held.length >= maxHolds) continue;
+      if (await hasReachedClaimLimit(ctx, user._id, maxHolds, now)) continue;
       await scheduleTelegram(ctx, {
         userId: user._id,
         role: "tester",

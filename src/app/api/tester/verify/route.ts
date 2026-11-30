@@ -20,10 +20,12 @@ export const runtime = "nodejs";
 
 const MAX_MULTIPART_BYTES = MAX_VIDEO_BYTES + 64 * 1024;
 const VIDEO_SIZE_ERROR = `Video must be at most ${Math.round(MAX_VIDEO_BYTES / 1024 / 1024)} MB.`;
-const verificationFields = z.object({
+const claimFields = z.object({
   missionNonce: z.string().trim().regex(/^CQ-[A-Z0-9]{4}-[A-Z0-9]{4}$/),
   claimId: z.string().min(1).max(64).optional(),
   claimAccessToken: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+});
+const verificationFields = claimFields.extend({
   testerWallet: z.string().trim().refine(
     (value): value is Address => isAddress(value) && value.toLowerCase() !== zeroAddress,
     "Enter a valid EVM address.",
@@ -34,30 +36,54 @@ const verificationFields = z.object({
 });
 type VerificationFields = z.infer<typeof verificationFields>;
 
-class MultipartLimitError extends Error {}
+class RequestSizeError extends Error {}
 
-function readMultipart(request: Request) {
+function boundedBody(request: Request, maxBytes: number) {
   let totalBytes = 0;
   const boundedBody = request.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
       totalBytes += chunk.byteLength;
-      if (totalBytes > MAX_MULTIPART_BYTES) throw new MultipartLimitError();
+      if (totalBytes > maxBytes) throw new RequestSizeError();
       controller.enqueue(chunk);
     },
   }));
-  return new Response(boundedBody, { headers: request.headers }).formData();
+  return new Response(boundedBody, { headers: request.headers });
 }
 
 function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-function resolveClaim(client: ConvexHttpClient, fields: VerificationFields) {
-  return client.mutation(api.tester.reserveVerification, {
-    missionNonce: fields.missionNonce,
-    claimId: fields.claimId,
-    claimAccessToken: fields.claimAccessToken,
-  });
+function verificationClient(request: Request, claimAccessToken?: string) {
+  const secret = process.env.TESTER_VERIFICATION_SECRET?.trim();
+  const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL?.trim();
+  if (!secret || !convexUrl) return json({ error: "Server video verification is unavailable." }, 503);
+  const token = request.headers.get("authorization")?.match(/^Bearer (\S+)$/i)?.[1];
+  if (!token && !claimAccessToken) return json({ error: "Sign in or use your claim access token." }, 401);
+  return { client: new ConvexHttpClient(convexUrl, { auth: token, logger: false }), secret };
+}
+
+function reservationError(error: unknown) {
+  if (error instanceof ConvexError) {
+    const code = typeof error.data === "object" && error.data && "code" in error.data ? error.data.code : null;
+    if (code === "evidence_limit") return json({ error: "Verification limit reached. Try again later." }, 429);
+    return json({ error: "This claim is unavailable for verification." }, 403);
+  }
+  return json({ error: "Server video verification is unavailable." }, 503);
+}
+
+export async function PUT(request: Request) {
+  const body: unknown = await boundedBody(request, 1024).json().catch(() => null);
+  const parsed = claimFields.safeParse(body);
+  if (!parsed.success) return json({ error: "Invalid verification claim." }, 400);
+  const session = verificationClient(request, parsed.data.claimAccessToken);
+  if (session instanceof Response) return session;
+  try {
+    const reservation = await session.client.mutation(api.tester.beginVerificationUpload, parsed.data);
+    return json(reservation);
+  } catch (error) {
+    return reservationError(error);
+  }
 }
 
 async function readVideo(video: File, fields: VerificationFields) {
@@ -83,9 +109,9 @@ export async function POST(request: Request) {
 
   let form: FormData;
   try {
-    form = await readMultipart(request);
+    form = await boundedBody(request, MAX_MULTIPART_BYTES).formData();
   } catch (error) {
-    if (error instanceof MultipartLimitError) return json({ error: VIDEO_SIZE_ERROR }, 413);
+    if (error instanceof RequestSizeError) return json({ error: VIDEO_SIZE_ERROR }, 413);
     return json({ error: "Invalid multipart form." }, 400);
   }
   const parsed = verificationFields.safeParse(Object.fromEntries(form));
@@ -104,31 +130,20 @@ export async function POST(request: Request) {
   }
 
   const fields = parsed.data;
-  const secret = process.env.TESTER_VERIFICATION_SECRET?.trim();
-  const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL?.trim();
-  if (!secret || !convexUrl) return json({ error: "Server video verification is unavailable." }, 503);
-  const token = request.headers.get("authorization")?.match(/^Bearer (\S+)$/i)?.[1];
-  if (!token && !fields.claimAccessToken) return json({ error: "Sign in or use your claim access token." }, 401);
-
-  const testerWallet = fields.testerWallet;
+  const { missionNonce, claimId, claimAccessToken, testerWallet } = fields;
+  const session = verificationClient(request, claimAccessToken);
+  if (session instanceof Response) return session;
+  const { client, secret } = session;
   const hygiene = await checkRecipientHygiene({
     recipient: testerWallet, treasuryAddress: getTreasuryWalletAddress(), skipRpc: true,
   });
   if (!hygiene.valid) return json({ error: hygiene.blockedReason ?? "Payout address is unavailable.", hygiene }, 422);
 
-  const client = new ConvexHttpClient(convexUrl, { auth: token, logger: false });
-  let reserved: Awaited<ReturnType<typeof resolveClaim>>;
-  try {
-    reserved = await resolveClaim(client, fields);
-  } catch (error) {
-    if (error instanceof ConvexError) {
-      const code = typeof error.data === "object" && error.data && "code" in error.data ? error.data.code : null;
-      if (code === "evidence_limit") return json({ error: "Verification limit reached. Try again later." }, 429);
-      return json({ error: "This claim is unavailable for verification." }, 403);
-    }
-    return json({ error: "Server video verification is unavailable." }, 503);
-  }
-  const { attempt, ...claim } = reserved;
+  const reserved = await client.mutation(api.tester.reserveVerification, { missionNonce, claimId, claimAccessToken })
+    .catch(reservationError);
+  if (reserved instanceof Response) return reserved;
+  const { attempt, completionExpiresAt, ...claim } = reserved;
+  const expired = () => json({ error: "This claim expired during verification." }, 409);
   // Our own failure before a verdict should not cost the tester one of their attempts.
   const unavailable = async () => {
     try {
@@ -143,6 +158,7 @@ export async function POST(request: Request) {
     return json({ error: "Server video verification is unavailable." }, 503);
   };
 
+  if (completionExpiresAt <= Date.now()) return expired();
   const { bytes, verifierInput } = await readVideo(video, fields);
   // An exact-byte replay is rejected before the model call: the verifier's duplicate check is a hard
   // deterministic failure, so it never reaches vision. Convex re-checks at submit time regardless.
@@ -151,10 +167,11 @@ export async function POST(request: Request) {
   try {
     if (await client.query(api.submissions.isAcceptedEvidenceHash, {
       claimId: claim.claimId,
-      claimAccessToken: fields.claimAccessToken,
+      claimAccessToken,
       videoSha256,
     })) existingProofHashes.add(videoSha256);
   } catch {
+    if (completionExpiresAt <= Date.now()) return expired();
     return unavailable();
   }
   const { countryCode: country, supportedCountry: countryCode, asnOrg, city, timeZone, device } =
@@ -177,6 +194,7 @@ export async function POST(request: Request) {
       verifyGeoQaSubmission({
         ...claim,
         missionExpiresAt: new Date(claim.missionExpiresAt).toISOString(),
+        completionExpiresAt,
         ...verifierInput,
         existingProofHashes,
         networkTelemetry: { countryCode: country, asnOrg },
@@ -187,7 +205,7 @@ export async function POST(request: Request) {
   } catch {
     return unavailable();
   }
-  if (claim.missionExpiresAt <= Date.now()) return json({ error: "This claim expired during verification." }, 409);
+  if (completionExpiresAt <= Date.now()) return expired();
   const fxPreview = quote && (quote.status === "no_quote" || [quote.buyAmountHuman, quote.effectiveRate].every((value) =>
     Number.isFinite(Number(value)) && Number(value) > 0,
   )) ? quote : null;

@@ -27,6 +27,7 @@ export async function withEndToEndTimeout<T>(
   controller: AbortController,
   timeoutMs: number,
 ): Promise<T> {
+  throwIfStopped(controller.signal);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let onAbort: (() => void) | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -38,11 +39,9 @@ export async function withEndToEndTimeout<T>(
   });
   const aborted = new Promise<never>((_, reject) => {
     onAbort = () => reject(stoppedFailure(controller.signal));
-    if (controller.signal.aborted) onAbort();
-    else controller.signal.addEventListener("abort", onAbort, { once: true });
+    controller.signal.addEventListener("abort", onAbort, { once: true });
   });
   try {
-    throwIfStopped(controller.signal);
     return await Promise.race([work(controller.signal), timeout, aborted]);
   } finally {
     if (timer) clearTimeout(timer);

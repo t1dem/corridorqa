@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { isAddress } from "viem";
 import type { Id } from "../../../../../../convex/_generated/dataModel";
 import { useAuth } from "@/components/providers/AppProviders";
@@ -78,7 +78,6 @@ const FIELD_NAMES: Record<string, string> = {
   testerWallet: "Payout wallet",
   testerNotes: "Your note",
   videoDurationSec: "Video length",
-  missionExpiresAt: "Hold",
 };
 
 async function verifyError(response: Response) {
@@ -120,12 +119,13 @@ const CHECKING = ["The code is in the video", "It was recorded on a local networ
  * Step 3: the video, a note, and where to send the money. Wallet and handle are usually known from the
  * profile, so they fold into one line; a guest on a link types them once.
  */
-export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onBack, onDone }: {
+export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onReservation, onBack, onDone }: {
   task: TesterTask;
   claim: HeldClaim;
   now: number;
   linkSecret?: string;
   claimAccessToken?: string;
+  onReservation(preparing: boolean, completionExpiresAt?: number): void;
   onBack(): void;
   onDone(run: LastRun): void;
 }) {
@@ -147,11 +147,8 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
   const verificationCache = useRef<CachedVerification | null>(null);
   const abort = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    verificationCache.current = null;
-  }, [claim._id]);
-
-  useEffect(() => () => {
+  // The parent keys this step by claim. Abort at unmount before an old send can update the new flow.
+  useLayoutEffect(() => () => {
     abort.current?.abort(new SendStopped("cancel"));
   }, []);
 
@@ -216,22 +213,30 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
         let verification: VerifyResponse;
         let verificationToken: string | null = null;
         if (backend.mode === "live") {
+          onReservation(true);
+          const headers: Record<string, string> = {};
+          if (auth.firebaseUser) headers.Authorization = `Bearer ${await auth.firebaseUser.getIdToken()}`;
+          throwIfStopped(signal);
+          const claimFields = { missionNonce: claim.nonce, claimId: claim._id, claimAccessToken };
+          const reservation = await fetch("/api/tester/verify", {
+            method: "PUT",
+            body: JSON.stringify(claimFields),
+            headers: { ...headers, "Content-Type": "application/json" },
+            signal,
+          });
+          if (!reservation.ok) throw new Error(await verifyError(reservation));
+          const { completionExpiresAt } = await reservation.json() as { completionExpiresAt: number };
+          throwIfStopped(signal);
+          onReservation(false, completionExpiresAt);
+
           const form = new FormData();
           form.set("video", picked.file);
-          form.set("missionNonce", claim.nonce);
-          form.set("missionExpiresAt", new Date(claim.expiresAt).toISOString());
-          form.set("expectedCountryCode", task.targetCountryCode);
-          form.set("targetUrl", task.targetUrl);
-          form.set("checklistPrompt", task.checklistPrompt);
-          form.set("corridor", task.corridor);
-          form.set("rewardUsdt", String(task.rewardUsdt));
+          form.set("missionNonce", claimFields.missionNonce);
           form.set("testerWallet", testerWallet);
           form.set("testerNotes", testerNotes);
           form.set("videoDurationSec", String(picked.duration));
-          form.set("claimId", claim._id);
+          form.set("claimId", claimFields.claimId);
           if (claimAccessToken) form.set("claimAccessToken", claimAccessToken);
-          const headers = new Headers();
-          if (auth.firebaseUser) headers.set("Authorization", `Bearer ${await auth.firebaseUser.getIdToken()}`);
 
           const response = await fetch("/api/tester/verify", { method: "POST", body: form, headers, signal });
           if (!response.ok) throw new Error(await verifyError(response));
@@ -329,12 +334,14 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
         );
         outcome = await withEndToEndTimeout((signal) => send(current, signal), controller, UPLOAD_TIMEOUT_MS);
       }
+      throwIfStopped(controller.signal);
       onDone({ verification: current.verification, outcome });
     } catch (failure) {
       const stopped = sendStop(failure, controller.signal);
       if (!stopped) setError(errorMessage(failure));
       else if (stopped.reason === "timeout") setError(stopped.message);
     } finally {
+      onReservation(false);
       if (abort.current === controller) abort.current = null;
       setPhase("idle");
     }
@@ -345,6 +352,7 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
   }
 
   const busy = phase !== "idle";
+  const deadline = now < claim.expiresAt ? claim.expiresAt : claim.submissionGraceExpiresAt ?? claim.expiresAt;
   const savedHandle = me?.contactHandle?.trim().replace(/^@/, "") ?? "";
   const known = Boolean(me?.payoutAddress && isAddress(me.payoutAddress)) && savedHandle.length >= 2 && !editPayee;
   const fileInput = (
@@ -357,7 +365,7 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
       <header className={css.uploadHead}>
         <h1 className={css.stepTitle}>Send your video</h1>
         <p className={css.facts}>
-          <span className={cx(claim.expiresAt - now < 3 * 60_000 && s.tone_attention)}>{timeLeft(claim.expiresAt, now)} left</span>
+          <span className={cx(deadline - now < 3 * 60_000 && s.tone_attention)}>{timeLeft(deadline, now)} left</span>
           {" · code "}<span className={css.mono}>{claim.nonce}</span>
         </p>
       </header>
