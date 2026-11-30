@@ -63,6 +63,7 @@ const CHECK_COPY: Record<string, string> = {
   prompt_injection_text: "No hidden instructions in the tester's note",
   vision_unavailable: "Agent watched the video",
   vision_injection: "No hidden instructions inside the video",
+  transcript_unavailable: "Agent read the text on screen",
   live_video_authenticity: "Real screen interaction, not a still or AI image",
   nonce_in_frame: "One-time code visible in the video",
   tampering_check: "No signs of editing",

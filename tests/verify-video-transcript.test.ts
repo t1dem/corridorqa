@@ -97,21 +97,26 @@ test("rejects injection found only in the independent transcript", async () => {
   assert.equal(verdict.checks.find((check) => check.id === "vision_injection")?.passed, true);
 });
 
-test("unavailable or clean transcripts do not change the verdict", async () => {
+test("a clean transcript does not change the verdict", async () => {
   const input = verificationInput();
   const withoutTranscript = await verifyGeoQaSubmission(input);
-  const unavailable = await verifyGeoQaSubmission({
-    ...input,
-    videoTranscriberOverride: async () => { throw new Error("Transcriber offline"); },
-  });
   const clean = await verifyGeoQaSubmission({
     ...input,
     videoTranscriberOverride: async () => "Checkout total in BRL.",
   });
 
   assert.equal(withoutTranscript.decision, "APPROVED");
-  assert.deepEqual(withoutTimestamp(unavailable), withoutTimestamp(withoutTranscript));
   assert.deepEqual(withoutTimestamp(clean), withoutTimestamp(withoutTranscript));
+});
+
+test("a failed transcript sends the video to human review", async () => {
+  const verdict = await verifyGeoQaSubmission({
+    ...verificationInput(),
+    videoTranscriberOverride: async () => { throw new Error("Transcriber offline"); },
+  });
+
+  assert.equal(verdict.decision, "NEEDS_HUMAN_REVIEW");
+  assert.equal(verdict.checks.find((check) => check.id === "transcript_unavailable")?.passed, false);
 });
 
 test("skipVision skips both video model passes", async () => {

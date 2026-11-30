@@ -499,10 +499,11 @@ async function runGeminiVideoTranscription(params: {
   const finishReason = response.candidates?.[0]?.finishReason;
   const usableTranscript = finishReason === FinishReason.STOP || finishReason === FinishReason.MAX_TOKENS ||
     finishReason === FinishReason.CONTINUATION;
-  if (response.promptFeedback?.blockReason || response.candidates?.length !== 1 || !usableTranscript || !response.text) {
+  if (response.promptFeedback?.blockReason || response.candidates?.length !== 1 || !usableTranscript) {
     throw new Error("Vision returned no transcript.");
   }
-  return response.text.slice(0, 16_384);
+  // An empty answer is the model saying no text is legible, not a failure.
+  return (response.text ?? "").slice(0, 16_384);
 }
 
 export async function verifyGeoQaSubmission(
@@ -726,6 +727,7 @@ export async function verifyGeoQaSubmission(
   let extracted: VisionExtraction | null = null;
   let stepExtraction: ReturnType<typeof parseStepResults> | null = null;
   let transcript: string | null = null;
+  let transcriptFailed = false;
   if (!options?.skipVision) {
     // Overrides make tests deterministic; never fall through to a live Gemini call for the other pass.
     const useGemini = !input.visionExtractorOverride && !input.videoTranscriberOverride &&
@@ -746,7 +748,13 @@ export async function verifyGeoQaSubmission(
         : null;
     };
     // Both passes run side by side so the transcript adds no wall time to the submission deadline.
-    const [raw, rawTranscript] = await Promise.all([extract().catch(() => null), transcribe().catch(() => null)]);
+    const [raw, rawTranscript] = await Promise.all([
+      extract().catch(() => null),
+      transcribe().catch(() => {
+        transcriptFailed = true;
+        return null;
+      }),
+    ]);
     transcript = typeof rawTranscript === "string" && rawTranscript.trim()
       ? rawTranscript.slice(0, 16_384)
       : null;
@@ -779,6 +787,17 @@ export async function verifyGeoQaSubmission(
   if (Date.now() >= expiresAt) {
     nonceTtlCheck.passed = false;
     nonceTtlCheck.detail = "Mission nonce expired during verification.";
+  }
+
+  if (transcriptFailed) {
+    // Without the transcript the on-screen injection scan did not run, so a human has to look.
+    checks.push({
+      id: "transcript_unavailable",
+      label: "On-screen text transcribed for the prompt-injection scan",
+      passed: false,
+      severity: "soft",
+      detail: "Video transcription failed, so on-screen text was not scanned. Auto-approval disabled.",
+    });
   }
 
   if (!extracted) {
