@@ -98,6 +98,7 @@ function LinkPage({ linkSecret }: { linkSecret: string }) {
   }, [linkSecret]);
 
   const signedIn = backend.mode === "preview" || auth.firebaseUser !== null;
+  const signInHref = `/app?next=${encodeURIComponent(`/t/${linkSecret}`)}`;
 
   return (
     <>
@@ -113,7 +114,7 @@ function LinkPage({ linkSecret }: { linkSecret: string }) {
             <BrandMark size={20} />
             CorridorQA
           </Link>
-          <Link href={signedIn ? "/app/tester/work" : "/app"} className={buttonClass("quiet", "small")}>
+          <Link href={signedIn ? "/app/tester/work" : signInHref} className={buttonClass("quiet", "small")}>
             {signedIn ? "Earnings" : "Sign in"}
           </Link>
         </div>
