@@ -9,8 +9,7 @@ import { usePreviewMode } from "@/components/providers/PreviewProvider";
 import { LiveBackendProvider, useBackend, type Me } from "../data/backend";
 import { errorMessage } from "../data/format";
 import { NetworkProvider, PendingProvider } from "../data/pending";
-import { PreviewBackendProvider } from "../data/preview/provider";
-import { clearPreviewData } from "../data/preview/store";
+import { usePreviewBackendProvider } from "../data/preview/lazy";
 import { SignIn } from "../auth/sign-in";
 import { LiveTesterProvider, useTesterBackend } from "../data/tester-backend";
 import { applyTheme, watchSystemTheme } from "./theme";
@@ -31,6 +30,7 @@ export function ClientShell({ children }: { children: ReactNode }) {
   const auth = useAuth();
   const router = useRouter();
   const { preview, enterPreview, exitPreview: leavePreview } = usePreviewMode();
+  const PreviewBackendProvider = usePreviewBackendProvider(preview === true);
 
   // The layout script already set the theme on a full load; this covers client-side arrival from the landing.
   useEffect(() => {
@@ -40,7 +40,7 @@ export function ClientShell({ children }: { children: ReactNode }) {
 
   const exitPreview = useCallback(() => {
     leavePreview();
-    clearPreviewData();
+    void import("../data/preview/store").then(({ clearPreviewData }) => clearPreviewData());
     router.push("/app");
   }, [leavePreview, router]);
 
@@ -48,11 +48,11 @@ export function ClientShell({ children }: { children: ReactNode }) {
   if (preview === null || (!preview && auth.loading)) {
     content = <PendingProvider><Workspace>{children}</Workspace></PendingProvider>;
   } else if (preview) {
-    content = (
+    content = PreviewBackendProvider ? (
       <PreviewBackendProvider onExit={exitPreview}>
         <Workspace onExitPreview={exitPreview}>{children}</Workspace>
       </PreviewBackendProvider>
-    );
+    ) : <PendingProvider><Workspace>{children}</Workspace></PendingProvider>;
   } else if (!auth.firebaseUser || !auth.isConvexConfigured) {
     content = <SignIn onPreview={enterPreview} />;
   } else if (auth.error) {

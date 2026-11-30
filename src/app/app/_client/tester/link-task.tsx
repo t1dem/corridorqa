@@ -6,8 +6,8 @@ import { BrandMark } from "@/components/icons";
 import { useAuth } from "@/components/providers/AppProviders";
 import { usePreviewMode } from "@/components/providers/PreviewProvider";
 import { NetworkProvider } from "../data/pending";
-import { PreviewTesterProvider } from "../data/preview/provider";
-import { previewHasLinkSecret } from "../data/preview/store";
+import { usePreviewTesterProvider } from "../data/preview/lazy";
+import { previewHasLinkSecret } from "../data/preview/link";
 import { LiveTesterProvider, useTesterBackend, type ClaimAccess, type ClaimResult } from "../data/tester-backend";
 import { FlowSkeleton, TesterFlow } from "./flow/flow";
 import { buttonClass, cx, s } from "../ui/ui";
@@ -68,13 +68,17 @@ export function LinkTaskScreen({ linkSecret }: { linkSecret: string }) {
   const auth = useAuth();
   const { preview } = usePreviewMode();
   const previewLink = previewHasLinkSecret(linkSecret);
-  const mode = preview === null ? null : ((preview && previewLink) || !auth.isConvexConfigured) ? "preview" : "live";
+  const usePreview = (preview === true && previewLink) || !auth.isConvexConfigured;
+  const PreviewTesterProvider = usePreviewTesterProvider(preview !== null && usePreview);
+  const mode = preview === null ? null : usePreview ? "preview" : "live";
 
   let content;
   if (mode === null || (mode === "live" && auth.loading)) {
     content = <main className={cx(s.main, css.linkMain)}><FlowSkeleton /></main>;
   } else if (mode === "preview") {
-    content = <PreviewTesterProvider><LinkNetwork><LinkPage linkSecret={linkSecret} /></LinkNetwork></PreviewTesterProvider>;
+    content = PreviewTesterProvider
+      ? <PreviewTesterProvider><LinkNetwork><LinkPage linkSecret={linkSecret} /></LinkNetwork></PreviewTesterProvider>
+      : <main className={cx(s.main, css.linkMain)}><FlowSkeleton /></main>;
   } else {
     content = <LiveTesterProvider><LinkNetwork><LinkPage linkSecret={linkSecret} /></LinkNetwork></LiveTesterProvider>;
   }

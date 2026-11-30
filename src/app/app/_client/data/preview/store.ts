@@ -9,6 +9,7 @@ import { PREVIEW_PRODUCT } from "./product-seed";
 import { INSUFFICIENT_BALANCE, rewardToUnits, unitsToUsdt } from "@/lib/ledger-money";
 import type { ClientBalance, LedgerEntry, TelegramBackend, TelegramLink, TelegramStatus } from "../backend";
 import { createPreviewSeed, type PreviewState } from "./seed";
+import { registerPreviewLinkSource } from "./link";
 
 const STORAGE_KEY = "corridorqa.preview.v1";
 /** Set while the user is in the preview workspace; /t/[linkSecret] reads it too. */
@@ -398,12 +399,8 @@ let sharedStore: Store | null = null;
 
 export function getStore() {
   sharedStore ??= createStore();
+  registerPreviewLinkSource(() => sharedStore?.get().tasks.map((task) => task.linkSecret) ?? []);
   return sharedStore;
-}
-
-export function previewHasLinkSecret(linkSecret: string) {
-  const state = sharedStore?.get() ?? readStoredState();
-  return state?.tasks.some((task) => task.linkSecret === linkSecret) ?? false;
 }
 
 export function clearPreviewData() {

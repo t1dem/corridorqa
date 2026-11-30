@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isAddress } from "viem";
 import type { Id } from "../convex/_generated/dataModel";
-import { createStore, previewHasLinkSecret } from "../src/app/app/_client/data/preview/store";
+import { createStore } from "../src/app/app/_client/data/preview/store";
+import { previewHasLinkSecret } from "../src/app/app/_client/data/preview/link";
 import { createPreviewSeed } from "../src/app/app/_client/data/preview/seed";
 
 const STORAGE_KEY = "corridorqa.preview.v1";
