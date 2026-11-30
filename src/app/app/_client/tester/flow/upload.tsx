@@ -12,6 +12,7 @@ import { IconBack } from "@/components/icons";
 import { buttonClass, cx, s } from "../../ui/ui";
 import css from "./flow.module.css";
 import { verifyPreviewVideo } from "./preview-verification";
+import { SendStopped, sendStop, throwIfStopped, UPLOAD_TIMEOUT_MS, VERIFY_TIMEOUT_MS, withEndToEndTimeout } from "./send-control";
 import { PREVIEW_INLINE_BYTES, SAMPLE_VIDEO, type HeldClaim, type LastRun, type PickedVideo, type VerifyResponse } from "./shared";
 
 const MAX_VIDEO_MB = Math.round(MAX_VIDEO_BYTES / 1024 / 1024);
@@ -144,10 +145,15 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
   const filled = useRef(false);
   // Memory-only retry state: the signed verification token must never be written to browser storage.
   const verificationCache = useRef<CachedVerification | null>(null);
+  const abort = useRef<AbortController | null>(null);
 
   useEffect(() => {
     verificationCache.current = null;
   }, [claim._id]);
+
+  useEffect(() => () => {
+    abort.current?.abort(new SendStopped("cancel"));
+  }, []);
 
   // Fill wallet and handle from the profile once it loads; never overwrite what the tester typed.
   useEffect(() => {
@@ -192,6 +198,9 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
       return;
     }
     const picked: PickedVideo = video;
+    if (abort.current) return;
+    const controller = new AbortController();
+    abort.current = controller;
     setError(null);
     try {
       const testerWallet = wallet.trim();
@@ -201,8 +210,9 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
       if (testerNotes.length < 5) throw new Error("Write a short note about what you saw (at least 5 characters).");
       if (testerHandle.length < 2) throw new Error("Enter your handle (at least 2 characters).");
 
-      async function verify(videoStorageId?: Id<"_storage">) {
+      async function verify(signal: AbortSignal, videoStorageId?: Id<"_storage">) {
         setPhase("verifying");
+        throwIfStopped(signal);
         let verification: VerifyResponse;
         let verificationToken: string | null = null;
         if (backend.mode === "live") {
@@ -223,7 +233,7 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
           const headers = new Headers();
           if (auth.firebaseUser) headers.set("Authorization", `Bearer ${await auth.firebaseUser.getIdToken()}`);
 
-          const response = await fetch("/api/tester/verify", { method: "POST", body: form, headers });
+          const response = await fetch("/api/tester/verify", { method: "POST", body: form, headers, signal });
           if (!response.ok) throw new Error(await verifyError(response));
           verification = await response.json() as VerifyResponse;
           verificationToken = response.headers.get(TESTER_VERIFICATION_HEADER);
@@ -241,6 +251,7 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
             testerWallet,
           });
         }
+        throwIfStopped(signal);
         const next: CachedVerification = {
           claimId: claim._id,
           file: picked.file,
@@ -258,7 +269,8 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
         return next;
       }
 
-      async function send(cached: CachedVerification) {
+      async function send(cached: CachedVerification, signal: AbortSignal) {
+        throwIfStopped(signal);
         const { verification, verificationToken } = cached;
         if (!verification.hygiene.valid) {
           throw new Error(`This payout wallet can’t receive payments: ${verification.hygiene.blockedReason ?? "use your own personal wallet"}.`);
@@ -269,6 +281,7 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
           : picked.sample ? SAMPLE_VIDEO
             : picked.file.size <= PREVIEW_INLINE_BYTES ? await readAsDataUrl(picked.file) : picked.url;
         const fields = getVerifiedSubmissionFields(verification.verdict, verification.fxPreview, verification.ripioUrl);
+        throwIfStopped(signal);
         return backend.submitVerified({
           claimId: claim._id,
           linkSecret,
@@ -298,21 +311,36 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
       const fileCache = cacheMatchesFile(verificationCache.current, picked, claim._id) ? verificationCache.current : null;
       const reusable = fileCache?.testerWallet === testerWallet && fileCache.testerNotes === testerNotes &&
         fileCache.testerHandle === testerHandle && fileCache.videoDurationSec === picked.duration ? fileCache : null;
-      let current = reusable ?? await verify(fileCache?.videoStorageId);
+      let current = reusable ?? await withEndToEndTimeout(
+        (signal) => verify(signal, fileCache?.videoStorageId),
+        controller,
+        VERIFY_TIMEOUT_MS,
+      );
       let outcome;
       try {
-        outcome = await send(current);
+        outcome = await withEndToEndTimeout((signal) => send(current, signal), controller, UPLOAD_TIMEOUT_MS);
       } catch (failure) {
         if (!reusable || !verificationRejected(failure)) throw failure;
-        current = await verify(current.videoStorageId);
-        outcome = await send(current);
+        current = await withEndToEndTimeout(
+          (signal) => verify(signal, current.videoStorageId),
+          controller,
+          VERIFY_TIMEOUT_MS,
+        );
+        outcome = await withEndToEndTimeout((signal) => send(current, signal), controller, UPLOAD_TIMEOUT_MS);
       }
       onDone({ verification: current.verification, outcome });
     } catch (failure) {
-      setError(errorMessage(failure));
+      const stopped = sendStop(failure, controller.signal);
+      if (!stopped) setError(errorMessage(failure));
+      else if (stopped.reason === "timeout") setError(stopped.message);
     } finally {
+      if (abort.current === controller) abort.current = null;
       setPhase("idle");
     }
+  }
+
+  function cancelSend() {
+    abort.current?.abort(new SendStopped("cancel"));
   }
 
   const busy = phase !== "idle";
@@ -400,11 +428,14 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
           {phase === "verifying" ? "Checking your video…" : phase === "uploading" ? "Sending…" : "Send video"}
         </button>
         {busy ? (
-          <div className={css.checking} role="status">
-            <span className={css.indeterminate} aria-hidden><span /></span>
-            <ul>{CHECKING.map((line) => <li key={line}>{line}</li>)}</ul>
-            <span>Up to a minute. Keep this page open.</span>
-          </div>
+          <>
+            <div className={css.checking} role="status">
+              <span className={css.indeterminate} aria-hidden><span /></span>
+              <ul>{CHECKING.map((line) => <li key={line}>{line}</li>)}</ul>
+              <span>This can take a few minutes. Keep this page open.</span>
+            </div>
+            <button type="button" className={buttonClass("quiet", "small", css.back)} onClick={cancelSend}>Cancel</button>
+          </>
         ) : (
           <button type="button" className={buttonClass("quiet", "small", css.back)} onClick={onBack}><IconBack size={15} strokeWidth={2} />Back to the code</button>
         )}
