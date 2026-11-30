@@ -299,10 +299,11 @@ export const finishPaid = internalMutation({
 });
 
 export const markReconciledUnsent = internalMutation({
-  args: { payoutId: v.id("payouts") },
-  handler: async (ctx, { payoutId }) => {
+  args: { payoutId: v.id("payouts"), attempt: v.number() },
+  handler: async (ctx, { payoutId, attempt }) => {
     const payout = await ctx.db.get("payouts", payoutId);
-    if (!payout || payout.status === "paid" || !mayHaveSent(payout)) return false;
+    // A late reconcile of an older attempt must not wipe the send markers of a newer one.
+    if (!payout || payout.attempt !== attempt || payout.status === "paid" || !mayHaveSent(payout)) return false;
     const now = Date.now();
     const reason = "The payment was not sent. You can retry this payout.";
     const priorSend = {

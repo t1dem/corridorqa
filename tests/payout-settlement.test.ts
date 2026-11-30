@@ -562,7 +562,10 @@ test("chain reconciliation marks an expired unsent payout retryable with its aud
   });
   assert.equal(result.kind, "unsent");
 
-  assert.equal(await callHandler(internal.payouts.markReconciledUnsent, markReconciledUnsent, ctx, { payoutId }), true);
+  // A reconcile left over from an earlier attempt must not touch this one.
+  assert.equal(await callHandler(internal.payouts.markReconciledUnsent, markReconciledUnsent, ctx, { payoutId, attempt: 0 }), false);
+  assert.equal(row.callsId, "bundle");
+  assert.equal(await callHandler(internal.payouts.markReconciledUnsent, markReconciledUnsent, ctx, attempt), true);
   assert.equal(row.status, "failed");
   assert.equal(row.failureReason, "The payment was not sent. You can retry this payout.");
   assert.equal(row.sendStartedAt, undefined);

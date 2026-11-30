@@ -393,7 +393,7 @@ export const reconcile = internalAction({
       return;
     }
     if (result.kind === "unsent") {
-      await ctx.runMutation(internal.payouts.markReconciledUnsent, { payoutId: args.payoutId });
+      await ctx.runMutation(internal.payouts.markReconciledUnsent, { payoutId: args.payoutId, attempt: payout.attempt });
       return;
     }
     if (result.kind === "pending") await reschedule();
