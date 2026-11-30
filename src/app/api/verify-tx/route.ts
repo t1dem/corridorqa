@@ -1,21 +1,18 @@
 import { NextResponse } from "next/server";
-import { verifyTx } from "@celo/attribution-tags";
-import { TransactionReceiptNotFoundError, createPublicClient, http } from "viem";
+import type { TxHash } from "@celo/attribution-tags";
+import { createPublicClient, http } from "viem";
 import { celo } from "viem/chains";
+import { verifyConfirmedAttributionTx } from "@/lib/attribution-verify";
 import { CELO_RPC_OPTIONS, CELO_RPC_URL, celoscanTxUrl, getActiveAttributionTag, isTransactionHash } from "@/lib/celo-config";
 
 export const dynamic = "force-dynamic";
 
 const client = createPublicClient({ chain: celo, transport: http(CELO_RPC_URL, CELO_RPC_OPTIONS) });
-const pendingVerifications = new Map<string, ReturnType<typeof verifyTx>>();
+const pendingVerifications = new Map<string, ReturnType<typeof verifyConfirmedTag>>();
 const MAX_VERIFICATION_CONCURRENCY = 8;
 
-async function verifyConfirmedTag(hash: Parameters<typeof verifyTx>[0]["hash"]) {
-  const receipt = await client.getTransactionReceipt({ hash }).catch((error: unknown) => {
-    if (error instanceof TransactionReceiptNotFoundError) return null;
-    throw error;
-  });
-  return receipt?.status === "success" ? verifyTx({ client, hash }) : null;
+function verifyConfirmedTag(hash: TxHash) {
+  return verifyConfirmedAttributionTx(client, hash);
 }
 
 export async function GET(request: Request) {

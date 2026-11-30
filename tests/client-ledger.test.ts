@@ -7,7 +7,7 @@ import { api, internal } from "../convex/_generated/api";
 import type { Doc, Id, TableNames } from "../convex/_generated/dataModel";
 import type { ActionCtx, MutationCtx } from "../convex/_generated/server";
 import { claimTask, expireClaim, releaseClaim } from "../convex/claims";
-import { checkMyDeposit, scanCron, verifyWalletLink } from "../convex/celoDeposits";
+import { checkMyDeposit, recordDepositBatch, scanCron, verifyWalletLink } from "../convex/celoDeposits";
 import {
   advanceCursor, allowDepositCheck, balance, checkConsistency, creditLiveTestClient, getNextBlock, history, recordTransfers,
 } from "../convex/clientLedger";
@@ -48,6 +48,7 @@ type Ref = FunctionReference<"query" | "mutation" | "action", "public" | "intern
 const handlers = {
   "walletLinks:getChallenge": getChallenge,
   "walletLinks:finishLink": finishLink,
+  "celoDeposits:recordDepositBatch": recordDepositBatch,
   "clientLedger:allowDepositCheck": allowDepositCheck,
   "clientLedger:getNextBlock": getNextBlock,
   "clientLedger:recordTransfers": recordTransfers,
@@ -160,7 +161,7 @@ function fixture(t: TestContext) {
       _handler(context: MutationCtx | ActionCtx, input: FunctionArgs<T>): Promise<FunctionReturnType<T>>;
     };
     const name = getFunctionName(ref);
-    if (name.startsWith("celoDeposits:") || name === "telegramSender:send") {
+    if ((name.startsWith("celoDeposits:") && name !== "celoDeposits:recordDepositBatch") || name === "telegramSender:send") {
       return registered._handler(actionCtx, args);
     }
     const previous = structuredClone(rows);
