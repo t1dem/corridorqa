@@ -52,6 +52,129 @@ function totalReservedUnits(state: PreviewState) {
 
 type SavedPreview = PreviewState & Partial<Pick<PreviewWorkspace, "ledger" | "telegram">>;
 
+type Shape = {
+  str?: readonly string[]; num?: readonly string[]; bool?: readonly string[];
+  optStr?: readonly string[]; optNum?: readonly string[]; strArr?: readonly string[];
+  one?: Record<string, readonly unknown[]>; optOne?: Record<string, readonly unknown[]>;
+  check?: Record<string, (value: unknown) => boolean>; opt?: Record<string, (value: unknown) => boolean>;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function stringArray(value: unknown) {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+
+function shaped(value: unknown, shape: Shape): value is Record<string, unknown> {
+  if (!isRecord(value)) return false;
+  return (shape.str ?? []).every((key) => typeof value[key] === "string")
+    && (shape.num ?? []).every((key) => typeof value[key] === "number")
+    && (shape.bool ?? []).every((key) => typeof value[key] === "boolean")
+    && (shape.optStr ?? []).every((key) => value[key] === undefined || typeof value[key] === "string")
+    && (shape.optNum ?? []).every((key) => value[key] === undefined || typeof value[key] === "number")
+    && (shape.strArr ?? []).every((key) => stringArray(value[key]))
+    && Object.entries(shape.one ?? {}).every(([key, values]) => values.includes(value[key]))
+    && Object.entries(shape.optOne ?? {}).every(([key, values]) => value[key] === undefined || values.includes(value[key]))
+    && Object.entries(shape.check ?? {}).every(([key, check]) => check(value[key]))
+    && Object.entries(shape.opt ?? {}).every(([key, check]) => value[key] === undefined || check(value[key]));
+}
+
+const COUNTRIES = ["BR", "NG", "ID", "CO", "AR"];
+const CORRIDORS = Object.keys(MARKETS);
+const TASK_STATUSES = ["open", "claimed", "in_review", "paid", "cancelled", "expired"];
+const CLAIM_STATUSES = ["held", "submitted", "expired", "released"];
+const VERDICT_STATUSES = ["pending", "approved", "needs_review", "rejected_fraud", "rejected_injection"];
+
+const validRequirements = (value: unknown) => shaped(value, {
+  optOne: { os: ["android", "ios"] }, opt: { paymentMethods: stringArray },
+});
+const validTesterProfile = (value: unknown) => shaped(value, {
+  str: ["deviceModel", "carrier"], strArr: ["paymentMethods", "languages"], one: { os: ["android", "ios"] },
+});
+const validStepResults = (value: unknown) => Array.isArray(value) && value.every((step) => shaped(step, {
+  num: ["step"], optNum: ["atSec"], optStr: ["note"],
+  check: { passed: (passed) => typeof passed === "boolean" || passed === null },
+}));
+const validRecordingFacts = (value: unknown) => shaped(value, { optStr: ["city", "device", "timeZone"] });
+
+function validTask(value: unknown) {
+  return shaped(value, {
+    str: ["_id", "ownerId", "title", "targetUrl", "checklistPrompt", "linkSecret"],
+    num: ["_creationTime", "rewardUsdt", "expiresAt", "createdAt", "updatedAt"], optStr: ["activeClaimId"],
+    one: {
+      targetCountryCode: COUNTRIES, corridor: CORRIDORS, visibility: ["public", "link_only"],
+      payoutMode: ["auto", "manual"], proofRequirement: ["video_required"], status: TASK_STATUSES,
+    },
+    optOne: { kind: ["payment", "signup", "browse", "other"], estMinutes: [2, 5, 10] },
+    opt: { requirements: validRequirements },
+  });
+}
+
+function validSubmission(value: unknown) {
+  return shaped(value, {
+    str: ["_id", "taskId", "claimId", "testerHandle", "testerWallet", "testerNotes", "videoStorageId", "videoMimeType", "videoSha256"],
+    num: ["_creationTime", "videoSizeBytes", "createdAt"],
+    optStr: ["testerId", "screenshotStorageId", "asnOrg", "aiSummary", "reviewNote", "automaticPayoutBlockedReason"],
+    optNum: ["videoDurationSec", "localAmount", "fxRate"], optOne: { countryCode: COUNTRIES, reviewDecision: ["approved", "rejected"] },
+    one: { verdictStatus: VERDICT_STATUSES },
+    check: {
+      videoUrl: (url) => typeof url === "string" || url === null,
+      screenshotUrl: (url) => typeof url === "string" || url === null,
+      verdictChecks: (checks) => Array.isArray(checks) && checks.every((check) => shaped(check, {
+        str: ["id", "label", "detail"], bool: ["passed"], one: { severity: ["hard", "soft"] },
+      })),
+    },
+    opt: { stepResults: validStepResults, recordingFacts: validRecordingFacts },
+  });
+}
+
+function validLedger(value: unknown) {
+  return shaped(value, {
+    optStr: ["linkedWalletAddress"], optNum: ["lastDepositCheckAt"],
+    check: {
+      deposits: (deposits) => Array.isArray(deposits) && deposits.every((deposit) => shaped(deposit, {
+        str: ["id"], num: ["amountUnits", "recordedAt"],
+      })),
+      returns: (returns) => Array.isArray(returns) && returns.every((entry) => shaped(entry, {
+        str: ["taskId"], num: ["recordedAt"],
+      })),
+    },
+  });
+}
+
+function isSavedPreview(parsed: unknown): parsed is SavedPreview {
+  if (!isRecord(parsed) || parsed.version !== 3) return false;
+  if (!Array.isArray(parsed.tasks) || !Array.isArray(parsed.claims) || !Array.isArray(parsed.submissions) || !Array.isArray(parsed.payouts)) return false;
+  return shaped(parsed.me, {
+    str: ["_id", "tokenIdentifier", "email", "name"], num: ["_creationTime", "createdAt", "updatedAt"],
+    one: { authProvider: ["google", "github", "password"], activeRole: ["client", "tester"] },
+    optStr: ["avatarUrl", "projectName", "projectUrl", "contactHandle", "countryCode", "connectedWallet", "payoutAddress"],
+    optNum: ["lastSeenAt"], opt: { testerProfile: validTesterProfile },
+  }) && shaped(parsed.policy, {
+    str: ["_id", "ownerId"], num: ["_creationTime", "maxPerTaskUsdt", "weeklyCapUsdt", "updatedAt"], bool: ["paused"],
+    optStr: ["linkedWalletAddress"], one: { defaultPayoutMode: ["auto", "manual"] },
+    check: { allowedCorridors: (corridors) => stringArray(corridors) && corridors.every((corridor) => CORRIDORS.includes(corridor)) },
+  }) && parsed.tasks.every(validTask)
+    && parsed.claims.every((claim) => shaped(claim, {
+      str: ["_id", "taskId", "nonce"], num: ["_creationTime", "expiresAt", "createdAt"],
+      optStr: ["testerId", "guestAccessHash"], optNum: ["uploadUrlsIssued", "verificationAttempts", "submissionGraceExpiresAt"],
+      one: { status: CLAIM_STATUSES },
+    }))
+    && parsed.submissions.every(validSubmission)
+    && parsed.payouts.every((payout) => shaped(payout, {
+      str: ["_id", "taskId", "submissionId", "ownerId", "recipientWallet"], num: ["_creationTime", "rewardUsdt", "createdAt", "updatedAt"],
+      optStr: ["testerId", "callsId", "txHash", "firmBuyAmountRaw", "firmTakerPaysRaw", "ripioUrl", "error", "failureReason"],
+      optNum: ["localAmount", "fxRate", "attempt", "attemptStartedAt", "settlementQueueSteps", "settlementQueuedAt", "sendStartedAt", "textileOrderDeadlineMs", "sendBlockNumber", "spentUsdt", "relayFeeUsdt"],
+      one: { corridor: CORRIDORS, status: ["settling", "paid", "failed"] },
+    }))
+    && (parsed.ledger === undefined || validLedger(parsed.ledger))
+    && (parsed.telegram === undefined || shaped(parsed.telegram, {
+      str: ["botUsername"], bool: ["linked", "testerEnabled", "clientEnabled"],
+    }));
+}
+
 function withPreviewDefaults(state: SavedPreview): PreviewWorkspace {
   return {
     ...state,
@@ -119,9 +242,7 @@ export function loadState(): PreviewWorkspace {
     const saved = window.localStorage.getItem(STORAGE_KEY);
     if (saved) {
       const parsed: unknown = JSON.parse(saved);
-      if (parsed && typeof parsed === "object" && "version" in parsed && parsed.version === 3) {
-        return withPreviewDefaults(parsed as SavedPreview);
-      }
+      if (isSavedPreview(parsed)) return withPreviewDefaults(parsed);
     }
   } catch {
     // Corrupt or blocked storage: start from the sample data.
