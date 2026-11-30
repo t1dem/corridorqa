@@ -52,6 +52,23 @@ export function useRetryPayout() {
   return { pending, retry };
 }
 
+export function useCancelPayout() {
+  const backend = useBackend();
+  const toast = useToast();
+  const [pending, setPending] = useState(false);
+  const cancel = useCallback(async (payoutId: Payout["_id"]) => {
+    setPending(true);
+    try {
+      await backend.cancelPayout(payoutId);
+    } catch (error) {
+      toast(errorMessage(error), "bad");
+    } finally {
+      setPending(false);
+    }
+  }, [backend, toast]);
+  return { pending, cancel };
+}
+
 function typing(target: EventTarget | null) {
   return target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 }
@@ -175,6 +192,7 @@ export function PaymentBlock({ task, submission, payout, approving, preview, rat
   rate: number;
 }) {
   const { pending, retry } = useRetryPayout();
+  const cancelPayout = useCancelPayout();
   const local = payout?.localAmount ?? task.rewardUsdt * (payout?.fxRate ?? rate);
   const state: PaymentState = payout?.status === "paid" ? "paid"
     : payout?.status === "failed" ? "failed"
@@ -207,9 +225,16 @@ export function PaymentBlock({ task, submission, payout, approving, preview, rat
         <p className={css.paymentMeta}>To <span className={s.mono}>{shortAddress(payout.recipientWallet)}</span></p>
       ) : null}
       {state === "failed" && payout && canRetryPayout(task, payout) ? (
-        <Button className={css.retry} disabled={pending} onClick={() => void retry(payout._id)}>
-          {pending ? (recheck ? "Checking…" : "Retrying…") : recheck ? "Check again" : "Retry payment"}
-        </Button>
+        <div className={cx(css.buttons, css.retry)}>
+          <Button disabled={pending || cancelPayout.pending} onClick={() => void retry(payout._id)}>
+            {pending ? (recheck ? "Checking…" : "Retrying…") : recheck ? "Check again" : "Retry payment"}
+          </Button>
+          {!recheck ? (
+            <Button variant="quiet" disabled={pending || cancelPayout.pending} onClick={() => void cancelPayout.cancel(payout._id)}>
+              {cancelPayout.pending ? "Cancelling…" : "Cancel payment"}
+            </Button>
+          ) : null}
+        </div>
       ) : null}
     </section>
   );

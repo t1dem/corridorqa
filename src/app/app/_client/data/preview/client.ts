@@ -402,6 +402,39 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
       settleLater(store, payoutId, task._id);
     },
 
+    async cancelPayout(payoutId) {
+      const state = store.get();
+      const { me, tasks, payouts } = state;
+      const payout = payouts.find((entry) => entry._id === payoutId && entry.ownerId === me._id);
+      const task = tasks.find((entry) => entry._id === payout?.taskId && entry.ownerId === me._id);
+      if (!payout || !task) throw new ConvexError("Payout not found.");
+      if (payout.status !== "failed" || task.status !== "in_review") {
+        throw new ConvexError("This payout cannot be cancelled.");
+      }
+      if (payout.sendStartedAt !== undefined || payout.callsId || payout.txHash) {
+        throw new ConvexError("The payout may have been sent. Check it manually before making another payment.");
+      }
+      const submission = state.submissions.find((entry) => entry._id === payout.submissionId);
+      if (!submission || submission.taskId !== task._id || submission.claimId !== task.activeClaimId
+        || (submission.verdictStatus !== "approved" && submission.verdictStatus !== "needs_review")
+        || submission.reviewDecision === "rejected") {
+        throw new ConvexError("This submission is unavailable for review.");
+      }
+      store.set((current) => ({
+        ...current,
+        tasks: current.tasks.map((entry) => entry._id === task._id
+          ? { ...entry, updatedAt: Date.now() }
+          : entry),
+        submissions: current.submissions.map((entry) => entry._id === submission._id ? {
+          ...entry,
+          reviewDecision: undefined,
+          reviewNote: undefined,
+          automaticPayoutBlockedReason: undefined,
+        } : entry),
+        payouts: current.payouts.filter((entry) => entry._id !== payoutId),
+      }));
+    },
+
     async updatePolicy({ linkedWalletAddress, ...settings }) {
       if (settings.maxPerTaskUsdt !== undefined) validateAmount(settings.maxPerTaskUsdt, 1, 2, "Per-task cap");
       if (settings.weeklyCapUsdt !== undefined) validateAmount(settings.weeklyCapUsdt, 1, 10, "Weekly cap");

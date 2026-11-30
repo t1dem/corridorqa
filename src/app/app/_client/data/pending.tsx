@@ -26,6 +26,7 @@ const pendingClient: ClientBackend = {
   reopenTask: notReady,
   reviewSubmission: notReady,
   retryPayout: notReady,
+  cancelPayout: notReady,
   updatePolicy: notReady,
   updateProfile: notReady,
   signOut: notReady,

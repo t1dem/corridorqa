@@ -69,6 +69,7 @@ export interface ClientBackend extends Partial<ClientLedgerBackend>, Partial<Tel
   reopenTask(taskId: Id<"tasks">): Promise<void>;
   reviewSubmission(args: ReviewArgs): Promise<void>;
   retryPayout(payoutId: Id<"payouts">): Promise<void>;
+  cancelPayout(payoutId: Id<"payouts">): Promise<void>;
   updatePolicy(args: UpdatePolicyArgs): Promise<void>;
   updateProfile(args: UpdateProfileArgs): Promise<void>;
   signOut(): Promise<void>;
@@ -156,6 +157,7 @@ export function LiveBackendProvider({ children }: { children: ReactNode }) {
   const reopen = useMutation(api.tasks.reopen);
   const review = useMutation(api.submissions.reviewByOwner);
   const retry = useMutation(api.payouts.retry);
+  const cancelPayout = useMutation(api.payouts.cancelFailed);
   const updatePolicy = useMutation(api.walletPolicies.updateMine);
   const updateProfile = useMutation(api.users.updateProfile);
   const requestWalletLink = useMutation(api.walletLinks.requestChallenge);
@@ -172,13 +174,14 @@ export function LiveBackendProvider({ children }: { children: ReactNode }) {
     reopenTask: async (taskId) => { await reopen({ taskId }); },
     reviewSubmission: async (args) => { await review(args); },
     retryPayout: async (payoutId) => { await retry({ payoutId }); },
+    cancelPayout: async (payoutId) => { await cancelPayout({ payoutId }); },
     updatePolicy: async (args) => { await updatePolicy(args); },
     updateProfile: async (args) => { await updateProfile(args); },
     requestWalletLink: (address) => requestWalletLink({ address }),
     linkWallet,
     checkDeposit: () => checkDeposit({}),
     signOut,
-  }), [cancel, checkDeposit, create, linkWallet, reopen, requestWalletLink, retry, review, signOut, telegram, updatePolicy, updateProfile]);
+  }), [cancel, cancelPayout, checkDeposit, create, linkWallet, reopen, requestWalletLink, retry, review, signOut, telegram, updatePolicy, updateProfile]);
 
   return <BackendProvider value={backend}>{children}</BackendProvider>;
 }
