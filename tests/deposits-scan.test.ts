@@ -7,26 +7,35 @@ import type { ActionCtx, MutationCtx } from "../convex/_generated/server";
 import { CELO_CONTRACTS } from "../src/lib/celo-config";
 
 const treasury = "0x8888888888888888888888888888888888888888";
+const verifyRpcUrl = "https://verify-rpc.example";
 
 type Ref = FunctionReference<"query" | "mutation" | "action", "public" | "internal">;
 type ScanResult = { scannedThroughBlock: number | null; caughtUp: boolean; blocksBehind: number };
 
-function configure(t: TestContext) {
-  const previous = process.env.ALTANA_WALLET_ADDRESS;
-  process.env.ALTANA_WALLET_ADDRESS = treasury;
+function setEnv(t: TestContext, key: string, value: string | undefined) {
+  const previous = process.env[key];
+  if (value === undefined) delete process.env[key];
+  else process.env[key] = value;
   t.after(() => {
-    if (previous === undefined) delete process.env.ALTANA_WALLET_ADDRESS;
-    else process.env.ALTANA_WALLET_ADDRESS = previous;
+    if (previous === undefined) delete process.env[key];
+    else process.env[key] = previous;
   });
 }
 
+function configure(t: TestContext, verifyRpcUrl?: string) {
+  setEnv(t, "ALTANA_WALLET_ADDRESS", treasury);
+  setEnv(t, "CELO_RPC_VERIFY_URL", verifyRpcUrl);
+}
+
 function mockRpc(
-  t: TestContext, head: bigint, fetchLogs: (params: unknown[]) => unknown[] | Promise<unknown[]> = () => [],
+  t: TestContext, head: bigint,
+  fetchLogs: (params: unknown[], url: string) => unknown[] | Promise<unknown[]> = () => [],
 ) {
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    const { id, method, params = [] } = await new Request(input, init).json();
+    const request = new Request(input, init);
+    const { id, method, params = [] } = await request.json();
     const result = method === "eth_chainId" ? "0xa4ec" : method === "eth_blockNumber" ? numberToHex(head)
-      : method === "eth_getLogs" ? await fetchLogs(params) : [];
+      : method === "eth_getLogs" ? await fetchLogs(params, request.url) : [];
     return Response.json({ jsonrpc: "2.0", id, result });
   });
 }
@@ -233,4 +242,61 @@ test("zero and dust transfers are ignored without blocking cursor advancement", 
   assert.equal(store.all("depositCursors")[0].nextBlock, 100n);
   const keys = store.all("treasuryTransfers").map((row) => `${String(row.txHash)}:${String(row.logIndex)}`).sort();
   assert.deepEqual(keys, [`${minimumHash}:2`, `${depositHash}:3`].sort());
+});
+
+test("a matching verification RPC allows deposit ingestion", async (t) => {
+  configure(t, verifyRpcUrl);
+  const store = depositStore();
+  store.db.insert("depositCursors", { treasury, nextBlock: 50n }, "cursor");
+  const firstHash = `0x${"1".repeat(64)}` as `0x${string}`;
+  const secondHash = `0x${"2".repeat(64)}` as `0x${string}`;
+  const firstLog = transferLog(firstHash, 0, 60);
+  const secondLog = transferLog(secondHash, 1, 61);
+  mockRpc(t, 123n, (_params, url) => url.includes("verify-rpc.example")
+    ? [secondLog, firstLog]
+    : [firstLog, secondLog]);
+
+  const result = await callAction<Record<string, never>, ScanResult>(scanCron, recordingScanContext(store.ctx), {});
+
+  assert.deepEqual(result, { scannedThroughBlock: 99, caughtUp: true, blocksBehind: 0 });
+  assert.equal(store.all("depositCursors")[0].nextBlock, 100n);
+  const keys = store.all("treasuryTransfers").map((row) => `${String(row.txHash)}:${String(row.logIndex)}`).sort();
+  assert.deepEqual(keys, [`${firstHash}:0`, `${secondHash}:1`].sort());
+});
+
+test("a mismatched verification RPC records nothing and leaves the cursor unchanged", async (t) => {
+  configure(t, verifyRpcUrl);
+  const store = depositStore();
+  store.db.insert("depositCursors", { treasury, nextBlock: 50n }, "cursor");
+  const firstHash = `0x${"3".repeat(64)}` as `0x${string}`;
+  const firstLog = transferLog(firstHash, 0, 60);
+  mockRpc(t, 123n, (_params, url) => url.includes("verify-rpc.example") ? [] : [firstLog]);
+
+  await assert.rejects(
+    callAction<Record<string, never>, ScanResult>(scanCron, recordingScanContext(store.ctx), {}),
+    /inconsistent logs/,
+  );
+
+  assert.equal(store.all("treasuryTransfers").length, 0);
+  assert.equal(store.all("depositCursors")[0].nextBlock, 50n);
+});
+
+test("a verification RPC error records nothing and leaves the cursor unchanged", async (t) => {
+  configure(t, verifyRpcUrl);
+  const store = depositStore();
+  store.db.insert("depositCursors", { treasury, nextBlock: 50n }, "cursor");
+  const firstHash = `0x${"4".repeat(64)}` as `0x${string}`;
+  const firstLog = transferLog(firstHash, 0, 60);
+  mockRpc(t, 123n, (_params, url) => {
+    if (url.includes("verify-rpc.example")) throw new Error("verification endpoint unavailable");
+    return [firstLog];
+  });
+
+  await assert.rejects(
+    callAction<Record<string, never>, ScanResult>(scanCron, recordingScanContext(store.ctx), {}),
+    /verification endpoint unavailable|fetch failed/,
+  );
+
+  assert.equal(store.all("treasuryTransfers").length, 0);
+  assert.equal(store.all("depositCursors")[0].nextBlock, 50n);
 });
