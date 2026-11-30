@@ -13,6 +13,7 @@ import {
   TESTER_VERIFICATION_HEADER, VIDEO_MIME_TYPES,
 } from "@/lib/tester-verification";
 import { previewCorridorSwap } from "@/lib/textile-fx";
+import { signVerificationRelease } from "@/lib/verification-release";
 import { api } from "../../../../../convex/_generated/api";
 
 export const runtime = "nodejs";
@@ -116,9 +117,9 @@ export async function POST(request: Request) {
   if (!hygiene.valid) return json({ error: hygiene.blockedReason ?? "Payout address is unavailable.", hygiene }, 422);
 
   const client = new ConvexHttpClient(convexUrl, { auth: token, logger: false });
-  let claim: Awaited<ReturnType<typeof resolveClaim>>;
+  let reserved: Awaited<ReturnType<typeof resolveClaim>>;
   try {
-    claim = await resolveClaim(client, fields);
+    reserved = await resolveClaim(client, fields);
   } catch (error) {
     if (error instanceof ConvexError) {
       const code = typeof error.data === "object" && error.data && "code" in error.data ? error.data.code : null;
@@ -127,6 +128,20 @@ export async function POST(request: Request) {
     }
     return json({ error: "Server video verification is unavailable." }, 503);
   }
+  const { attempt, ...claim } = reserved;
+  // Our own failure before a verdict should not cost the tester one of their attempts.
+  const unavailable = async () => {
+    try {
+      await client.mutation(api.tester.releaseVerification, {
+        claimId: claim.claimId,
+        attempt,
+        signature: await signVerificationRelease(secret, claim.claimId, attempt),
+      });
+    } catch {
+      // The attempt stays spent; the tester still has the others.
+    }
+    return json({ error: "Server video verification is unavailable." }, 503);
+  };
 
   const { bytes, verifierInput } = await readVideo(video, fields);
   // An exact-byte replay is rejected before the model call: the verifier's duplicate check is a hard
@@ -140,7 +155,7 @@ export async function POST(request: Request) {
       videoSha256,
     })) existingProofHashes.add(videoSha256);
   } catch {
-    return json({ error: "Server video verification is unavailable." }, 503);
+    return unavailable();
   }
   const { countryCode: country, supportedCountry: countryCode, asnOrg, city, timeZone, device } =
     readNetworkTelemetry(request.headers, readCloudflareCf(request));
@@ -155,17 +170,23 @@ export async function POST(request: Request) {
   const quotePromise = textScreen.unsafe
     ? Promise.resolve(null)
     : previewCorridorSwap({ corridor: claim.corridor, sellAmountUsdt: String(claim.rewardUsdt) }).catch(() => null);
-  const [verdict, quote] = await Promise.all([
-    verifyGeoQaSubmission({
-      ...claim,
-      missionExpiresAt: new Date(claim.missionExpiresAt).toISOString(),
-      ...verifierInput,
-      existingProofHashes,
-      networkTelemetry: { countryCode: country, asnOrg },
-      recordingFacts: city || timeZone || recordingDevice ? { city, timeZone, device: recordingDevice } : undefined,
-    }),
-    quotePromise,
-  ]);
+  let verdict: Awaited<ReturnType<typeof verifyGeoQaSubmission>>;
+  let quote: Awaited<typeof quotePromise>;
+  try {
+    [verdict, quote] = await Promise.all([
+      verifyGeoQaSubmission({
+        ...claim,
+        missionExpiresAt: new Date(claim.missionExpiresAt).toISOString(),
+        ...verifierInput,
+        existingProofHashes,
+        networkTelemetry: { countryCode: country, asnOrg },
+        recordingFacts: city || timeZone || recordingDevice ? { city, timeZone, device: recordingDevice } : undefined,
+      }),
+      quotePromise,
+    ]);
+  } catch {
+    return unavailable();
+  }
   if (claim.missionExpiresAt <= Date.now()) return json({ error: "This claim expired during verification." }, 409);
   const fxPreview = quote && (quote.status === "no_quote" || [quote.buyAmountHuman, quote.effectiveRate].every((value) =>
     Number.isFinite(Number(value)) && Number(value) > 0,

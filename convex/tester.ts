@@ -7,6 +7,7 @@ import {
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { getCurrentUser, requireUser } from "./lib/auth";
+import { verifyVerificationRelease } from "../src/lib/verification-release";
 import { requireActiveClaim, canAccessClaim, isActiveClaim, SUBMISSION_GRACE_MS } from "./lib/claims";
 import { findWalletPolicy } from "./lib/policy";
 import { consumeEvidenceLimit } from "./lib/evidenceLimits";
@@ -92,7 +93,22 @@ export const reserveVerification = mutation({
       checklistPrompt: task.checklistPrompt,
       corridor: task.corridor,
       rewardUsdt: task.rewardUsdt,
+      attempt: attempts + 1,
     };
+  },
+});
+
+/** Hands back an attempt when the server failed before the video was judged. */
+export const releaseVerification = mutation({
+  args: { claimId: v.id("claims"), attempt: v.number(), signature: v.string() },
+  handler: async (ctx, { claimId, attempt, signature }) => {
+    const secret = process.env.TESTER_VERIFICATION_SECRET?.trim();
+    if (!secret || !await verifyVerificationRelease(secret, claimId, attempt, signature)) return false;
+    const claim = await ctx.db.get("claims", claimId);
+    // Only the newest attempt can be returned, and only once.
+    if (!claim || claim.verificationAttempts !== attempt) return false;
+    await ctx.db.patch("claims", claimId, { verificationAttempts: attempt - 1 });
+    return true;
   },
 });
 

@@ -8,9 +8,10 @@ import { expireClaim } from "../convex/claims";
 import { hashAccessToken } from "../convex/lib/auth";
 import { SUBMISSION_GRACE_MS } from "../convex/lib/claims";
 import { generateUploadUrlForClaim, submitForClaim } from "../convex/submissions";
-import { reserveVerification } from "../convex/tester";
+import { releaseVerification, reserveVerification } from "../convex/tester";
 import { CORRIDOR_TOKENS, CELO_CONTRACTS } from "../src/lib/celo-config";
 import { signTesterVerification } from "../src/lib/tester-verification";
+import { signVerificationRelease } from "../src/lib/verification-release";
 
 const now = Date.now();
 const secret = "test-verification-key";
@@ -166,6 +167,13 @@ function callReserveVerification(ctx: MutationCtx) {
   return registered._handler(ctx, { claimId, claimAccessToken: guestToken, missionNonce: "CQ-TEST-2345" });
 }
 
+function callReleaseVerification(ctx: MutationCtx, attempt: number, signature: string) {
+  const registered = releaseVerification as unknown as {
+    _handler(context: MutationCtx, input: FunctionArgs<typeof api.tester.releaseVerification>): Promise<boolean>;
+  };
+  return registered._handler(ctx, { claimId, attempt, signature });
+}
+
 function callExpireClaim(ctx: MutationCtx) {
   const registered = expireClaim as unknown as {
     _handler(context: MutationCtx, input: { claimId: Id<"claims"> }): Promise<void>;
@@ -219,6 +227,21 @@ test("a reserved verification can finish uploading inside its one submission gra
   assert.equal(result.taskStatus, "in_review");
   assert.equal(f.all("submissions").length, 1);
   assert.equal(f.all("claims")[0]?.status, "submitted");
+});
+
+test("only a server-signed release returns the newest verification attempt, once", async (t) => {
+  const f = fixture(t);
+  await seedHeldClaim(f);
+  const { attempt } = await callReserveVerification(f.ctx);
+  assert.equal(attempt, 1);
+
+  assert.equal(await callReleaseVerification(f.ctx, attempt, "0".repeat(64)), false);
+  assert.equal(f.all("claims")[0]?.verificationAttempts, 1);
+  const signature = await signVerificationRelease(secret, claimId, attempt);
+  assert.equal(await callReleaseVerification(f.ctx, attempt, signature), true);
+  assert.equal(f.all("claims")[0]?.verificationAttempts, 0);
+  assert.equal(await callReleaseVerification(f.ctx, attempt, signature), false);
+  assert.equal(f.all("claims")[0]?.verificationAttempts, 0);
 });
 
 test("submission and new verification stop at the end of the grace", async (t) => {
