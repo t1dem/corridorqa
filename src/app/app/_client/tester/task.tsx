@@ -6,12 +6,12 @@ import { BackLink, buttonClass } from "../ui/ui";
 import { FlowSkeleton, TesterFlow } from "./flow/flow";
 import css from "./flow/flow.module.css";
 
-export function TesterTaskScreen({ taskId, from }: { taskId: string; from?: "earnings" }) {
+export function TesterTaskScreen({ taskId, submissionId, from }: { taskId: string; submissionId?: string; from?: "earnings" }) {
   const back = from === "earnings"
     ? <BackLink href="/app/tester/work">Earnings</BackLink>
     : <BackLink href="/app/tester">Tasks</BackLink>;
   const backend = useTesterBackend();
-  const task = backend.useTaskById(taskId);
+  const task = backend.useTaskById(taskId, submissionId);
 
   if (task === undefined) return <FlowSkeleton back={back} />;
   if (task === null) {

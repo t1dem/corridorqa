@@ -56,7 +56,7 @@ export interface TesterBackend extends Partial<TelegramBackend>, Partial<TesterP
   useMe(): Me | null | undefined;
   useNetwork(): NetworkStatus | undefined;
   useOpenTasks(filterCountryCode?: CountryCode, networkCountryCode?: CountryCode | null): OpenTask[] | undefined;
-  useTaskById(taskId: string): TesterTask | null | undefined;
+  useTaskById(taskId: string, submissionId?: string): TesterTask | null | undefined;
   useTaskByLink(linkSecret: string, access?: ClaimAccess): TesterTask | null | undefined;
   useMyWork(): MyWork | undefined;
   claimTask(args: ClaimArgs): Promise<ClaimResult>;
@@ -137,7 +137,9 @@ const liveQueries = {
   useTesterProfile: () => useQuery(api.tester.getProfile),
   useEarnings: () => useQuery(api.tester.getEarnings),
   // A malformed id in the URL makes Convex throw; the segment's error.tsx catches it.
-  useTaskById: (taskId: string) => useQuery(api.tester.getPublicTaskById, { taskId: taskId as Id<"tasks"> }),
+  useTaskById: (taskId: string, submissionId?: string) => useQuery(api.tester.getPublicTaskById, {
+    taskId: taskId as Id<"tasks">, submissionId: submissionId as Id<"submissions"> | undefined,
+  }),
   useTaskByLink: (linkSecret: string, access?: ClaimAccess) =>
     useQuery(api.tester.getByLinkSecret, { linkSecret, claimId: access?.claimId, ...tokenArg(access?.claimAccessToken) }),
   useMyWork: () => useQuery(api.tester.listMyWork),

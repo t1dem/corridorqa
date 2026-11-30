@@ -58,14 +58,15 @@ function payoutDetails(payout: Doc<"payouts">) {
   };
 }
 
-function testerView(state: PreviewState, task: Doc<"tasks">, claimId?: Id<"claims">): TesterTask {
+function testerView(state: PreviewState, task: Doc<"tasks">, claimId?: Id<"claims">, submissionId?: Id<"submissions">): TesterTask {
   const me = state.me._id;
   const claim = state.claims.find((entry) => entry._id === task.activeClaimId) ?? null;
   const activeClaim = claim && (claim._id === claimId || claim.testerId === me)
     ? claimDetails(claim)
     : claim?.status === "held" ? { status: "held" as const } : null;
   const submission = state.submissions
-    .filter((entry) => entry.taskId === task._id && (claimId ? entry.claimId === claimId : entry.testerId === me))
+    .filter((entry) => entry.taskId === task._id && (claimId ? entry.claimId === claimId
+      : submissionId ? entry._id === submissionId && entry.testerId === me : entry.testerId === me))
     .sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
   const payout = submission ? state.payouts.find((entry) => entry.submissionId === submission._id) : undefined;
   return {
@@ -137,17 +138,17 @@ export function createPreviewTesterBackend(store: Store): ActiveTesterBackend {
           });
       }, [state, filterCountryCode, networkCountryCode]);
     },
-    useTaskById(taskId) {
+    useTaskById(taskId, submissionId) {
       const state = useSnapshot(store);
       return useMemo(() => {
         const task = state.tasks.find((entry) => entry._id === taskId);
         if (!task) return null;
-        const view = testerView(state, task);
+        const view = testerView(state, task, undefined, submissionId as Id<"submissions"> | undefined);
         const ownClaim = view.activeClaim && "nonce" in view.activeClaim;
         if (task.visibility !== "public" && !ownClaim) return null;
         // Like getPublicTaskById, someone else's hold is not shown on the public view.
         return ownClaim ? view : { ...view, activeClaim: null };
-      }, [state, taskId]);
+      }, [state, taskId, submissionId]);
     },
     useTaskByLink(linkSecret, access) {
       const state = useSnapshot(store);

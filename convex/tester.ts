@@ -94,6 +94,14 @@ function latestSubmission(ctx: QueryCtx, testerId: Id<"users">, taskId: Id<"task
     .first();
 }
 
+async function ownedSubmission(
+  ctx: QueryCtx, testerId: Id<"users">, taskId: Id<"tasks">, submissionId?: Id<"submissions">,
+) {
+  if (!submissionId) return latestSubmission(ctx, testerId, taskId);
+  const submission = await ctx.db.get("submissions", submissionId);
+  return submission?.testerId === testerId && submission.taskId === taskId ? submission : null;
+}
+
 async function submissionAndPayout(ctx: QueryCtx, submission: Doc<"submissions"> | null) {
   if (!submission) return { submission: null, payout: null };
   const [videoUrl, payout] = await Promise.all([
@@ -145,8 +153,8 @@ export const listPublicOpen = query({
 });
 
 export const getPublicTaskById = query({
-  args: { taskId: v.id("tasks") },
-  handler: async (ctx, { taskId }) => {
+  args: { taskId: v.id("tasks"), submissionId: v.optional(v.id("submissions")) },
+  handler: async (ctx, { taskId, submissionId }) => {
     const [task, user] = await Promise.all([ctx.db.get("tasks", taskId), getCurrentUser(ctx)]);
     if (!task) return null;
     const claim = user ? await getActiveClaim(ctx, task) : null;
@@ -155,7 +163,7 @@ export const getPublicTaskById = query({
 
     const [details, submission] = await Promise.all([
       taskDetails(ctx, task),
-      user ? latestSubmission(ctx, user._id, taskId) : null,
+      user ? ownedSubmission(ctx, user._id, taskId, submissionId) : null,
     ]);
     return {
       ...details,

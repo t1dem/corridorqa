@@ -175,7 +175,7 @@ function Tile({ submission, state, work }: { submission: WorkSubmission; state: 
   const amount = task ? payout?.localAmount ?? task.rewardUsdt * rates[task.corridor] : null;
   // The preview carries a still for each video; live videos show their own first frame.
   const still = "screenshotUrl" in submission && typeof submission.screenshotUrl === "string" ? submission.screenshotUrl : null;
-  const href = task ? `/app/tester/work/${task._id}` : null;
+  const href = task ? `/app/tester/work/${task._id}?submission=${encodeURIComponent(submission._id)}` : null;
   // The visible part of the sheet keeps one name on both pages, so opening a video grows it out of its tile
   // and going back folds it into the same cut-off shape.
   const cover = (
