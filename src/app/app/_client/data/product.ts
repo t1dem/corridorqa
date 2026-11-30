@@ -178,7 +178,8 @@ export function useEarnings(): Earnings | undefined {
       const payout = work.payouts.find((entry) => entry.submissionId === submission._id);
       const rejected = submission.reviewDecision === "rejected" || submission.verdictStatus.startsWith("rejected");
       if (payout?.status === "paid") {
-        const local = payout.localAmount ?? payout.rewardUsdt * (payout.fxRate ?? 0);
+        // Local totals are in one currency; a payout in another corridor counts only in USD.
+        const local = (submission.task?.corridor ?? corridor) !== corridor ? 0 : payout.localAmount ?? payout.rewardUsdt * (payout.fxRate ?? 0);
         earnings.allTimeUsd += payout.rewardUsdt;
         earnings.allTimeLocal += local;
         if ((payout.updatedAt ?? submission.createdAt) >= weekAgo) {
