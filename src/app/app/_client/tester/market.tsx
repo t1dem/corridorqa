@@ -7,7 +7,7 @@ import { marketFor } from "../data/format";
 import { useCorridorRates, useNow } from "../data/live-data";
 import { formatLocal } from "../data/money";
 import { useShellNetwork } from "../data/pending";
-import { LEVELS, TRUSTED_AFTER, useTaskMatches, useTaskMetas, useTesterProfile, type EstMinutes, type TaskKind, type TaskMeta } from "../data/product";
+import { LEVELS, TRUSTED_AFTER, useTaskMatches, useTesterProfile, type EstMinutes, type TaskKind, type TaskMeta } from "../data/product";
 import { useTesterBackend, type CountryCode, type NetworkStatus, type OpenTask } from "../data/tester-backend";
 import { Button, buttonClass, Dropdown, Segmented, Skeleton } from "../ui/ui";
 import { FilterGroup, FilterMenu, FilterRow } from "./filter-menu";
@@ -64,7 +64,10 @@ function Feed({ country: networkCountry }: { country?: CountryCode }) {
   const [picked, setPicked] = useState<CountryCode | "all">("all");
   const country = networkCountry ?? (picked === "all" ? undefined : picked);
   const tasks = backend.useOpenTasks(country, networkCountry ?? null);
-  const metas = useTaskMetas();
+  // The feed items already carry their metadata; reading it here shares the feed's one subscription.
+  const metas = useMemo(() => tasks && Object.fromEntries(tasks.map(({ _id: taskId, kind, estMinutes, requirements }) =>
+    [taskId, { taskId, kind, estMinutes, requirements }],
+  )), [tasks]);
   const matches = useTaskMatches(tasks, networkCountry ?? null);
   const { rates } = useCorridorRates();
   const now = useNow(30_000);
