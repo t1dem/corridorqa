@@ -150,6 +150,51 @@ function mp4Duration(movie: Buffer) {
   }
 }
 
+function mp4EditListMediaSegments(elst: Buffer) {
+  if (elst.length < 8) return 0;
+  const version = elst[0];
+  const entrySize = version === 0 ? 12 : version === 1 ? 20 : 0;
+  const entryCount = elst.readUInt32BE(4);
+  if (!entrySize) return 0;
+  if (entryCount > 1_024) return entryCount;
+  if (elst.length < 8 + entryCount * entrySize) return 0;
+  let segments = 0;
+  for (let index = 0; index < entryCount; index++) {
+    const entry = 8 + index * entrySize;
+    const mediaTime = version === 0
+      ? BigInt(elst.readInt32BE(entry + 4))
+      : elst.readBigInt64BE(entry + 8);
+    if (mediaTime >= 0n) segments++;
+  }
+  return segments;
+}
+
+function mp4ContinuitySignals(movie: Buffer) {
+  let videoTrackCount = 0;
+  let maxVideoEditSegments = 0;
+  for (const { type, content: track } of mp4Boxes(movie)) {
+    if (type !== "trak") continue;
+    let videoTrack = false;
+    let editSegments = 0;
+    for (const { type: childType, content: child } of mp4Boxes(track)) {
+      if (childType === "mdia") {
+        for (const { type: mediaType, content: mediaBox } of mp4Boxes(child)) {
+          if (mediaType === "hdlr" && mediaBox.length >= 12 && mediaBox.toString("latin1", 8, 12) === "vide") videoTrack = true;
+        }
+      } else if (childType === "edts") {
+        for (const { type: editType, content: editBox } of mp4Boxes(child)) {
+          if (editType === "elst") editSegments = Math.max(editSegments, mp4EditListMediaSegments(editBox));
+        }
+      }
+    }
+    if (videoTrack) {
+      videoTrackCount++;
+      maxVideoEditSegments = Math.max(maxVideoEditSegments, editSegments);
+    }
+  }
+  return { videoTrackCount, maxVideoEditSegments };
+}
+
 const WEBM_SEGMENT = 0x18538067;
 const WEBM_INFO = 0x1549a966;
 const WEBM_TIMESTAMP_SCALE = 0x2ad7b1;
@@ -205,7 +250,13 @@ function webmDuration(buffer: Buffer) {
   }
 }
 
-function inspectVideoContainer(buffer: Buffer, mimeType: string | null) {
+type VideoContainerInfo = {
+  duration?: number;
+  videoTrackCount?: number;
+  maxVideoEditSegments?: number;
+};
+
+function inspectVideoContainer(buffer: Buffer, mimeType: string | null): VideoContainerInfo | null {
   if (mimeType === "video/webm") {
     if (buffer.length < 12 || buffer.readUInt32BE(0) !== 0x1a45dfa3) return null;
     const header = buffer.subarray(4, 1_024);
@@ -226,7 +277,9 @@ function inspectVideoContainer(buffer: Buffer, mimeType: string | null) {
     }
     if (type === "moov" && content.length) movie = content;
     if (type === "mdat" && content.length) hasMedia = true;
-    if (end === buffer.length && movie && hasMedia) return { duration: mp4Duration(movie) };
+    if (end === buffer.length && movie && hasMedia) {
+      return { duration: mp4Duration(movie), ...mp4ContinuitySignals(movie) };
+    }
   }
   return null;
 }
@@ -538,6 +591,24 @@ export async function verifyGeoQaSubmission(
     passed: durationPassed,
     severity: durationSeverity,
     detail: durationDetail,
+  });
+
+  const continuitySignals = [
+    (video?.videoTrackCount ?? 0) > 1 ? `${video?.videoTrackCount} video tracks` : null,
+    (video?.maxVideoEditSegments ?? 0) > 1 ? `${video?.maxVideoEditSegments} media edit-list segments` : null,
+  ].filter((signal): signal is string => signal !== null);
+  checks.push({
+    id: "video_continuity_container",
+    label: "No container evidence of multi-track or multi-segment editing",
+    passed: continuitySignals.length === 0,
+    severity: "soft",
+    detail: continuitySignals.length
+      ? `Container continuity signal: ${continuitySignals.join("; ")}.`
+      : !video
+        ? "No parseable video container; covered by video_required."
+        : normalizedVideoMime === "video/webm"
+          ? "WebM exposes no cheap edit-list signal; continuity remains model-attested."
+          : "No multi-track or multi-segment edit-list signal in the container.",
   });
 
   const proofSha256 = hashProofBytes(proofVideo ?? Buffer.alloc(0));
