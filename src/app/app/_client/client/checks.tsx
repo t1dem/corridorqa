@@ -10,8 +10,8 @@ import { formatUsd } from "../data/money";
 import { useCheckReports, type CheckReport } from "../data/product";
 import { VideoPoster } from "../ui/video";
 import { Button, cx, Dropdown, s, Segmented, Skeleton, StateLine, type DropdownOption } from "../ui/ui";
-import { checklistOf, groupOf, needsDecision, payoutFailed, verdictOf, type Group } from "./checks-model";
-import { useDecision, useRetryPayout } from "./review";
+import { checklistOf, groupOf, needsDecision, verdictOf, type Group } from "./checks-model";
+import { canRetryPayout, payoutMayHaveSent, useDecision, useRetryPayout } from "./review";
 import { siteOf } from "../tester/task-card";
 import { Welcome } from "./welcome";
 import css from "./checks.module.css";
@@ -176,8 +176,8 @@ function ResultCard({ task, reports }: { task: TaskSummary; reports: Record<stri
         </span>
         {needsDecision(task) && task.latestVerdict ? (
           <CardDecision submissionId={task.latestVerdict.submissionId} />
-        ) : payoutFailed(task) && payout ? (
-          <CardRetry payoutId={payout._id} />
+        ) : payout && canRetryPayout(task, payout) ? (
+          <CardRetry payout={payout} />
         ) : null}
       </div>
     </article>
@@ -227,12 +227,15 @@ function CardDecision({ submissionId }: { submissionId: NonNullable<TaskSummary[
   );
 }
 
-function CardRetry({ payoutId }: { payoutId: NonNullable<TaskSummary["latestPayout"]>["_id"] }) {
+function CardRetry({ payout }: { payout: NonNullable<TaskSummary["latestPayout"]> }) {
   const { pending, retry } = useRetryPayout();
+  const recheck = payoutMayHaveSent(payout);
   return (
     <div className={css.cardActions}>
       <StateLine tone="bad" className={css.cardStateInline}>Payment failed</StateLine>
-      <Button size="small" disabled={pending} onClick={() => void retry(payoutId)}>{pending ? "Retrying…" : "Retry"}</Button>
+      <Button size="small" disabled={pending} onClick={() => void retry(payout._id)}>
+        {pending ? (recheck ? "Checking…" : "Retrying…") : recheck ? "Check again" : "Retry"}
+      </Button>
     </div>
   );
 }

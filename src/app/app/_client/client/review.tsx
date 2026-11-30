@@ -144,9 +144,17 @@ function NoteIcon() {
   );
 }
 
-/** A retry is only safe when nothing could have left the wallet on the first attempt. */
-function retrySafe(payout: Payout) {
-  return payout.sendStartedAt === undefined && !payout.callsId && !payout.txHash;
+const MANUAL_CHECK_REASON = "The payout may have been sent. Check it manually before making another payment.";
+
+/** The backend retries failed payouts: a fresh send when nothing was sent, otherwise an on-chain recheck. */
+export function canRetryPayout(task: Pick<TaskDetail, "status">, payout: Pick<Payout, "status"> | null | undefined) {
+  return task.status === "in_review" && payout?.status === "failed";
+}
+
+/** True while the first attempt may have reached the chain, so retry must only reconcile it. */
+export function payoutMayHaveSent(payout: Pick<Payout, "sendStartedAt" | "callsId" | "txHash" | "failureReason" | "error">) {
+  return payout.sendStartedAt !== undefined || Boolean(payout.callsId || payout.txHash)
+    || payout.failureReason === MANUAL_CHECK_REASON || payout.error === MANUAL_CHECK_REASON;
 }
 
 type PaymentState = "reserved" | "sending" | "paid" | "failed" | "released";
@@ -170,6 +178,7 @@ export function PaymentBlock({ task, submission, payout, approving, preview, rat
     : payout?.status === "failed" ? "failed"
       : payout?.status === "settling" || approving ? "sending"
         : task.status === "cancelled" || task.status === "expired" ? "released" : "reserved";
+  const recheck = payout ? payoutMayHaveSent(payout) : false;
 
   return (
     <section className={css.payment} aria-labelledby="payment-title">
@@ -195,9 +204,9 @@ export function PaymentBlock({ task, submission, payout, approving, preview, rat
       {payout ? (
         <p className={css.paymentMeta}>To <span className={s.mono}>{shortAddress(payout.recipientWallet)}</span></p>
       ) : null}
-      {state === "failed" && payout && retrySafe(payout) ? (
+      {state === "failed" && payout && canRetryPayout(task, payout) ? (
         <Button className={css.retry} disabled={pending} onClick={() => void retry(payout._id)}>
-          {pending ? "Retrying…" : "Retry payment"}
+          {pending ? (recheck ? "Checking…" : "Retrying…") : recheck ? "Check again" : "Retry payment"}
         </Button>
       ) : null}
     </section>
