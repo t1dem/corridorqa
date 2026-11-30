@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { encodeEventTopics, numberToHex, parseAbiItem } from "viem";
-import { checkMyDeposit, recordDepositBatch, scanCron } from "../convex/celoDeposits";
+import { checkMyDeposit, scanCron } from "../convex/celoDeposits";
+import { recordDepositBatch } from "../convex/clientLedger";
 import type { ActionCtx, MutationCtx } from "../convex/_generated/server";
 import { CELO_CONTRACTS } from "../src/lib/celo-config";
 
@@ -49,7 +50,7 @@ function scanContext(cursor: { nextBlock: bigint }) {
           return undefined;
         case "clientLedger:getNextBlock":
           return cursor.nextBlock;
-        case "celoDeposits:recordDepositBatch":
+        case "clientLedger:recordDepositBatch":
           if (cursor.nextBlock === args.fromBlock && args.advanceToBlock !== undefined) {
             cursor.nextBlock = args.advanceToBlock + 1n;
           }
@@ -146,7 +147,7 @@ function overlappingScanContext(mutationCtx: MutationCtx) {
           if (cursorReads === 2) releaseReads();
           await bothRead;
           return 50n;
-        case "celoDeposits:recordDepositBatch": {
+        case "clientLedger:recordDepositBatch": {
           const result = await callMutation(recordDepositBatch, mutationCtx, input);
           mutations++;
           if (mutations === 1) releaseFirstMutation();
@@ -166,7 +167,7 @@ function recordingScanContext(mutationCtx: MutationCtx) {
       switch (getFunctionName(ref)) {
         case "clientLedger:getNextBlock":
           return 50n;
-        case "celoDeposits:recordDepositBatch":
+        case "clientLedger:recordDepositBatch":
           return callMutation(recordDepositBatch, mutationCtx, input);
         default:
           throw new Error(`Unexpected mutation ${getFunctionName(ref)}`);

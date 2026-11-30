@@ -5,10 +5,9 @@ import { createPublicClient, http, parseAbiItem, recoverMessageAddress, type Add
 import { celo } from "viem/chains";
 import { CELO_CHAIN_ID, CELO_CONTRACTS, CELO_RPC_OPTIONS, CELO_RPC_URL } from "../src/lib/celo-config";
 import { internal } from "./_generated/api";
-import { action, internalAction, internalMutation, type ActionCtx } from "./_generated/server";
+import { action, internalAction, type ActionCtx } from "./_generated/server";
 import {
-  DEPOSIT_CONFIRMATIONS, MIN_DEPOSIT_AMOUNT_UNITS, findDepositCursor, recordDepositTransfers, requireTreasury,
-  type ScannedDepositTransfer,
+  DEPOSIT_CONFIRMATIONS, MIN_DEPOSIT_AMOUNT_UNITS, requireTreasury, type ScannedDepositTransfer,
 } from "./lib/deposits";
 
 const TRANSFER = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
@@ -78,28 +77,6 @@ export const verifyWalletLink = action({
   },
 });
 
-export const recordDepositBatch = internalMutation({
-  args: {
-    treasury: v.string(),
-    fromBlock: v.int64(),
-    advanceToBlock: v.optional(v.int64()),
-    transfers: v.array(v.object({
-      txHash: v.string(), logIndex: v.number(), blockNumber: v.int64(), sender: v.string(), amountUnits: v.int64(),
-    })),
-  },
-  handler: async (ctx, { treasury, fromBlock, advanceToBlock, transfers }) => {
-    if (treasury !== requireTreasury()) throw new Error("The treasury changed during the deposit scan.");
-    const cursor = await findDepositCursor(ctx, treasury);
-    if (!cursor) throw new Error("The deposit cursor is missing.");
-    if (advanceToBlock !== undefined && advanceToBlock < fromBlock) throw new Error("Invalid deposit scan range.");
-    // Confirmed logs remain valid after losing the cursor race; only cursor advancement is exclusive.
-    await recordDepositTransfers(ctx, treasury, transfers);
-    if (advanceToBlock === undefined || cursor.nextBlock !== fromBlock) return cursor.nextBlock - 1n;
-    await ctx.db.patch("depositCursors", cursor._id, { nextBlock: advanceToBlock + 1n });
-    return advanceToBlock;
-  },
-});
-
 type ScanResult = { scannedThroughBlock: number | null; caughtUp?: boolean; blocksBehind?: number };
 
 function scanResult(scannedThrough: bigint | null, confirmedThrough: bigint): ScanResult {
@@ -128,7 +105,7 @@ async function scan(ctx: ActionCtx): Promise<ScanResult> {
   let scanned = fromBlock - 1n;
   for (let batchIndex = 0; batchIndex < batchCount; batchIndex++) {
     const start = batchIndex * TRANSFERS_PER_MUTATION;
-    scanned = await ctx.runMutation(internal.celoDeposits.recordDepositBatch, {
+    scanned = await ctx.runMutation(internal.clientLedger.recordDepositBatch, {
       treasury,
       fromBlock,
       advanceToBlock: batchIndex === batchCount - 1 ? toBlock : undefined,

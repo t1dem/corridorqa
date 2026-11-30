@@ -7,9 +7,9 @@ import { api, internal } from "../convex/_generated/api";
 import type { Doc, Id, TableNames } from "../convex/_generated/dataModel";
 import type { ActionCtx, MutationCtx } from "../convex/_generated/server";
 import { claimTask, expireClaim, releaseClaim } from "../convex/claims";
-import { checkMyDeposit, recordDepositBatch, scanCron, verifyWalletLink } from "../convex/celoDeposits";
+import { checkMyDeposit, scanCron, verifyWalletLink } from "../convex/celoDeposits";
 import {
-  allowDepositCheck, balance, checkConsistency, creditLiveTestClient, getNextBlock, history,
+  allowDepositCheck, balance, checkConsistency, creditLiveTestClient, getNextBlock, history, recordDepositBatch,
 } from "../convex/clientLedger";
 import http from "../convex/http";
 import { hashAccessToken } from "../convex/lib/auth";
@@ -48,7 +48,7 @@ type Ref = FunctionReference<"query" | "mutation" | "action", "public" | "intern
 const handlers = {
   "walletLinks:getChallenge": getChallenge,
   "walletLinks:finishLink": finishLink,
-  "celoDeposits:recordDepositBatch": recordDepositBatch,
+  "clientLedger:recordDepositBatch": recordDepositBatch,
   "clientLedger:allowDepositCheck": allowDepositCheck,
   "clientLedger:getNextBlock": getNextBlock,
   "telegram:startChat": startChat,
@@ -159,7 +159,7 @@ function fixture(t: TestContext) {
       _handler(context: MutationCtx | ActionCtx, input: FunctionArgs<T>): Promise<FunctionReturnType<T>>;
     };
     const name = getFunctionName(ref);
-    if ((name.startsWith("celoDeposits:") && name !== "celoDeposits:recordDepositBatch") || name === "telegramSender:send") {
+    if (name.startsWith("celoDeposits:") || name === "telegramSender:send") {
       return registered._handler(actionCtx, args);
     }
     const previous = structuredClone(rows);
@@ -230,7 +230,7 @@ function assertBalance(expected: [number, number, number], actual: FunctionRetur
 function credit(f: Fixture, amountUnits: bigint, sender = signer.address) {
   f.put("verifiedWallets", { ownerId: owner, address: signer.address.toLowerCase(), linkedAfterBlock: 49n });
   f.put("depositCursors", { treasury, nextBlock: 50n });
-  return f.call(internal.celoDeposits.recordDepositBatch, recordDepositBatch, {
+  return f.call(internal.clientLedger.recordDepositBatch, recordDepositBatch, {
     treasury, fromBlock: 50n, transfers: [{ txHash, logIndex: 0, blockNumber: 50n, sender, amountUnits }],
   });
 }
@@ -302,7 +302,7 @@ test("deposit scanning applies bounded confirmed ranges and permanently records 
   // Replay a committed batch whose action stopped before advancing the cursor.
   f.put("depositCursors", { treasury, nextBlock: 50n });
   const batch = { treasury, fromBlock: 50n, transfers };
-  await f.call(internal.celoDeposits.recordDepositBatch, recordDepositBatch, batch);
+  await f.call(internal.clientLedger.recordDepositBatch, recordDepositBatch, batch);
   assert.equal(f.all("depositCursors")[0].nextBlock, 50n);
   assert.equal((await f.call(api.celoDeposits.checkMyDeposit, checkMyDeposit, {})).scannedThroughBlock, 1049);
   await assert.rejects(f.call(api.celoDeposits.checkMyDeposit, checkMyDeposit, {}), /Wait a minute/);
@@ -314,12 +314,12 @@ test("deposit scanning applies bounded confirmed ranges and permanently records 
   assert.equal((await f.call(api.clientLedger.history, history, {}))[0]?.txHash, txHash);
   f.as(other);
   await linkAsStranger(f);
-  await f.call(internal.celoDeposits.recordDepositBatch, recordDepositBatch, {
+  await f.call(internal.clientLedger.recordDepositBatch, recordDepositBatch, {
     ...batch, fromBlock: 2977n, transfers: [transfers[2]],
   });
   assertBalance([0, 0, 0], await f.call(api.clientLedger.balance, balance, {}));
   assert.deepEqual(await f.call(api.clientLedger.history, history, {}), []);
-  await f.call(internal.celoDeposits.recordDepositBatch, recordDepositBatch, {
+  await f.call(internal.clientLedger.recordDepositBatch, recordDepositBatch, {
     ...batch, fromBlock: 2977n, transfers: [{ ...transfers[2], blockNumber: 3_001n, logIndex: 4 }],
   });
   assertBalance([1.200001, 0, 0], await f.call(api.clientLedger.balance, balance, {}));

@@ -2,7 +2,9 @@ import { ConvexError, v } from "convex/values";
 import { unitsToUsdt } from "../src/lib/ledger-money";
 import { internalMutation, internalQuery, query } from "./_generated/server";
 import { requireUser } from "./lib/auth";
-import { ensureDepositCursor, findVerifiedWallet, treasuryAddress } from "./lib/deposits";
+import {
+  ensureDepositCursor, findDepositCursor, findVerifiedWallet, recordDepositTransfers, requireTreasury, treasuryAddress,
+} from "./lib/deposits";
 import { applyEntry, EMPTY_BALANCE, findBalance, recordEntry, validBalance } from "./lib/ledger";
 
 const HISTORY_LIMIT = 50;
@@ -103,4 +105,27 @@ export const allowDepositCheck = internalMutation({
 export const getNextBlock = internalMutation({
   args: { treasury: v.string(), head: v.int64() },
   handler: (ctx, { treasury, head }) => ensureDepositCursor(ctx, treasury, head),
+});
+
+// Lives here, not in celoDeposits.ts: a "use node" module may only export actions.
+export const recordDepositBatch = internalMutation({
+  args: {
+    treasury: v.string(),
+    fromBlock: v.int64(),
+    advanceToBlock: v.optional(v.int64()),
+    transfers: v.array(v.object({
+      txHash: v.string(), logIndex: v.number(), blockNumber: v.int64(), sender: v.string(), amountUnits: v.int64(),
+    })),
+  },
+  handler: async (ctx, { treasury, fromBlock, advanceToBlock, transfers }) => {
+    if (treasury !== requireTreasury()) throw new Error("The treasury changed during the deposit scan.");
+    const cursor = await findDepositCursor(ctx, treasury);
+    if (!cursor) throw new Error("The deposit cursor is missing.");
+    if (advanceToBlock !== undefined && advanceToBlock < fromBlock) throw new Error("Invalid deposit scan range.");
+    // Confirmed logs remain valid after losing the cursor race; only cursor advancement is exclusive.
+    await recordDepositTransfers(ctx, treasury, transfers);
+    if (advanceToBlock === undefined || cursor.nextBlock !== fromBlock) return cursor.nextBlock - 1n;
+    await ctx.db.patch("depositCursors", cursor._id, { nextBlock: advanceToBlock + 1n });
+    return advanceToBlock;
+  },
 });
