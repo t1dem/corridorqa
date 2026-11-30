@@ -217,7 +217,7 @@ test("a Telegram start update is linked through the watermark path", async (t) =
   assert.equal(replies.length, 1);
 });
 
-test("Telegram webhook update ids form a per-chat high-watermark", async (t) => {
+test("Telegram webhook drops a redelivered update id but accepts a lower one", async (t) => {
   configure(t);
   const db = dbFixture();
   const { actionCtx, replies } = webhookActionCtx(db);
@@ -225,24 +225,23 @@ test("Telegram webhook update ids form a per-chat high-watermark", async (t) => 
     update_id: updateId,
     message: { text: "/stop", date, chat: { id: 101, type: "private" } },
   });
-  const watermark = () => db.all("telegramWebhookUpdates")[0]?.updateId;
+  const lastSeen = () => db.all("telegramWebhookUpdates")[0]?.updateId;
 
   db.put("telegramLinks", { userId, chatId: "101" }, 1_000);
   assert.equal((await stop(100, 2)).status, 200);
   assert.equal(db.all("telegramLinks").length, 0);
-  assert.equal(watermark(), 100);
+  assert.equal(lastSeen(), 100);
   assert.equal(replies.length, 1);
 
   db.put("telegramLinks", { userId, chatId: "101" }, 10_000);
   assert.equal((await stop(100, 11)).status, 200);
-  assert.equal((await stop(99, 11)).status, 200);
   assert.equal(db.all("telegramLinks").length, 1);
-  assert.equal(watermark(), 100);
   assert.equal(replies.length, 1);
 
-  assert.equal((await stop(101, 11)).status, 200);
+  // After a quiet week Telegram may restart update ids from a random, possibly lower, value.
+  assert.equal((await stop(7, 11)).status, 200);
   assert.equal(db.all("telegramLinks").length, 0);
-  assert.equal(watermark(), 101);
+  assert.equal(lastSeen(), 7);
   assert.equal(replies.length, 2);
 });
 

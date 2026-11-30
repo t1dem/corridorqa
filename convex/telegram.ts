@@ -107,7 +107,8 @@ async function advanceWebhookUpdate(ctx: MutationCtx, chatId: string, updateId: 
   const current = await ctx.db.query("telegramWebhookUpdates")
     .withIndex("by_chat", (q) => q.eq("chatId", chatId)).unique();
   if (current) {
-    if (updateId <= current.updateId) return false;
+    // Exact match only: Telegram retries the same update_id, and after a quiet week it may start from a random lower one.
+    if (updateId === current.updateId) return false;
     await ctx.db.patch("telegramWebhookUpdates", current._id, { updateId });
   } else {
     await ctx.db.insert("telegramWebhookUpdates", { chatId, updateId });
