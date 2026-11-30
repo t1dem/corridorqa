@@ -11,6 +11,7 @@ import {
 import {
   BaseError,
   ContractFunctionZeroDataError,
+  TransactionReceiptNotFoundError,
   createPublicClient,
   decodeAbiParameters,
   encodeFunctionData,
@@ -354,16 +355,22 @@ export async function checkPayoutOnChain(params: {
   const { chain, corridor, recipient, treasury, fromBlock, buyAmountRaw, takerPaysRaw, orderDeadlineMs, knownTxHash } = params;
   try {
     if (knownTxHash) {
-      const receipt = await chain.getTransactionReceipt({ hash: knownTxHash });
-      if (receipt.transactionHash.toLowerCase() !== knownTxHash.toLowerCase() || receipt.blockNumber <= fromBlock) {
-        return { kind: "pending" };
+      const receipt = await chain.getTransactionReceipt({ hash: knownTxHash }).catch((error: unknown) => {
+        // The relay can report a hash for a dropped transaction. The finalized scan still has to rule out a fill.
+        if (error instanceof TransactionReceiptNotFoundError) return undefined;
+        throw error;
+      });
+      if (receipt) {
+        if (receipt.transactionHash.toLowerCase() !== knownTxHash.toLowerCase() || receipt.blockNumber <= fromBlock) {
+          return { kind: "pending" };
+        }
+        if (receipt.status === "success") {
+          const quote = { taker: treasury, buyAmountRaw, takerPaysRaw };
+          const verification = verifySettlementReceipt({ receipt, quote, corridor, recipient });
+          return { kind: "paid", txHash: knownTxHash, verification };
+        }
+        if (receipt.status !== "reverted") return { kind: "pending" };
       }
-      if (receipt.status === "success") {
-        const quote = { taker: treasury, buyAmountRaw, takerPaysRaw };
-        const verification = verifySettlementReceipt({ receipt, quote, corridor, recipient });
-        return { kind: "paid", txHash: knownTxHash, verification };
-      }
-      if (receipt.status !== "reverted") return { kind: "pending" };
     }
 
     if (orderDeadlineMs + ORDER_DEADLINE_SAFETY_MS > (params.now ?? Date.now())) return { kind: "pending" };

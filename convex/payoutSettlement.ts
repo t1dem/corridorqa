@@ -301,9 +301,13 @@ export const reconcile = internalAction({
       return;
     }
     if (result.kind === "unsent") {
-      await ctx.runMutation(internal.payouts.markReconciledUnsent, {
+      const marked = await ctx.runMutation(internal.payouts.markReconciledUnsent, {
         ...attempt, callsId: payout.callsId, txHash: recordedHash,
       });
+      if (!marked) {
+        // A concurrent check may have saved a relay hash and stopped before checking its receipt.
+        await ctx.scheduler.runAfter(0, internal.payoutSettlement.reconcile, { ...attempt, step: 0 });
+      }
       return;
     }
     if (result.kind === "pending") await reschedule();

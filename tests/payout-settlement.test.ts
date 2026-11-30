@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { getFunctionName, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "convex/server";
 import {
   encodeAbiParameters, encodeEventTopics, encodeFunctionData, numberToHex, parseAbiItem, parseAbiParameters,
+  TransactionReceiptNotFoundError,
   type Address, type TransactionReceipt,
 } from "viem";
 import { api, internal } from "../convex/_generated/api";
@@ -628,30 +629,58 @@ test("an expired payout can retry after a complete finalized scan, with its trea
   ]);
 });
 
-test("reconciliation waits for the finalized chain and keeps the block window bounded", async () => {
+test("reconciliation waits for the finalized chain and keeps the block window bounded", async (t) => {
   const beforeDeadline = BigInt(Math.floor(chainCheck.orderDeadlineMs / 1_000));
+  const getLogs = t.mock.fn(chainReader().getLogs);
   const finalizedBehind = await checkPayoutOnChain({
     ...chainCheck,
     chain: chainReader({
       getBlock: async () => ({ number: 200n, timestamp: beforeDeadline }),
-      getLogs: async () => assert.fail("Finality has not reached the deadline."),
+      getLogs,
     }),
   });
   assert.equal(finalizedBehind.kind, "pending");
+  assert.deepEqual(getLogs.mock.calls.map(({ arguments: args }) => args), []);
 
+  const numberedBlocks: bigint[] = [];
   const exceedsWindow = await checkPayoutOnChain({
     ...chainCheck,
     chain: chainReader({
       getBlock: async (params) => {
         if ("blockTag" in params) return { number: 1_000_000n, timestamp: BigInt(Math.floor(now / 1_000)) };
-        assert.equal(params.blockNumber, 7_300n);
+        numberedBlocks.push(params.blockNumber);
         return { number: params.blockNumber, timestamp: beforeDeadline };
       },
-      getLogs: async () => assert.fail("The bounded scan cannot cover the deadline."),
+      getLogs,
     }),
   });
   assert.equal(exceedsWindow.kind, "pending");
+  assert.deepEqual(numberedBlocks, [7_300n]);
+  assert.deepEqual(getLogs.mock.calls.map(({ arguments: args }) => args), []);
   assert.deepEqual([0, 1, 2, 3, 4].map(reconcileRetryDelay), [30_000, 120_000, 300_000, 900_000, undefined]);
+});
+
+test("a missing relay receipt allows retry only after a complete finalized scan without a matching transfer", async () => {
+  const getTransactionReceipt = async () => { throw new TransactionReceiptNotFoundError({ hash: txHash }); };
+  const params = { ...chainCheck, knownTxHash: txHash };
+  const complete = await checkPayoutOnChain({ ...params, chain: chainReader({ getTransactionReceipt }) });
+  assert.equal(complete.kind, "unsent");
+
+  const matchingTransfer = await checkPayoutOnChain({
+    ...params, chain: chainReader({
+      getTransactionReceipt,
+      getLogs: async () => [{ args: { value: BigInt(chainCheck.buyAmountRaw) } }],
+    }),
+  });
+  assert.equal(matchingTransfer.kind, "pending");
+
+  const incomplete = await checkPayoutOnChain({
+    ...params, chain: chainReader({
+      getTransactionReceipt,
+      getLogs: async () => { throw new Error("RPC unavailable"); },
+    }),
+  });
+  assert.equal(incomplete.kind, "pending");
 });
 
 test("a transfer scan cannot attribute a payment, and ambiguous evidence blocks a resend", async () => {
@@ -698,7 +727,7 @@ test("retry requires manual review when historical send metadata is incomplete",
 });
 
 test("reconciliation scans for the treasury stored before configuration changed", async (t) => {
-  const { ctx, row } = fixture({
+  const { ctx, row, jobs } = fixture({
     ...sendDetails, status: "failed", sendStartedAt: now - 240_000, textileOrderDeadlineMs: chainCheck.orderDeadlineMs,
   });
   const previousTreasury = process.env.ALTANA_WALLET_ADDRESS;
@@ -731,6 +760,33 @@ test("reconciliation scans for the treasury stored before configuration changed"
   await callHandler(internal.payoutSettlement.reconcile, reconcile, actionCtx, attempt);
   assert.deepEqual(requests, ["eth_getBlockByNumber", "eth_getLogs"]);
   assert.equal(row.sendStartedAt, undefined);
+  assert.equal(jobs.length, 0);
+});
+
+test("reconciliation schedules a fresh check if a concurrent run records the hash at the last step", async (t) => {
+  const callsId = "bundle";
+  const { ctx, row, jobs } = fixture({
+    ...sendDetails, status: "failed", callsId, sendStartedAt: now - 240_000,
+    textileOrderDeadlineMs: chainCheck.orderDeadlineMs,
+  });
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    const { method, id } = await new Request(url, init).json();
+    const result = method === "wallet_getCallsStatus" ? { status: 100 } :
+      method === "eth_getBlockByNumber" ? { number: "0xc8", timestamp: numberToHex(Math.floor(now / 1_000)) } : [];
+    return Response.json({ jsonrpc: "2.0", id, result });
+  });
+  const actionCtx = {
+    runQuery: () => callHandler(internal.payouts.getForReconciliation, getForReconciliation, ctx, attempt),
+    runMutation: async (ref: Parameters<typeof getFunctionName>[0], args: FunctionArgs<typeof internal.payouts.markReconciledUnsent>) => {
+      assert.equal(getFunctionName(ref), "payouts:markReconciledUnsent");
+      await callHandler(internal.payouts.recordRelayResult, recordRelayResult, ctx, { ...attempt, callsId, txHash });
+      return callHandler(internal.payouts.markReconciledUnsent, markReconciledUnsent, ctx, args);
+    },
+    scheduler: ctx.scheduler,
+  } as unknown as ActionCtx;
+  await callHandler(internal.payoutSettlement.reconcile, reconcile, actionCtx, { ...attempt, step: 4 });
+  assert.equal(row.txHash, txHash);
+  assert.deepEqual(jobs, [{ delay: 0, name: "payoutSettlement:reconcile", args: { ...attempt, step: 0 } }]);
 });
 
 test("a quote that expires before execute clears the marker only before a relay response", async (t) => {
