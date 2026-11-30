@@ -95,7 +95,7 @@ export interface Earnings {
   allTimeUsd: number;
   /** Approved or waiting for the client, not paid yet. */
   pendingUsd: number;
-  /** What paid payouts actually delivered in local money, so the totals match the rows under them. */
+  /** Amount actually delivered in this corridor's currency. */
   weekLocal: number;
   allTimeLocal: number;
 }
@@ -160,17 +160,17 @@ export function useTesterProfile(): TesterProfile | null | undefined {
 
 export function useEarnings(): Earnings | undefined {
   const backend = useTesterBackend();
-  const served = backend.useEarnings();
   const preview = backend.mode === "preview";
   const work = backend.useMyWork();
   const me = backend.useMe();
-  // The preview store has no earnings query, so it adds up its own payouts (week by when the video was sent).
-  // Local totals always add up the stored payout amounts, never USD at today's rate.
+  const workCorridor = work?.submissions.find((entry) => entry.task)?.task?.corridor;
+  const fallbackCorridor = !preview && me && !me.countryCode && work ? workCorridor ?? "wBRL" : undefined;
+  const served = backend.useEarnings(fallbackCorridor);
+  // The preview store has no earnings query, so it adds up its own payouts.
   return useMemo(() => {
-    if (!work) return undefined;
-    if (served === undefined && (!preview || me === undefined)) return undefined;
-    if (served === null && me === undefined) return undefined;
-    const corridor = served?.corridor ?? work.submissions.find((entry) => entry.task)?.task?.corridor
+    if (!preview) return served ?? undefined;
+    if (!work || me === undefined) return undefined;
+    const corridor = workCorridor
       ?? Object.values(CORRIDOR_TOKENS).find((token) => token.countryCode === me?.countryCode)?.symbol ?? "wBRL";
     const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
     const earnings: Earnings = { corridor, weekUsd: 0, allTimeUsd: 0, pendingUsd: 0, weekLocal: 0, allTimeLocal: 0 };
@@ -190,8 +190,8 @@ export function useEarnings(): Earnings | undefined {
         earnings.pendingUsd += submission.task?.rewardUsdt ?? 0;
       }
     }
-    return served ? { ...served, weekLocal: earnings.weekLocal, allTimeLocal: earnings.allTimeLocal } : earnings;
-  }, [served, preview, work, me]);
+    return earnings;
+  }, [served, preview, work, me, workCorridor]);
 }
 
 /** Matches for the open tasks the feed shows: the backend's, or the same rule run here on the preview seed. */

@@ -4,7 +4,8 @@ import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 import type { QueryCtx } from "../convex/_generated/server";
-import { getPublicTaskById, listMyWork } from "../convex/tester";
+import { WEEK_MS } from "../convex/lib/policy";
+import { getEarnings, getPublicTaskById, listMyWork } from "../convex/tester";
 
 const now = Date.now();
 const testerId = "tester" as Id<"users">;
@@ -26,7 +27,8 @@ function fixture(t: TestContext) {
   });
   const rows = new Map<string, Row[]>();
   const put = (table: string, row: Row) => rows.set(table, [...(rows.get(table) ?? []), row]);
-  put("users", { _id: testerId, _creationTime: now, tokenIdentifier: "tester-token" });
+  const tester = { _id: testerId, _creationTime: now, tokenIdentifier: "tester-token", countryCode: "BR" };
+  put("users", tester);
   put("users", { _id: otherTesterId, _creationTime: now, tokenIdentifier: "other-token" });
   put("tasks", {
     _id: taskId, _creationTime: now, ownerId, title: "Check checkout", targetUrl: "https://example.test/",
@@ -62,6 +64,7 @@ function fixture(t: TestContext) {
         first: async () => matches()[0] ?? null,
         unique: async () => matches()[0] ?? null,
         collect: async () => matches(),
+        async *[Symbol.asyncIterator]() { yield* matches(); },
       };
       return query;
     },
@@ -71,7 +74,7 @@ function fixture(t: TestContext) {
     auth: { getUserIdentity: async () => ({ issuer: "https://securetoken.google.com/tester-a", tokenIdentifier: "tester-token" }) },
     storage: { getUrl: async (id: Id<"_storage">) => `https://storage.example/${id}` },
   } as unknown as QueryCtx;
-  return { ctx, put, submission };
+  return { ctx, put, submission, tester };
 }
 
 function callGetPublicTaskById(
@@ -105,14 +108,33 @@ test("the tester task detail can load one exact own submission and keeps task-on
   assert.equal(wrongTask?.submission, null);
 });
 
-test("work history is capped at the most recent fifty submissions", async (t) => {
-  const { ctx, put, submission } = fixture(t);
+test("work history shows the latest fifty submissions while earnings include older payouts", async (t) => {
+  const { ctx, put, submission, tester } = fixture(t);
+  type Earnings = FunctionReturnType<typeof api.tester.getEarnings>;
+  const earnings = (getEarnings as unknown as {
+    _handler(context: QueryCtx, args: FunctionArgs<typeof api.tester.getEarnings>): Promise<Earnings>;
+  })._handler;
+  const payouts: Row[] = [];
   for (let index = 0; index < 60; index++) {
     const id = `bulk-${index}` as Id<"submissions">;
     put("submissions", submission(id, testerId, now + index));
+    const updatedAt = index === 0 ? now - WEEK_MS - 60_000 : now;
+    const payout = {
+      _id: `payout-${index}`, _creationTime: updatedAt, submissionId: id, status: "paid", rewardUsdt: 1,
+      corridor: index === 1 ? "cNGN" : "wBRL", fxRate: 5, localAmount: index < 2 ? 10 : undefined, updatedAt,
+    };
+    payouts.push(payout);
+    put("payouts", payout);
   }
   const work = await callListMyWork(ctx);
   assert.equal(work.submissions.length, 50);
   assert.equal(work.submissions[0]?._id, "bulk-59");
   assert.ok(!work.submissions.some((entry) => ["bulk-0", "bulk-9", olderId].includes(entry._id as string)));
+
+  const expected = { corridor: "wBRL", weekUsd: 59, allTimeUsd: 60, pendingUsd: 2, weekLocal: 290, allTimeLocal: 300 };
+  assert.deepEqual(await earnings(ctx, {}), expected);
+
+  Object.assign(tester, { testerStats: { videosSent: 62, videosApproved: 0, totalEarnedUnits: 60_000_000, pendingUnits: 2_000_000 } });
+  for (const payout of payouts) payout.testerId = testerId;
+  assert.deepEqual(await earnings(ctx, {}), expected);
 });

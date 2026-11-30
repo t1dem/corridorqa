@@ -7,7 +7,7 @@ import { internalMutation, internalQuery, mutation, query, type MutationCtx } fr
 import { requireOwnedTask, requireUser } from "./lib/auth";
 import { finishTaskReserve, reserveTaskReward, tryReserveTaskReward } from "./lib/ledger";
 import {
-  checkTaskPolicy, committedPayoutUnits, findWalletPolicy, fitsWeeklyCap, requireWalletPolicy, taskPolicyViolation,
+  checkTaskPolicy, committedPayoutUnits, findWalletPolicy, fitsWeeklyCap, requireWalletPolicy, taskPolicyViolation, WEEK_MS,
 } from "./lib/policy";
 import { scheduleTelegram, telegramReason } from "./lib/telegram";
 import { changeTesterStats } from "./lib/testerStats";
@@ -70,10 +70,17 @@ export const listMine = query({
 export const listPaidProofs = query({
   args: {},
   handler: async (ctx) => {
-    const payouts = await ctx.db.query("payouts")
+    const recent = await ctx.db.query("payouts")
       .withIndex("by_status_updatedAt", (q) => q.eq("status", "paid"))
       .order("desc")
       .take(50);
+    // The public proof page also sums these rows for its seven-day total.
+    const weekAgo = Date.now() - WEEK_MS;
+    const payouts = recent.length === 50 && recent[49].updatedAt >= weekAgo
+      ? await ctx.db.query("payouts").withIndex("by_status_updatedAt", (q) =>
+        q.eq("status", "paid").gte("updatedAt", weekAgo),
+      ).order("desc").collect()
+      : recent;
     return payouts.flatMap(({ txHash, corridor, rewardUsdt, spentUsdt, relayFeeUsdt, localAmount, attributionTagVerified, updatedAt }) =>
       txHash ? [{ txHash, corridor, rewardUsdt, spentUsdt, relayFeeUsdt, localAmount, attributionTagVerified, settledAt: updatedAt }] : [],
     );

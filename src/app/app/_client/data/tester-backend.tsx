@@ -5,6 +5,7 @@ import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ConvexError } from "convex/values";
 import { useAuth } from "@/components/providers/AppProviders";
+import type { CorridorSymbol } from "@/lib/celo-config";
 import { LAST_SEEN_INTERVAL_MS } from "@/lib/tester-product";
 import type { TaskMatch, TaskMeta, TesterProfile, Earnings } from "./product";
 import type { NetworkStatus } from "@/lib/network-telemetry";
@@ -49,7 +50,7 @@ interface TesterProductBackend {
   useTaskMetas(countryCode?: CountryCode): Record<string, TaskMeta> | undefined;
   useTaskMatches(countryCode?: CountryCode): Record<string, TaskMatch> | undefined;
   useTesterProfile(): TesterProfile | null | undefined;
-  useEarnings(): Omit<Earnings, "weekLocal" | "allTimeLocal"> | null | undefined;
+  useEarnings(fallbackCorridor?: CorridorSymbol): Earnings | null | undefined;
   updateTesterProfile(args: UpdateTesterProfileArgs): Promise<void>;
 }
 
@@ -163,7 +164,7 @@ const liveQueries = {
     )), [tasks]);
   },
   useTesterProfile: () => useQuery(api.tester.getProfile),
-  useEarnings: () => useQuery(api.tester.getEarnings),
+  useEarnings: (fallbackCorridor?: CorridorSymbol) => useQuery(api.tester.getEarnings, { fallbackCorridor }),
   // A malformed id in the URL makes Convex throw; the segment's error.tsx catches it.
   useTaskById: (taskId: string, submissionId?: string) => useQuery(api.tester.getPublicTaskById, {
     taskId: taskId as Id<"tasks">, submissionId: submissionId as Id<"submissions"> | undefined,

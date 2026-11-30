@@ -15,7 +15,7 @@ import { findTelegramLink } from "./lib/telegram";
 import {
   readTesterEarnings, readTesterStats, recomputeStats, reputationFromStats, TESTER_WORK_HISTORY_LIMIT,
 } from "./lib/testerStats";
-import { countryCodeValidator, testerSetupFields } from "./lib/validators";
+import { corridorValidator, countryCodeValidator, testerSetupFields } from "./lib/validators";
 
 function publicTask(task: Doc<"tasks">) {
   return {
@@ -314,17 +314,20 @@ export const updateProfile = mutation({
 });
 
 export const getEarnings = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { fallbackCorridor: v.optional(corridorValidator) },
+  handler: async (ctx, { fallbackCorridor }) => {
     const tester = await getCurrentUser(ctx);
-    const corridor = Object.values(CORRIDOR_TOKENS).find((token) => token.countryCode === tester?.countryCode)?.symbol;
-    if (!tester || !corridor) return null;
-    const { stats, weekUnits } = await readTesterEarnings(ctx, tester);
+    if (!tester) return null;
+    const corridor = Object.values(CORRIDOR_TOKENS).find((token) => token.countryCode === tester.countryCode)?.symbol
+      ?? fallbackCorridor;
+    if (!corridor) return null;
+    const { stats, weekUnits, local } = await readTesterEarnings(ctx, tester, Date.now(), corridor);
     return {
       corridor,
       weekUsd: unitsToUsdt(weekUnits),
       allTimeUsd: unitsToUsdt(stats.totalEarnedUnits),
       pendingUsd: unitsToUsdt(stats.pendingUnits),
+      ...local,
     };
   },
 });

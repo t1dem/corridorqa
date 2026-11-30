@@ -1,3 +1,4 @@
+import type { CorridorSymbol } from "../../src/lib/celo-config";
 import { rewardToUnits, unitsToUsdt } from "../../src/lib/ledger-money";
 import { testerLevel } from "../../src/lib/tester-product";
 import type { Doc } from "../_generated/dataModel";
@@ -24,8 +25,18 @@ export function canBeReviewed(verdict: Doc<"submissions">["verdictStatus"]) {
   return verdict === "approved" || verdict === "needs_review" || verdict === "pending";
 }
 
-async function scanTesterHistory(ctx: QueryCtx, tester: Doc<"users">, now: number) {
+function addLocalPayout(
+  local: { weekLocal: number; allTimeLocal: number }, payout: Doc<"payouts">, inWeek: boolean, corridor?: CorridorSymbol,
+) {
+  if (payout.corridor !== corridor) return;
+  const amount = payout.localAmount ?? payout.rewardUsdt * (payout.fxRate ?? 0);
+  local.allTimeLocal += amount;
+  if (inWeek) local.weekLocal += amount;
+}
+
+async function scanTesterHistory(ctx: QueryCtx, tester: Doc<"users">, now: number, corridor?: CorridorSymbol) {
   const stats = { ...EMPTY_TESTER_STATS };
+  const local = { weekLocal: 0, allTimeLocal: 0 };
   const unindexedPayouts: Doc<"payouts">["_id"][] = [];
   let weekUnits = 0;
   const submissions = ctx.db.query("submissions").withIndex("by_tester_task", (q) => q.eq("testerId", tester._id));
@@ -41,14 +52,16 @@ async function scanTesterHistory(ctx: QueryCtx, tester: Doc<"users">, now: numbe
     }
     if (payout?.status === "paid") {
       const amount = rewardToUnits(payout.rewardUsdt);
+      const inWeek = payout.updatedAt >= now - WEEK_MS;
       stats.totalEarnedUnits += amount;
-      if (payout.updatedAt >= now - WEEK_MS) weekUnits += amount;
+      if (inWeek) weekUnits += amount;
+      addLocalPayout(local, payout, inWeek, corridor);
     } else if (submission.reviewDecision === "approved" || canBeReviewed(submission.verdictStatus)) {
       const task = await ctx.db.get("tasks", submission.taskId);
       if (task) stats.pendingUnits += rewardToUnits(task.rewardUsdt);
     }
   }
-  return { stats, weekUnits, unindexedPayouts };
+  return { stats, weekUnits, local, unindexedPayouts };
 }
 
 export async function readTesterStats(ctx: QueryCtx, tester: Doc<"users">) {
@@ -86,12 +99,19 @@ export async function changeTesterStats(ctx: MutationCtx, testerId: Doc<"users">
   } });
 }
 
-export async function readTesterEarnings(ctx: QueryCtx, tester: Doc<"users">, now = Date.now()) {
-  if (!tester.testerStats) return scanTesterHistory(ctx, tester, now);
-  const paidThisWeek = ctx.db.query("payouts").withIndex("by_tester_status_updatedAt", (q) =>
-    q.eq("testerId", tester._id).eq("status", "paid").gte("updatedAt", now - WEEK_MS),
-  );
+export async function readTesterEarnings(ctx: QueryCtx, tester: Doc<"users">, now = Date.now(), corridor?: CorridorSymbol) {
+  if (!tester.testerStats) return scanTesterHistory(ctx, tester, now, corridor);
+  const weekAgo = now - WEEK_MS;
+  const paidPayouts = ctx.db.query("payouts").withIndex("by_tester_status_updatedAt", (q) => {
+    const paid = q.eq("testerId", tester._id).eq("status", "paid");
+    return corridor ? paid : paid.gte("updatedAt", weekAgo);
+  });
+  const local = { weekLocal: 0, allTimeLocal: 0 };
   let weekUnits = 0;
-  for await (const payout of paidThisWeek) weekUnits += rewardToUnits(payout.rewardUsdt);
-  return { stats: tester.testerStats, weekUnits };
+  for await (const payout of paidPayouts) {
+    const inWeek = payout.updatedAt >= weekAgo;
+    if (inWeek) weekUnits += rewardToUnits(payout.rewardUsdt);
+    addLocalPayout(local, payout, inWeek, corridor);
+  }
+  return { stats: tester.testerStats, weekUnits, local };
 }

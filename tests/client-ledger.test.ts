@@ -1056,7 +1056,9 @@ test("reputation, earnings, and the owner card stay in sync with reviews and pai
       level: n === 4 ? "trusted" : "new",
     });
   }
-  assert.deepEqual(await earnings(), { corridor: "wBRL", weekUsd: 6, allTimeUsd: 6, pendingUsd: 0 });
+  assert.deepEqual(await earnings(), {
+    corridor: "wBRL", weekUsd: 6, allTimeUsd: 6, pendingUsd: 0, weekLocal: 28, allTimeLocal: 28,
+  });
   const reports = await f.call(api.tasks.listCheckReports, listCheckReports, {});
   assert.equal(reports.length, 5);
   assert.deepEqual(reports.find(({ submissionId }) => submissionId === approvals[0])?.tester, {
@@ -1065,7 +1067,9 @@ test("reputation, earnings, and the owner card stay in sync with reviews and pai
   await f.patch("users", other, { testerStats: undefined });
   const [legacyPayout] = f.all("payouts");
   await f.patch("payouts", legacyPayout._id, { testerId: undefined });
-  assert.deepEqual(await earnings(), { corridor: "wBRL", weekUsd: 6, allTimeUsd: 6, pendingUsd: 0 });
+  assert.deepEqual(await earnings(), {
+    corridor: "wBRL", weekUsd: 6, allTimeUsd: 6, pendingUsd: 0, weekLocal: 28, allTimeLocal: 28,
+  });
   const stats = await f.call(internal.users.recomputeTesterStats, recomputeTesterStats, { testerId: other });
   assert.deepEqual(stats, { videosSent: 5, videosApproved: 4, totalEarnedUnits: 6_000_000, pendingUnits: 0 });
   assert.ok(f.all("payouts").every(({ testerId }) => testerId === other));

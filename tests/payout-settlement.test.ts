@@ -118,7 +118,12 @@ function fixture(initial: Partial<Doc<"payouts">> = {}) {
           apply(range);
           return {
             collect: async () => matching,
-            order: () => ({ take: async (limit: number) => matching.slice(0, limit) }),
+            order: (direction: "asc" | "desc") => {
+              const ordered = [...matching].sort((a, b) =>
+                direction === "desc" ? b.updatedAt - a.updatedAt : a.updatedAt - b.updatedAt,
+              );
+              return { take: async (limit: number) => ordered.slice(0, limit), collect: async () => ordered };
+            },
           };
         },
       }),
@@ -398,6 +403,18 @@ test("only one invocation claims an attempt and crosses the send boundary", asyn
     txHash, corridor: "wBRL", rewardUsdt: 1.5, spentUsdt: 1.5, relayFeeUsdt: 0.2, localAmount: 7.5,
     attributionTagVerified: true, settledAt: row.updatedAt,
   });
+});
+
+test("public payout proofs include all settlements in the last week even beyond the recent 50", async () => {
+  const { ctx, row, payouts } = fixture({ status: "paid", txHash, updatedAt: now - WEEK_MS - 60_000 });
+  for (let index = 0; index < 51; index++) {
+    payouts.push({ ...row, txHash: numberToHex(index + 1, { size: 32 }), updatedAt: now - index });
+  }
+
+  const proofs = await callHandler(api.payouts.listPaidProofs, listPaidProofs, ctx, {});
+  assert.equal(proofs.length, 51);
+  assert.equal(proofs[0]?.settledAt, now);
+  assert.equal(proofs.at(-1)?.settledAt, now - 50);
 });
 
 test("a missing treasury configuration fails before send and the owner can retry", async (t) => {
