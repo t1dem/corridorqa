@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { CorridorSymbol } from "@/lib/celo-config";
+import { rewardToUnits, unitsToUsdt } from "@/lib/ledger-money";
 import { useBackend, type Me, type Policy } from "../data/backend";
 import { CORRIDORS, marketFor } from "../data/format";
 import { useCorridorRates } from "../data/live-data";
@@ -80,11 +81,13 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
   const market = marketFor(corridor);
   const requirements: TaskRequirements = { ...(os !== "any" && { os }), ...(methods.length && { paymentMethods: methods }) };
   const matching = useMatchingTesters(market.code, requirements);
-  const leftThisWeek = Math.max(0, policy.weeklyCapUsdt - policy.spentThisWeekUsdt);
+  const rewardUnits = rewardToUnits(reward);
+  const leftThisWeekUnits = Math.max(0, rewardToUnits(policy.weeklyCapUsdt) - rewardToUnits(policy.spentThisWeekUsdt));
+  const leftThisWeek = unitsToUsdt(leftThisWeekUnits);
   const filled = steps.map((step) => step.trim()).filter(Boolean);
   const meta: Omit<TaskMeta, "taskId"> = { kind, estMinutes: Number(minutes) as EstMinutes, requirements };
   const blocked = policy.paused ? "paused" : balance === undefined ? "loading"
-    : balance.availableUsdt < reward ? "balance" : reward > leftThisWeek ? "week" : null;
+    : rewardToUnits(balance.availableUsdt) < rewardUnits ? "balance" : rewardUnits > leftThisWeekUnits ? "week" : null;
 
   function pickCountry(next: CorridorSymbol) {
     setCorridor(next);
