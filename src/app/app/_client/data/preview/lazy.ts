@@ -27,3 +27,17 @@ export function usePreviewBackendProvider(enabled: boolean) {
 export function usePreviewTesterProvider(enabled: boolean) {
   return usePreviewModule(enabled)?.PreviewTesterProvider ?? null;
 }
+
+/** For a fresh demo with nothing saved: loads the preview store (seeded) and reports whether it owns this link. */
+export function usePreviewSeedLink(enabled: boolean, linkSecret: string) {
+  const [found, setFound] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    void import("./store").then(({ getStore }) => {
+      if (active) setFound(getStore().get().tasks.some((task) => task.linkSecret === linkSecret));
+    });
+    return () => { active = false; };
+  }, [enabled, linkSecret]);
+  return enabled ? found : null;
+}

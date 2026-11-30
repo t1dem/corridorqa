@@ -253,15 +253,23 @@ function AuthenticatedConvex({ children, deploymentUrl }: { children: ReactNode;
   );
 }
 
-function ConvexSession({ children }: { children: ReactNode }) {
+function ConvexSession({ children, alwaysLive }: { children: ReactNode; alwaysLive?: boolean }) {
   const { firebaseUser, sessionVersion } = useAuthSession();
   const { preview } = usePreviewMode();
-  if (!convex || preview !== false) return children;
+  if (!convex || (preview !== false && !alwaysLive)) return children;
   if (firebaseUser) {
     // Every signed-in session has its own subscriptions and cached query results.
     return <AuthenticatedConvex key={sessionVersion} deploymentUrl={convex.url}>{children}</AuthenticatedConvex>;
   }
   return <ConvexProviderWithAuth client={convex} useAuth={useFirebaseConvexAuth}>{children}</ConvexProviderWithAuth>;
+}
+
+/**
+ * A live Convex session inside preview mode, for a real /t link opened while the demo is on.
+ * Mount it only once the page knows the task is live, so demo use never initializes a live user row.
+ */
+export function LiveConvexSession({ children }: { children: ReactNode }) {
+  return <ConvexSession alwaysLive>{children}</ConvexSession>;
 }
 
 export function AppProviders({ children }: { children: ReactNode }) {

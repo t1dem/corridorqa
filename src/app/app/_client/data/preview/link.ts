@@ -9,10 +9,12 @@ export function registerPreviewLinkSource(source: PreviewLinkSource) {
   previewLinkSource = source;
 }
 
-function storedHasLink(linkSecret: string) {
+/** null: nothing is saved yet, so only the sample workspace (see usePreviewSeedLink) can answer. */
+function storedHasLink(linkSecret: string): boolean | null {
   try {
     const parsed: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "null");
-    if (typeof parsed !== "object" || parsed === null || !("tasks" in parsed) || !Array.isArray(parsed.tasks)) return false;
+    if (parsed === null) return null;
+    if (typeof parsed !== "object" || !("tasks" in parsed) || !Array.isArray(parsed.tasks)) return false;
     return parsed.tasks.some((task) => typeof task === "object" && task !== null &&
       "linkSecret" in task && task.linkSecret === linkSecret);
   } catch {
@@ -21,6 +23,6 @@ function storedHasLink(linkSecret: string) {
 }
 
 /* Kept free of the preview seed so a real /t link does not download the sample workspace. */
-export function previewHasLinkSecret(linkSecret: string) {
+export function previewHasLinkSecret(linkSecret: string): boolean | null {
   return previewLinkSource?.().includes(linkSecret) ?? storedHasLink(linkSecret);
 }

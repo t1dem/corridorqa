@@ -107,12 +107,12 @@ test("a writing tab applies its change to the newer shared state", () => {
   assert.equal(secondTab.get()._revision, 2);
 });
 
-test("preview link lookup only matches links persisted in the preview store", () => {
+test("preview link lookup is unknown before the first save, then matches saved links", () => {
   installStorage();
   const store = createStore();
   const linkSecret = store.get().tasks[0].linkSecret;
 
-  assert.equal(previewHasLinkSecret(linkSecret), false);
+  assert.equal(previewHasLinkSecret(linkSecret), null);
   store.set((current) => current);
   assert.equal(previewHasLinkSecret(linkSecret), true);
   assert.equal(previewHasLinkSecret("a-real-link-secret"), false);
