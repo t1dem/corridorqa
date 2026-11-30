@@ -313,11 +313,11 @@ function Limits({ policy }: { policy: Policy }) {
         <span className={css.limitsNow}>{summary}</span>
       </summary>
       <div className={css.limitsBody}>
-        <SettingRow label="Most per check" htmlFor="limit-task" status={perCheck.status} hint="Your wallet allows up to $2.00.">
+        <SettingRow label="Most per check" htmlFor="limit-task" status={perCheck.status} hint="Your wallet allows up to $2.00. Use at most six decimal places.">
           <MoneyInput id="limit-task" min={1} max={2} step={0.1} value={policy.maxPerTaskUsdt}
             onChange={(value) => void perCheck.save({ maxPerTaskUsdt: Math.round(value * 10) / 10 })} />
         </SettingRow>
-        <SettingRow label="Most per week" htmlFor="limit-week" status={perWeek.status} hint="Your wallet allows up to $10.00.">
+        <SettingRow label="Most per week" htmlFor="limit-week" status={perWeek.status} hint="Your wallet allows up to $10.00. Use at most six decimal places.">
           <MoneyInput id="limit-week" min={1} max={10} step={0.5} value={policy.weeklyCapUsdt}
             onChange={(value) => void perWeek.save({ weeklyCapUsdt: value })} />
         </SettingRow>
@@ -363,7 +363,8 @@ function MoneyInput({ id, min, max, step, value, onChange }: {
   useEffect(() => setDraft(String(value)), [value]);
   const commit = () => {
     const number = Number(draft);
-    const next = Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : value;
+    const rounded = Math.round(number * 1e6) / 1e6;
+    const next = Number.isFinite(number) ? Math.min(max, Math.max(min, rounded)) : value;
     setDraft(String(next));
     if (next !== value) onChange(next);
   };
