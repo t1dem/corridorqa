@@ -189,32 +189,40 @@ test("a replayed Telegram stop cannot unlink a newer connection", async (t) => {
   assert.equal(db.all("telegramLinks").length, 0);
   assert.equal(replies.length, 1);
 
-  db.put("telegramLinks", { userId, chatId: "101" }, 30_000);
+  db.put("telegramLinks", { userId, chatId: "101" }, 30_800);
   assert.equal((await stop(29)).status, 200);
   assert.equal(db.all("telegramLinks").length, 1);
   assert.equal(replies.length, 1);
 
-  assert.equal((await stop(31)).status, 200);
+  assert.equal((await stop(30)).status, 200);
   assert.equal(db.all("telegramLinks").length, 0);
   assert.equal(replies.length, 2);
 });
 
-test("a Telegram start update is linked through the watermark path", async (t) => {
+test("Telegram orders start and stop updates sent in the same second", async (t) => {
   configure(t);
   const db = dbFixture();
   const { actionCtx, replies } = webhookActionCtx(db);
   const code = "a".repeat(64);
   db.put("telegramLinkCodes", { userId, codeHash: await hashAccessToken(code), expiresAt: Date.now() + 60_000 });
 
-  const response = await telegramWebhook(actionCtx, {
-    update_id: 50,
-    message: { text: `/start ${code}`, chat: { id: 101, type: "private" } },
+  const update = (updateId: number, text: string) => telegramWebhook(actionCtx, {
+    update_id: updateId,
+    message: { text, date: 1, chat: { id: 101, type: "private" } },
   });
 
-  assert.equal(response.status, 200);
+  assert.equal((await update(50, `/start ${code}`)).status, 200);
   assert.equal(db.all("telegramLinks").length, 1);
   assert.equal(db.all("telegramWebhookUpdates")[0]?.updateId, 50);
   assert.equal(replies.length, 1);
+
+  assert.equal((await update(49, "/stop")).status, 200);
+  assert.equal(db.all("telegramLinks").length, 1);
+  assert.equal(replies.length, 1);
+
+  assert.equal((await update(51, "/stop")).status, 200);
+  assert.equal(db.all("telegramLinks").length, 0);
+  assert.equal(replies.length, 2);
 });
 
 test("Telegram webhook drops a redelivered update id but accepts a lower one", async (t) => {

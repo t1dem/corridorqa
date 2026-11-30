@@ -77,7 +77,7 @@ export const setPreferences = mutation({
   },
 });
 
-async function linkChat(ctx: MutationCtx, chatId: string, code: string) {
+async function linkChat(ctx: MutationCtx, chatId: string, code: string, startUpdateId?: number) {
   const codeHash = await hashAccessToken(code);
   const pending = await ctx.db.query("telegramLinkCodes")
     .withIndex("by_codeHash", (q) => q.eq("codeHash", codeHash)).unique();
@@ -90,15 +90,18 @@ async function linkChat(ctx: MutationCtx, chatId: string, code: string) {
   // A fresh link ID lets the sender distinguish this connection from an older in-flight delivery.
   await ctx.db.delete("telegramLinkCodes", pending._id);
   if (previous) await ctx.db.delete("telegramLinks", previous._id);
-  const linkId = await ctx.db.insert("telegramLinks", { userId: pending.userId, chatId });
+  const linkId = await ctx.db.insert("telegramLinks", { userId: pending.userId, chatId, startUpdateId });
   return { text: "Telegram is linked to your CorridorQA account.", linkId };
 }
 
-async function unlinkChat(ctx: MutationCtx, chatId: string, messageDate: number | undefined) {
+async function unlinkChat(ctx: MutationCtx, chatId: string, messageDate: number | undefined, updateId?: number) {
   const link = await findChat(ctx, chatId);
   if (!link) return false;
-  // A replayed /stop must not delete a connection created after that command was sent.
-  if (messageDate !== undefined && messageDate <= link._creationTime) return false;
+  // Telegram timestamps have one-second resolution, so use update IDs to order commands within that second.
+  const linkSecond = Math.floor(link._creationTime / 1_000) * 1_000;
+  if (messageDate !== undefined && messageDate < linkSecond) return false;
+  if (messageDate === linkSecond && updateId !== undefined && link.startUpdateId !== undefined &&
+      updateId <= link.startUpdateId) return false;
   await unlinkUser(ctx, link.userId);
   return true;
 }
@@ -131,8 +134,8 @@ export const handleWebhookUpdate = internalMutation({
   handler: async (ctx, { chatId, text, updateId, messageDate }) => {
     if (!await advanceWebhookUpdate(ctx, chatId, updateId)) return null;
     const start = /^\/start[ \t]+([a-f0-9]{64})$/.exec(text);
-    if (start) return { start: await linkChat(ctx, chatId, start[1]) };
-    if (text === "/stop") return { stop: await unlinkChat(ctx, chatId, messageDate) };
+    if (start) return { start: await linkChat(ctx, chatId, start[1], updateId) };
+    if (text === "/stop") return { stop: await unlinkChat(ctx, chatId, messageDate, updateId) };
     return { other: true as const };
   },
 });
