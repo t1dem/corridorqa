@@ -4,7 +4,7 @@ import { isAddress } from "viem";
 import type { Doc, Id } from "../../../../../../convex/_generated/dataModel";
 import { validateEvmAddress } from "../../../../../../convex/lib/auth";
 import { TESTER_WORK_HISTORY_LIMIT } from "../../../../../../convex/lib/testerStats";
-import { taskPolicyViolation, WEEK_MS } from "../../../../../../convex/lib/policy";
+import { startOfUtcWeekMs, taskPolicyViolation } from "../../../../../../convex/lib/policy";
 import { buildRipioOffRampUrl } from "@/lib/celo-config";
 import { HOLD_LIMIT, LEVELS, supportsPaymentMethods, taskMismatch } from "@/lib/tester-product";
 import { PREVIEW_PRODUCT } from "./product-seed";
@@ -37,7 +37,8 @@ function publicTask(task: Doc<"tasks">) {
 }
 
 function taskDetails(state: PreviewState, task: Doc<"tasks">) {
-  return { ...publicTask(task), visibility: task.visibility, status: task.status, ownerPaused: state.policy.paused };
+  const ownerPaused = task.ownerId === state.me._id && state.policy.paused;
+  return { ...publicTask(task), visibility: task.visibility, status: task.status, ownerPaused };
 }
 
 function workTaskDetails(task: Doc<"tasks">) {
@@ -131,9 +132,9 @@ export function createPreviewTesterBackend(store: Store): ActiveTesterBackend {
       const state = useSnapshot(store);
       return useMemo(() => {
         const now = Date.now();
-        if (state.policy.paused) return [];
         return state.tasks
           .filter((task) => task.visibility === "public" && task.status === "open" && task.expiresAt > now
+            && !(task.ownerId === state.me._id && state.policy.paused)
             && (!filterCountryCode || task.targetCountryCode === filterCountryCode))
           .sort((a, b) => b.createdAt - a.createdAt)
           .map((task) => {
@@ -208,7 +209,7 @@ export function createPreviewTesterBackend(store: Store): ActiveTesterBackend {
       if (!task || (task.visibility === "link_only" && task.linkSecret !== linkSecret)) {
         throw new ConvexError("Task not found.");
       }
-      if (state.policy.paused) throw new ConvexError("Spending is paused for this task.");
+      if (task.ownerId === state.me._id && state.policy.paused) throw new ConvexError("Spending is paused for this task.");
       const now = Date.now();
       if (task.expiresAt <= now) throw new ConvexError("This task has expired.");
       if (task.status !== "open") throw new ConvexError("This task is unavailable.");
@@ -216,7 +217,9 @@ export function createPreviewTesterBackend(store: Store): ActiveTesterBackend {
       const level = PREVIEW_PRODUCT.testerProfile.reputation.level;
       const reason = taskMismatch(publicTask(task), profile, level, previewNetwork.countryCode);
       if (reason) throw new ConvexError(reason);
-      const holds = state.claims.filter((claim) => claim.testerId === state.me._id && claim.status === "held");
+      const holds = state.claims.filter((claim) =>
+        claim.testerId === state.me._id && claim.status === "held" && claim.expiresAt > now,
+      );
       if (holds.length >= LEVELS[level].maxHolds) throw new ConvexError(HOLD_LIMIT);
 
       const claimId = `demo_claim_${crypto.randomUUID()}` as Id<"claims">;
@@ -227,7 +230,7 @@ export function createPreviewTesterBackend(store: Store): ActiveTesterBackend {
         testerId: state.me._id,
         nonce: claimCode(),
         status: "held",
-        expiresAt: now + CLAIM_MS,
+        expiresAt: Math.min(now + CLAIM_MS, task.expiresAt),
         createdAt: now,
       };
       store.set((current) => ({
@@ -302,7 +305,7 @@ export function createPreviewTesterBackend(store: Store): ActiveTesterBackend {
       const rejected = verdictStatus === "rejected_fraud" || verdictStatus === "rejected_injection";
       const taskStatus: Doc<"tasks">["status"] = rejected ? (task.expiresAt > now ? "open" : "expired") : "in_review";
       const { policy } = state;
-      const committed = previewCommittedUnits(state, now - WEEK_MS);
+      const committed = previewCommittedUnits(state, startOfUtcWeekMs(now));
       const autoPay = verdictStatus === "approved" && task.payoutMode === "auto" && !taskPolicyViolation(policy, task)
         && !state.payouts.some((payout) => payout.taskId === task._id)
         && committed + rewardToUnits(task.rewardUsdt) <= rewardToUnits(policy.weeklyCapUsdt);
