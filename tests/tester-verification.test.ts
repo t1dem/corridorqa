@@ -95,6 +95,9 @@ test("live verification uses Convex claim data and signs the exact evidence and 
         feeAmount: "0",
       } });
     }
+    if (url === "https://test.convex.cloud/api/query") {
+      return Response.json({ status: "success", value: false });
+    }
     assert.equal(url, "https://test.convex.cloud/api/mutation");
     assert.equal(new Headers(options.headers).get("authorization"), "Bearer firebase-token");
     return Response.json({ status: "success", value: { ...claim, testerDeviceModel: "Pixel 8" } });
@@ -111,7 +114,7 @@ test("live verification uses Convex claim data and signs the exact evidence and 
     rewardUsdt: "99",
   }));
   assert.equal(response.status, 200);
-  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(fetch.mock.callCount(), 2);
   const result: {
     videoSha256: string;
     videoSizeBytes: number;
@@ -187,6 +190,9 @@ test("clean tester text still requests the FX preview in parallel", async (t) =>
         feeAmount: "0",
       } });
     }
+    if (url === "https://test.convex.cloud/api/query") {
+      return Response.json({ status: "success", value: false });
+    }
     return Response.json({ status: "success", value: { ...claim, testerDeviceModel: "Pixel 8" } });
   });
 
@@ -194,7 +200,7 @@ test("clean tester text still requests the FX preview in parallel", async (t) =>
     testerNotes: "Checked the checkout flow and confirmed the Pix price.",
   }));
   assert.equal(response.status, 200);
-  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(fetch.mock.callCount(), 3);
   const urls = fetch.mock.calls.map((call) => String(call.arguments[0]));
   assert.ok(urls.includes("https://api.textilecredit.com/v2/rfq/preview"));
   const result: { verdict: VerificationVerdict; fxPreview: TextilePreviewQuote | null } = await response.json();

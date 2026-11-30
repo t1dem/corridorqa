@@ -6,7 +6,7 @@ import {
 import { isReservedSettlementAddress } from "../src/lib/celo-config";
 import { INSUFFICIENT_BALANCE, rewardToUnits } from "../src/lib/ledger-money";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, type MutationCtx } from "./_generated/server";
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { getCurrentUser, requireOwnedTask, requireUser, validateEvmAddress } from "./lib/auth";
 import {
   canAccessClaim, claimAccessArgs, isActiveOrSubmissionGraceClaim, requireSubmittableClaim,
@@ -21,7 +21,7 @@ import { canBeReviewed, changeTesterStats } from "./lib/testerStats";
 import { countryCodeValidator, recordingFactsValidator, stepResultValidator } from "./lib/validators";
 import { scheduleSettlement } from "./payouts";
 
-async function hasAcceptedEvidence(ctx: MutationCtx, hash: string, except?: Id<"submissions">) {
+async function hasAcceptedEvidence(ctx: QueryCtx | MutationCtx, hash: string, except?: Id<"submissions">) {
   const candidates = ctx.db.query("submissions").withIndex("by_videoSha256", (q) => q.eq("videoSha256", hash))
     .filter((q) => q.or(
       q.eq(q.field("reviewDecision"), "approved"),
@@ -47,6 +47,23 @@ function validateRecipient(wallet: string) {
   if (isReservedSettlementAddress(recipient)) throw new ConvexError("This payout address is unavailable.");
   return recipient;
 }
+
+/** Replay check for the verify route: one boolean, so a tester learns nothing else about other submissions. */
+export const isAcceptedEvidenceHash = query({
+  args: {
+    claimId: v.id("claims"),
+    claimAccessToken: v.optional(v.string()),
+    videoSha256: v.string(),
+  },
+  handler: async (ctx, { claimId, claimAccessToken, videoSha256 }) => {
+    if (!/^[a-f0-9]{64}$/.test(videoSha256)) throw new ConvexError("The video SHA-256 is invalid.");
+    const [claim, user] = await Promise.all([ctx.db.get("claims", claimId), getCurrentUser(ctx)]);
+    if (!claim || !await canAccessClaim(claim, user?._id, claimAccessToken)) {
+      throw new ConvexError({ code: "claim_unavailable", message: "Claim not found." });
+    }
+    return hasAcceptedEvidence(ctx, videoSha256);
+  },
+});
 
 export const generateUploadUrlForClaim = mutation({
   args: claimAccessArgs,

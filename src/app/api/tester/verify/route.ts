@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { isAddress, zeroAddress, type Address } from "viem";
 import { z } from "zod";
 import { buildRipioOffRampUrl } from "@/lib/celo-config";
-import { screenVerificationText, verifyGeoQaSubmission } from "@/lib/fraud-verifier";
+import { hashProofBytes, screenVerificationText, verifyGeoQaSubmission } from "@/lib/fraud-verifier";
 import { getTreasuryWalletAddress } from "@/lib/mainnet-ledger";
 import { readCloudflareCf, readNetworkTelemetry } from "@/lib/network-telemetry";
 import { checkRecipientHygiene } from "@/lib/sybil-check";
@@ -51,8 +51,7 @@ function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-function resolveClaim(convexUrl: string, fields: VerificationFields, token?: string) {
-  const client = new ConvexHttpClient(convexUrl, { auth: token, logger: false });
+function resolveClaim(client: ConvexHttpClient, fields: VerificationFields) {
   return client.mutation(api.tester.reserveVerification, {
     missionNonce: fields.missionNonce,
     claimId: fields.claimId,
@@ -69,7 +68,6 @@ async function readVideo(video: File, fields: VerificationFields) {
       proofVideoBytes: bytes,
       proofVideoMimeType: video.type,
       proofVideoDurationSec: fields.videoDurationSec,
-      existingProofHashes: new Set<string>(),
     },
   };
 }
@@ -117,9 +115,10 @@ export async function POST(request: Request) {
   });
   if (!hygiene.valid) return json({ error: hygiene.blockedReason ?? "Payout address is unavailable.", hygiene }, 422);
 
+  const client = new ConvexHttpClient(convexUrl, { auth: token, logger: false });
   let claim: Awaited<ReturnType<typeof resolveClaim>>;
   try {
-    claim = await resolveClaim(convexUrl, fields, token);
+    claim = await resolveClaim(client, fields);
   } catch (error) {
     if (error instanceof ConvexError) {
       const code = typeof error.data === "object" && error.data && "code" in error.data ? error.data.code : null;
@@ -130,6 +129,19 @@ export async function POST(request: Request) {
   }
 
   const { bytes, verifierInput } = await readVideo(video, fields);
+  // An exact-byte replay is rejected before the model call: the verifier's duplicate check is a hard
+  // deterministic failure, so it never reaches vision. Convex re-checks at submit time regardless.
+  const videoSha256 = hashProofBytes(bytes);
+  const existingProofHashes = new Set<string>();
+  try {
+    if (await client.query(api.submissions.isAcceptedEvidenceHash, {
+      claimId: claim.claimId,
+      claimAccessToken: fields.claimAccessToken,
+      videoSha256,
+    })) existingProofHashes.add(videoSha256);
+  } catch {
+    return json({ error: "Server video verification is unavailable." }, 503);
+  }
   const { countryCode: country, supportedCountry: countryCode, asnOrg, city, timeZone, device } =
     readNetworkTelemetry(request.headers, readCloudflareCf(request));
   const recordingDevice = claim.testerDeviceModel ?? device;
@@ -148,6 +160,7 @@ export async function POST(request: Request) {
       ...claim,
       missionExpiresAt: new Date(claim.missionExpiresAt).toISOString(),
       ...verifierInput,
+      existingProofHashes,
       networkTelemetry: { countryCode: country, asnOrg },
       recordingFacts: city || timeZone || recordingDevice ? { city, timeZone, device: recordingDevice } : undefined,
     }),
