@@ -300,6 +300,7 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
           verificationToken: verificationToken ?? "",
           file: picked.file,
           previewVideoUrl,
+          signal,
           videoStorageId: cached.videoStorageId,
           onVideoUploaded(storageId) {
             cached.videoStorageId = storageId;

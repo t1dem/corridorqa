@@ -254,6 +254,7 @@ export function createPreviewTesterBackend(store: Store): ActiveTesterBackend {
 
     // Mirrors convex/submissions.ts submitForClaim, minus the file upload and the signed verification token.
     async submitVerified(args) {
+      if (args.signal?.aborted) throw args.signal.reason;
       const state = store.get();
       const { claim, task } = requireHeldClaim(state, args.claimId);
       const testerWallet = validateEvmAddress(args.testerWallet);
