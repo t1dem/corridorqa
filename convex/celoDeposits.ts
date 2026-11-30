@@ -33,14 +33,24 @@ export const verifyWalletLink = action({
   },
 });
 
-type ScanResult = { scannedThroughBlock: number | null };
+type ScanResult = { scannedThroughBlock: number | null; caughtUp?: boolean; blocksBehind?: number };
+
+function scanResult(scannedThrough: bigint | null, confirmedThrough: bigint): ScanResult {
+  const behind = scannedThrough === null ? confirmedThrough + 1n : confirmedThrough - scannedThrough;
+  const blocksBehind = behind > 0n ? Number(behind) : 0;
+  return {
+    scannedThroughBlock: scannedThrough === null ? null : Number(scannedThrough),
+    caughtUp: blocksBehind === 0,
+    blocksBehind,
+  };
+}
 
 async function scan(ctx: ActionCtx): Promise<ScanResult> {
   const treasury = requireTreasury();
   const head = await getCeloHead();
   const fromBlock = await ctx.runMutation(internal.clientLedger.getNextBlock, { treasury, head });
   const confirmedThrough = head - DEPOSIT_CONFIRMATIONS;
-  if (fromBlock > confirmedThrough) return { scannedThroughBlock: fromBlock > 0n ? Number(fromBlock - 1n) : null };
+  if (fromBlock > confirmedThrough) return scanResult(fromBlock > 0n ? fromBlock - 1n : null, confirmedThrough);
 
   const maxBlock = fromBlock + BLOCKS_PER_SCAN - 1n;
   const toBlock = maxBlock < confirmedThrough ? maxBlock : confirmedThrough;
@@ -61,7 +71,7 @@ async function scan(ctx: ActionCtx): Promise<ScanResult> {
     });
   }
   const scanned = await ctx.runMutation(internal.clientLedger.advanceCursor, { treasury, fromBlock, toBlock });
-  return { scannedThroughBlock: Number(scanned) };
+  return scanResult(scanned, confirmedThrough);
 }
 
 export const scanCron = internalAction({
