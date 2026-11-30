@@ -54,6 +54,10 @@ function passes(task: OpenTask, filter: Filter, meta: TaskMeta | undefined) {
   return true;
 }
 
+function isFiltered(filter: Filter) {
+  return filter.kinds.length > 0 || filter.minUsd > 0 || filter.maxMinutes !== null;
+}
+
 function Feed({ country: networkCountry }: { country?: CountryCode }) {
   const backend = useTesterBackend();
   // Without a country from the network (local dev, or an edge that doesn't send it) the tester picks one.
@@ -74,6 +78,7 @@ function Feed({ country: networkCountry }: { country?: CountryCode }) {
     .sort(sorter(sort, metas)), [tasks, filter, metas, sort]);
   const forYou = matches ? shown.filter((task) => matches[task._id]?.forYou) : shown;
   const notYet = matches ? shown.filter((task) => !matches[task._id]?.forYou) : [];
+  const filtered = isFiltered(filter);
 
   const card = (task: OpenTask) => (
     <TaskCard key={task._id} task={task} rate={rates[task.corridor]} now={now} meta={metas?.[task._id]}
@@ -108,8 +113,8 @@ function Feed({ country: networkCountry }: { country?: CountryCode }) {
             </div>
             {forYou.length ? <div className={css.grid}>{forYou.map(card)}</div> : (
               <p className={css.quiet}>
-                {filter === NO_FILTER ? "Nothing you can take right now." : "Nothing matches these filters."}
-                {filter !== NO_FILTER ? <> <button type="button" className={css.inlineLink} onClick={() => setFilter(NO_FILTER)}>Clear filters</button></> : null}
+                {filtered ? "Nothing matches these filters." : "Nothing you can take right now."}
+                {filtered ? <> <button type="button" className={css.inlineLink} onClick={() => setFilter(NO_FILTER)}>Clear filters</button></> : null}
               </p>
             )}
           </section>
@@ -165,7 +170,7 @@ function TaskFilter({ filter, onChange, rate, corridor, tasks, metas }: {
   tasks: OpenTask[];
   metas: Record<string, TaskMeta> | undefined;
 }) {
-  const active = filter.kinds.length > 0 || filter.minUsd > 0 || filter.maxMinutes !== null;
+  const active = isFiltered(filter);
   const count = (keep: (task: OpenTask, meta: TaskMeta | undefined) => boolean) =>
     tasks.filter((task) => keep(task, metas?.[task._id])).length;
   const kinds = Object.fromEntries((Object.keys(KIND_LABEL) as TaskKind[])
