@@ -10,7 +10,7 @@ import { useCorridorRates, useNow } from "../data/live-data";
 import { formatLocal, formatUsd } from "../data/money";
 import { osLabel, useCheckReport, useClientTaskMeta, useMatchingTesters, type CheckReport, LEVELS } from "../data/product";
 import { ProofList, StepTimeline, stepMarkers, type Proof } from "../ui/steps";
-import { usePlayer, VideoPlayer } from "../ui/video";
+import { MediaError, usePlayer, VideoPlayer } from "../ui/video";
 import { BackLink, Button, buttonClass, cx, Skeleton, toneClass, useAction } from "../ui/ui";
 import type { Tone } from "../data/format";
 import { checklistOf, reviewable, verdictOf } from "./checks-model";
@@ -122,8 +122,8 @@ function Report({ task, detail }: { task: TaskBase; detail: TaskDetail | undefin
       preview={backend.mode === "preview"} rate={rates[task.corridor]} />
   ) : null;
 
-  // No recording to show: the page is about where the check is, not about a report.
-  if (detail ? !hasVideo : NO_VIDEO_YET.includes(task.status)) {
+  // No submission yet: the page is about where the check is, not about a report.
+  if (detail ? submissions.length === 0 : NO_VIDEO_YET.includes(task.status)) {
     return (
       <Waiting task={task} meta={meta} now={now} state={state} steps={steps} rate={rates[task.corridor]} />
     );
@@ -133,9 +133,11 @@ function Report({ task, detail }: { task: TaskBase; detail: TaskDetail | undefin
     <div className={css.report}>
       <Back />
       <aside className={css.media}>
-        {hasVideo && shown ? (
+        {shown ? hasVideo ? (
           <VideoPlayer key={shown._id} player={player} src={shown.videoUrl!} poster={shown.screenshotUrl}
             markers={stepMarkers(steps, report?.steps)} label={`Recording by @${shown.testerHandle}`} />
+        ) : (
+          <MediaError onRetry={() => window.location.reload()} />
         ) : (
           <Skeleton className={css.mediaSkeleton} height="auto" radius={12} />
         )}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, ViewTransition, type KeyboardEvent, type PointerEvent } from "react";
-import { cx } from "./ui";
+import { Button, cx, s } from "./ui";
 import css from "./video.module.css";
 
 export function timecode(seconds: number) {
@@ -118,6 +118,7 @@ export function usePlayer(fallbackDuration = 0, resetKey?: unknown) {
     onPlay: () => setPlaying(true),
     onPause: () => setPlaying(false),
     onEnded: () => setPlaying(false),
+    onError: () => setPlaying(false),
     onTimeUpdate: () => { if (ref.current) setTime(ref.current.currentTime); },
   };
 
@@ -126,6 +127,22 @@ export function usePlayer(fallbackDuration = 0, resetKey?: unknown) {
 
 export type Player = ReturnType<typeof usePlayer>;
 export interface Marker { atSec: number; tone: "pass" | "fail" | "unclear"; label: string }
+
+const VIDEO_LOAD_ERROR = "The video could not be loaded.";
+
+/** A missing or broken recording, with the same outer shape as the player. */
+export function MediaError({ onRetry, className }: { onRetry(): void; className?: string }) {
+  return (
+    <div className={cx(css.player, className)}>
+      <div className={css.frame}>
+        <p className={s.formError} role="alert">{VIDEO_LOAD_ERROR}</p>
+      </div>
+      <div className={css.bar}>
+        <Button size="small" onClick={onRetry}>Try again</Button>
+      </div>
+    </div>
+  );
+}
 
 /**
  * A recording and its controls in one card, like the recording in Proofed: the picture, then one bar with
@@ -144,7 +161,9 @@ export function VideoPlayer({ player, src, poster, markers, label, className, mo
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
+  const [errorSrc, setErrorSrc] = useState<string | null>(null);
   const { bind, ref, time, duration, playing, seek, toggle } = player;
+  const failed = errorSrc === src;
 
   // A removed video can otherwise keep playing after React detaches it.
   useEffect(() => {
@@ -174,7 +193,16 @@ export function VideoPlayer({ player, src, poster, markers, label, className, mo
     (ref.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null)?.webkitEnterFullscreen?.();
   };
 
+  const retry = () => {
+    setErrorSrc(null);
+    const video = ref.current;
+    if (!video) return;
+    video.pause();
+    video.load();
+  };
+
   function onVideoKey(event: KeyboardEvent<HTMLDivElement>) {
+    if (failed) return;
     if (event.key === " " || event.key === "k") {
       event.preventDefault();
       toggle();
@@ -186,8 +214,10 @@ export function VideoPlayer({ player, src, poster, markers, label, className, mo
 
   const picture = (
     <div className={css.frame} tabIndex={0} role="group" aria-label={`${label}. Space plays or pauses.`} onKeyDown={onVideoKey}>
-      <video {...bind} src={src} poster={poster ?? undefined} preload="metadata" playsInline onClick={toggle} />
-      {!playing ? (
+      <video {...bind} src={src} poster={poster ?? undefined} preload="metadata" playsInline hidden={failed}
+        onClick={() => { if (!failed) toggle(); }}
+        onError={() => { bind.onError(); setErrorSrc(src); }} />
+      {failed ? <p className={s.formError} role="alert">{VIDEO_LOAD_ERROR}</p> : !playing ? (
         <span className={css.bigPlay} aria-hidden><span><PlayIcon size={22} /></span></span>
       ) : null}
     </div>
@@ -197,14 +227,20 @@ export function VideoPlayer({ player, src, poster, markers, label, className, mo
     <div ref={box} className={cx(css.player, full && css.full, className)}>
       {morph ? <ViewTransition name={morph.name} share={morph.share} default="none">{picture}</ViewTransition> : picture}
       <div className={css.bar}>
-        <button type="button" className={css.control} onClick={toggle} aria-label={playing ? "Pause" : "Play"}>
-          {playing ? <PauseIcon /> : <PlayIcon size={15} />}
-        </button>
-        <Scrubber time={time} duration={duration} markers={markers} onSeek={seek} />
-        <span className={css.clock}>{timecode(time)} / {timecode(duration)}</span>
-        <button type="button" className={css.control} onClick={fullscreen} aria-label={full ? "Exit full screen" : "Full screen"}>
-          {full ? <ExitFullscreenIcon /> : <FullscreenIcon />}
-        </button>
+        {failed ? (
+          <Button size="small" onClick={retry}>Try again</Button>
+        ) : (
+          <>
+            <button type="button" className={css.control} onClick={toggle} aria-label={playing ? "Pause" : "Play"}>
+              {playing ? <PauseIcon /> : <PlayIcon size={15} />}
+            </button>
+            <Scrubber time={time} duration={duration} markers={markers} onSeek={seek} />
+            <span className={css.clock}>{timecode(time)} / {timecode(duration)}</span>
+            <button type="button" className={css.control} onClick={fullscreen} aria-label={full ? "Exit full screen" : "Full screen"}>
+              {full ? <ExitFullscreenIcon /> : <FullscreenIcon />}
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
