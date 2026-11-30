@@ -12,21 +12,45 @@ import { buttonClass, cx, s } from "../ui/ui";
 import flowCss from "./flow/flow.module.css";
 import css from "./link-task.module.css";
 
-/** The guest's hold for this link, kept per tab like the server's claimAccessToken contract expects. */
+/** The guest's hold for this link is durable because the tester must be able to come back for the result and cash-out. */
 function accessKey(linkSecret: string) {
   return `corridorqa.claim.${linkSecret}`;
 }
 
-function readAccess(linkSecret: string): ClaimAccess | undefined {
+function parseAccess(value: string | null): ClaimAccess | undefined {
   try {
-    const saved: unknown = JSON.parse(window.sessionStorage.getItem(accessKey(linkSecret)) ?? "null");
+    const saved: unknown = JSON.parse(value ?? "null");
     if (saved && typeof saved === "object" && "claimId" in saved && typeof saved.claimId === "string") {
       return saved as ClaimAccess;
     }
   } catch {
-    // Blocked or corrupt storage: the tester can still claim again.
+    // Corrupt storage is treated as no saved claim.
   }
   return undefined;
+}
+
+function readAccess(linkSecret: string): ClaimAccess | undefined {
+  const key = accessKey(linkSecret);
+  let local: ClaimAccess | undefined;
+  let session: ClaimAccess | undefined;
+  try {
+    local = parseAccess(window.localStorage.getItem(key));
+  } catch {
+    // Blocked storage: the tester can still claim again.
+  }
+  try {
+    session = parseAccess(window.sessionStorage.getItem(key));
+  } catch {
+    // Blocked storage: the tester can still claim again.
+  }
+  if (!local && session) {
+    try {
+      window.localStorage.setItem(key, JSON.stringify(session));
+    } catch {
+      // Without durable storage the migrated hold still works in this tab.
+    }
+  }
+  return local ?? session;
 }
 
 /**
@@ -62,7 +86,7 @@ function LinkPage({ linkSecret }: { linkSecret: string }) {
   const onClaimed = useCallback((result: ClaimResult) => {
     const next: ClaimAccess = { claimId: result.claimId, claimAccessToken: result.claimAccessToken };
     try {
-      window.sessionStorage.setItem(accessKey(linkSecret), JSON.stringify(next));
+      window.localStorage.setItem(accessKey(linkSecret), JSON.stringify(next));
     } catch {
       // Without storage the hold still works until this tab reloads.
     }
