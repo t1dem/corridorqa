@@ -343,7 +343,7 @@ export function createPreviewTesterBackend(store: Store): ActiveTesterBackend {
           updatedAt: now,
         }, ...current.payouts] : current.payouts,
       }));
-      if (payoutId) settleLater(store, payoutId, task._id);
+      if (payoutId) settleLater(store);
       return { submissionId, payoutId, taskStatus, verdictStatus };
     },
   };

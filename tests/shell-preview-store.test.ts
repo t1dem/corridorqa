@@ -94,6 +94,28 @@ test("quota persistence trims inline videos and ledger entries, then retries onc
   assert.equal(persisted.ledger.returns.length, 50);
 });
 
+test("quota fallback saves the submission even when a single video is too large", () => {
+  const storage = installStorage();
+  const setItem = storage.setItem;
+  storage.setItem = (key, value) => {
+    if (value.includes("data:video/")) throw new DOMException("storage is full", "QuotaExceededError");
+    setItem(key, value);
+  };
+  const store = createStore();
+  const submission = {
+    ...store.get().submissions[0],
+    videoUrl: "data:video/mp4;base64,too-large",
+    testerNotes: "Keep the submitted notes.",
+  };
+  store.set((state) => ({ ...state, submissions: [submission, ...state.submissions.slice(1)] }));
+
+  assert.equal(store.get().submissions[0].videoUrl, null);
+  const [restored] = createStore().get().submissions;
+  assert.equal(restored._id, submission._id);
+  assert.equal(restored.testerNotes, submission.testerNotes);
+  assert.equal(restored.videoUrl, null);
+});
+
 test("a writing tab applies its change to the newer shared state", () => {
   installStorage();
   const firstTab = createStore();

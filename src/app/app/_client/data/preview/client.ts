@@ -21,26 +21,6 @@ import {
 const MAX_CHECKLIST_STEPS = 10;
 const MAX_CHECKLIST_STEP_LENGTH = 240;
 
-const PREVIEW_SETTLEMENT_MS = 2_500;
-
-function resumeSettlements(store: Store) {
-  const now = Date.now();
-  const due = store.get().payouts.filter((payout) =>
-    payout.status === "settling" && now - payout.updatedAt >= PREVIEW_SETTLEMENT_MS);
-  if (!due.length) return;
-  const payoutIds = new Set(due.map((payout) => payout._id));
-  const taskIds = new Set(due.map((payout) => payout.taskId));
-  store.set((current) => ({
-    ...current,
-    tasks: current.tasks.map((task) => taskIds.has(task._id) && task.status === "in_review"
-      ? { ...task, status: "paid" as const, updatedAt: now }
-      : task),
-    payouts: current.payouts.map((payout) => payoutIds.has(payout._id) && payout.status === "settling"
-      ? { ...payout, status: "paid" as const, updatedAt: now }
-      : payout),
-  }));
-}
-
 function requireOwnedTask(state: PreviewState, taskId: Id<"tasks">) {
   const task = requireTask(state, taskId);
   if (task.ownerId !== state.me._id) throw new ConvexError("Task not found.");
@@ -91,7 +71,7 @@ function detail(state: PreviewState, taskId: string): TaskDetail | null {
 
 
 export function createPreviewBackend(store: Store, onExit: () => void): ActiveClientBackend {
-  resumeSettlements(store);
+  store.sweep();
   let walletChallenge: { address: string; nonce: string; expiresAt: number; message: string } | undefined;
   return {
     mode: "preview",
@@ -216,54 +196,55 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
     },
 
     async createTask(args) {
-      const state = store.get();
-      const { policy, me } = state;
-      checkTaskPolicy(policy, args);
-      if (CORRIDOR_TOKENS[args.corridor].countryCode !== args.targetCountryCode) {
-        throw new ConvexError("Choose the payout token for the task country.");
-      }
-      const title = args.title.trim();
-      const checklistPrompt = args.checklistPrompt.trim();
-      if (!title || !checklistPrompt) throw new ConvexError("Enter a title and checklist.");
-      const steps = checklistSteps(checklistPrompt);
-      if (steps.length > MAX_CHECKLIST_STEPS || steps.some((step) => step.length > MAX_CHECKLIST_STEP_LENGTH)) {
-        throw new ConvexError("Use at most 10 steps of 240 characters each.");
-      }
-      const methods = args.requirements?.paymentMethods ?? [];
-      if (new Set(methods).size !== methods.length || !supportsPaymentMethods(args.targetCountryCode, methods)) {
-        throw new ConvexError("Choose payment methods available in the task country.");
-      }
-      const now = Date.now();
-      if (previewCommittedUnits(state, startOfUtcWeekMs(now)) + rewardToUnits(args.rewardUsdt) > rewardToUnits(policy.weeklyCapUsdt)) {
-        throw new ConvexError("The task reward would exceed the remaining weekly cap.");
-      }
-      requirePreviewFunds(state, args.rewardUsdt);
-      const expiresAt = args.expiresAt ?? now + TASK_LIFETIME_MS;
-      if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) throw new ConvexError("Task expiry must be in the future.");
       const taskId = `demo_task_${crypto.randomUUID()}` as Id<"tasks">;
-      const task: Doc<"tasks"> = {
-        _id: taskId,
-        _creationTime: now,
-        ownerId: me._id,
-        title,
-        targetUrl: validateHttpsUrl(args.targetUrl),
-        targetCountryCode: args.targetCountryCode,
-        corridor: args.corridor,
-        checklistPrompt,
-        kind: args.kind,
-        estMinutes: args.estMinutes,
-        requirements: args.requirements,
-        rewardUsdt: args.rewardUsdt,
-        visibility: args.visibility,
-        linkSecret: generateLinkSecret(),
-        payoutMode: args.payoutMode ?? policy.defaultPayoutMode,
-        proofRequirement: "video_required",
-        status: "open",
-        expiresAt,
-        createdAt: now,
-        updatedAt: now,
-      };
-      store.set((state) => ({ ...state, tasks: [task, ...state.tasks] }));
+      store.set((state) => {
+        const { policy, me } = state;
+        checkTaskPolicy(policy, args);
+        if (CORRIDOR_TOKENS[args.corridor].countryCode !== args.targetCountryCode) {
+          throw new ConvexError("Choose the payout token for the task country.");
+        }
+        const title = args.title.trim();
+        const checklistPrompt = args.checklistPrompt.trim();
+        if (!title || !checklistPrompt) throw new ConvexError("Enter a title and checklist.");
+        const steps = checklistSteps(checklistPrompt);
+        if (steps.length > MAX_CHECKLIST_STEPS || steps.some((step) => step.length > MAX_CHECKLIST_STEP_LENGTH)) {
+          throw new ConvexError("Use at most 10 steps of 240 characters each.");
+        }
+        const methods = args.requirements?.paymentMethods ?? [];
+        if (new Set(methods).size !== methods.length || !supportsPaymentMethods(args.targetCountryCode, methods)) {
+          throw new ConvexError("Choose payment methods available in the task country.");
+        }
+        const now = Date.now();
+        if (previewCommittedUnits(state, startOfUtcWeekMs(now)) + rewardToUnits(args.rewardUsdt) > rewardToUnits(policy.weeklyCapUsdt)) {
+          throw new ConvexError("The task reward would exceed the remaining weekly cap.");
+        }
+        requirePreviewFunds(state, args.rewardUsdt);
+        const expiresAt = args.expiresAt ?? now + TASK_LIFETIME_MS;
+        if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) throw new ConvexError("Task expiry must be in the future.");
+        const task: Doc<"tasks"> = {
+          _id: taskId,
+          _creationTime: now,
+          ownerId: me._id,
+          title,
+          targetUrl: validateHttpsUrl(args.targetUrl),
+          targetCountryCode: args.targetCountryCode,
+          corridor: args.corridor,
+          checklistPrompt,
+          kind: args.kind,
+          estMinutes: args.estMinutes,
+          requirements: args.requirements,
+          rewardUsdt: args.rewardUsdt,
+          visibility: args.visibility,
+          linkSecret: generateLinkSecret(),
+          payoutMode: args.payoutMode ?? policy.defaultPayoutMode,
+          proofRequirement: "video_required",
+          status: "open",
+          expiresAt,
+          createdAt: now,
+          updatedAt: now,
+        };
+        return { ...state, tasks: [task, ...state.tasks] };
+      });
       return taskId;
     },
 
@@ -308,98 +289,107 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
     },
 
     async reviewSubmission({ submissionId, decision, reviewNote }) {
-      const state = store.get();
-      const submission = state.submissions.find((entry) => entry._id === submissionId);
-      if (!submission) throw new ConvexError("Submission not found.");
-      const task = requireOwnedTask(state, submission.taskId);
-      // Same as convex/submissions.ts: the note is the only place the tester learns why.
-      if (decision === "reject" && !reviewNote?.trim()) throw new ConvexError("Tell the tester why you’re rejecting the video.");
-      if (state.payouts.some((payout) => payout.taskId === task._id)) {
-        throw new ConvexError("This task already has a payout.");
-      }
-      if (task.status !== "in_review" || (task.activeClaimId && submission.claimId !== task.activeClaimId)
-        || submission.reviewDecision) {
-        throw new ConvexError("This submission is unavailable for review.");
-      }
-      const reviewed = (current: PreviewWorkspace): PreviewWorkspace => ({
-        ...current,
-        submissions: current.submissions.map((entry) => entry._id === submissionId ? {
-          ...entry,
-          reviewDecision: decision === "approve" ? "approved" : "rejected",
-          reviewNote: reviewNote?.trim() || undefined,
-        } : entry),
-      });
-      if (decision === "reject") {
-        // Same as convex/submissions.ts: a rejected video puts the task back on the board for another tester.
-        store.set((current) => patchTask(reviewed(current), task._id, {
-          status: task.expiresAt > Date.now() ? "open" : "expired",
-          activeClaimId: undefined,
-        }));
-        return;
-      }
+      const review = (state: PreviewWorkspace): PreviewWorkspace => {
+        const submission = state.submissions.find((entry) => entry._id === submissionId);
+        if (!submission) throw new ConvexError("Submission not found.");
+        const task = requireOwnedTask(state, submission.taskId);
+        if (state.payouts.some((payout) => payout.submissionId === submissionId || payout.taskId === task._id)) {
+          throw new ConvexError("This task already has a payout.");
+        }
+        // The note is the only place the tester learns why.
+        if (decision === "reject" && !reviewNote?.trim()) throw new ConvexError("Tell the tester why you’re rejecting the video.");
+        if (task.status !== "in_review" || (task.activeClaimId && submission.claimId !== task.activeClaimId)
+          || submission.reviewDecision) {
+          throw new ConvexError("This submission is unavailable for review.");
+        }
+        const reviewed: PreviewWorkspace = {
+          ...state,
+          submissions: state.submissions.map((entry) => entry._id === submissionId ? {
+            ...entry,
+            reviewDecision: decision === "approve" ? "approved" : "rejected",
+            reviewNote: reviewNote?.trim() || undefined,
+          } : entry),
+        };
+        const now = Date.now();
+        if (decision === "reject") {
+          // Same as Convex: a rejected video puts the task back on the board for another tester.
+          return patchTask(reviewed, task._id, {
+            status: task.expiresAt > now ? "open" : "expired",
+            activeClaimId: undefined,
+          }, now);
+        }
 
-      checkTaskPolicy(state.policy, task);
-      const now = Date.now();
-      const committed = previewCommittedUnits(state, startOfUtcWeekMs(now));
-      if (committed + rewardToUnits(task.rewardUsdt) > rewardToUnits(state.policy.weeklyCapUsdt)) {
-        throw new ConvexError("This payout would exceed the weekly cap.");
+        checkTaskPolicy(state.policy, task);
+        const committed = previewCommittedUnits(state, startOfUtcWeekMs(now));
+        if (committed + rewardToUnits(task.rewardUsdt) > rewardToUnits(state.policy.weeklyCapUsdt)) {
+          throw new ConvexError("This payout would exceed the weekly cap.");
+        }
+        // The balance already includes the in-review task's reserve.
+        requirePreviewFunds(state, 0);
+        const rate = demoRate(task.corridor);
+        const localAmount = Math.round(task.rewardUsdt * rate * 100) / 100;
+        return {
+          ...reviewed,
+          payouts: [{
+            _id: `demo_payout_${crypto.randomUUID()}` as Id<"payouts">,
+            _creationTime: now,
+            taskId: task._id,
+            submissionId,
+            ownerId: task.ownerId,
+            recipientWallet: submission.testerWallet,
+            corridor: task.corridor,
+            rewardUsdt: task.rewardUsdt,
+            localAmount,
+            fxRate: rate,
+            status: "settling",
+            ripioUrl: isAddress(submission.testerWallet)
+              ? buildRipioOffRampUrl({
+                corridor: task.corridor,
+                humanAmount: localAmount.toFixed(2),
+                recipientAddress: submission.testerWallet,
+              }) ?? undefined
+              : undefined,
+            createdAt: now,
+            updatedAt: now,
+          }, ...state.payouts],
+        };
+      };
+      // Serialize reviews across tabs where Web Locks is available. set() reads storage inside the lock.
+      const locks = window.navigator?.locks;
+      if (locks) {
+        await locks.request("corridorqa.preview.review", () => store.set(review));
+      } else {
+        store.set(review);
       }
-      const payoutId = `demo_payout_${now}` as Id<"payouts">;
-      const rate = demoRate(task.corridor);
-      const localAmount = Math.round(task.rewardUsdt * rate * 100) / 100;
-      store.set((current) => ({
-        ...reviewed(current),
-        payouts: [{
-          _id: payoutId,
-          _creationTime: now,
-          taskId: task._id,
-          submissionId,
-          ownerId: task.ownerId,
-          recipientWallet: submission.testerWallet,
-          corridor: task.corridor,
-          rewardUsdt: task.rewardUsdt,
-          localAmount,
-          fxRate: rate,
-          status: "settling",
-          ripioUrl: isAddress(submission.testerWallet)
-            ? buildRipioOffRampUrl({
-              corridor: task.corridor,
-              humanAmount: localAmount.toFixed(2),
-              recipientAddress: submission.testerWallet,
-            }) ?? undefined
-            : undefined,
-          createdAt: now,
-          updatedAt: now,
-        }, ...current.payouts],
-      }));
-      settleLater(store, payoutId, task._id);
+      if (decision === "approve") settleLater(store);
     },
 
     async retryPayout(payoutId) {
-      const state = store.get();
-      const { me, tasks, payouts, policy } = state;
-      const payout = payouts.find((entry) => entry._id === payoutId && entry.ownerId === me._id);
-      const task = tasks.find((entry) => entry._id === payout?.taskId && entry.ownerId === me._id);
-      if (!payout || !task) throw new ConvexError("Payout not found.");
-      if (payout.status !== "failed" || task.status !== "in_review") {
-        throw new ConvexError("This payout is unavailable for retry.");
-      }
-      if (payout.sendStartedAt !== undefined || payout.callsId || payout.txHash) {
-        throw new ConvexError("The payout may have been sent. Check it manually before making another payment.");
-      }
-      checkTaskPolicy(policy, payout);
-      const now = Date.now();
-      const committed = previewCommittedUnits(state, startOfUtcWeekMs(now));
-      if (committed + rewardToUnits(payout.rewardUsdt) > rewardToUnits(policy.weeklyCapUsdt)) {
-        throw new ConvexError("This payout would exceed the weekly cap.");
-      }
-      store.set((state) => ({
-        ...state,
-        payouts: state.payouts.map((entry) => entry._id === payoutId
-          ? { ...entry, status: "settling", failureReason: undefined, error: undefined, updatedAt: now }
-          : entry),
-      }));
-      settleLater(store, payoutId, task._id);
+      store.set((state) => {
+        const { me, tasks, payouts, policy } = state;
+        const payout = payouts.find((entry) => entry._id === payoutId && entry.ownerId === me._id);
+        const task = tasks.find((entry) => entry._id === payout?.taskId && entry.ownerId === me._id);
+        if (!payout || !task) throw new ConvexError("Payout not found.");
+        if (payout.status !== "failed" || task.status !== "in_review") {
+          throw new ConvexError("This payout is unavailable for retry.");
+        }
+        if (payout.sendStartedAt !== undefined || payout.callsId || payout.txHash) {
+          throw new ConvexError("The payout may have been sent. Check it manually before making another payment.");
+        }
+        checkTaskPolicy(policy, payout);
+        const now = Date.now();
+        const committed = previewCommittedUnits(state, startOfUtcWeekMs(now));
+        if (committed + rewardToUnits(payout.rewardUsdt) > rewardToUnits(policy.weeklyCapUsdt)) {
+          throw new ConvexError("This payout would exceed the weekly cap.");
+        }
+        return {
+          ...state,
+          payouts: state.payouts.map((entry) => entry._id === payoutId
+            ? { ...entry, status: "settling", failureReason: undefined, error: undefined, updatedAt: now }
+            : entry),
+        };
+      });
+      settleLater(store);
     },
 
     async cancelPayout(payoutId) {

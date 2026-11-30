@@ -9,7 +9,8 @@ import { usePreviewMode } from "@/components/providers/PreviewProvider";
 import { LiveBackendProvider, useBackend, type Me } from "../data/backend";
 import { errorMessage } from "../data/format";
 import { NetworkProvider, PendingProvider } from "../data/pending";
-import { usePreviewBackendProvider } from "../data/preview/lazy";
+import { retryPreviewLoad, usePreviewBackendProvider } from "../data/preview/lazy";
+import WorkspaceErrorState from "../../error";
 import { SignIn } from "../auth/sign-in";
 import { LiveTesterProvider, useTesterBackend } from "../data/tester-backend";
 import { applyTheme, watchSystemTheme } from "./theme";
@@ -42,7 +43,7 @@ export function ClientShell({ children }: { children: ReactNode }) {
   const auth = useAuth();
   const router = useRouter();
   const { preview, enterPreview, exitPreview: leavePreview } = usePreviewMode();
-  const PreviewBackendProvider = usePreviewBackendProvider(preview === true);
+  const { Provider: PreviewBackendProvider, error: previewError } = usePreviewBackendProvider(preview === true);
 
   // The layout script already set the theme on a full load; this covers client-side arrival from the landing.
   useEffect(() => {
@@ -59,6 +60,8 @@ export function ClientShell({ children }: { children: ReactNode }) {
   let content: ReactNode;
   if (preview === null || (!preview && auth.loading)) {
     content = <PendingProvider><Workspace>{children}</Workspace></PendingProvider>;
+  } else if (previewError) {
+    content = <WorkspaceErrorState error={previewError} retry={retryPreviewLoad} />;
   } else if (preview) {
     content = PreviewBackendProvider ? (
       <PreviewBackendProvider onExit={exitPreview}>

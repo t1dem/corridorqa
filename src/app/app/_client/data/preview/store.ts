@@ -16,6 +16,7 @@ const STORAGE_KEY = "corridorqa.preview.v1";
 export const PREVIEW_FLAG = "corridorqa.preview";
 export const TASK_LIFETIME_MS = 48 * 60 * 60 * 1000;
 export const CLAIM_MS = 20 * 60 * 1000;
+const PREVIEW_SETTLEMENT_MS = 2_500;
 const MAX_PERSISTED_INLINE_VIDEOS = 1;
 const MAX_PERSISTED_LEDGER_ENTRIES = 50;
 
@@ -40,7 +41,10 @@ function isReserved(task: Doc<"tasks">) {
 export function previewCommittedUnits(state: PreviewState, since: number) {
   return state.payouts
     .filter((payout) => payout.ownerId === state.me._id)
-    .filter((payout) => payout.status === "settling" || (payout.status === "paid" && payout.updatedAt >= since))
+    // As in Convex, a failed payout that may have been sent still commits budget.
+    .filter((payout) => payout.status === "settling"
+      || (payout.status === "paid" && payout.updatedAt >= since)
+      || (payout.status === "failed" && (payout.sendStartedAt !== undefined || payout.callsId || payout.txHash)))
     .reduce((sum, payout) => sum + rewardToUnits(payout.rewardUsdt), 0);
 }
 
@@ -280,6 +284,25 @@ function sweepExpirations(state: PreviewWorkspace, now = Date.now()): PreviewWor
   return current;
 }
 
+function sweepSettlements(state: PreviewWorkspace, now: number): PreviewWorkspace {
+  const due = state.payouts.filter((payout) =>
+    payout.status === "settling" && now - payout.updatedAt >= PREVIEW_SETTLEMENT_MS);
+  if (!due.length) return state;
+  const payoutIds = new Set(due.map((payout) => payout._id));
+  const taskIds = new Set(due.map((payout) => payout.taskId));
+  const submissionIds = new Set(due.map((payout) => payout.submissionId));
+  return {
+    ...state,
+    tasks: state.tasks.map((task) => taskIds.has(task._id) && task.status === "in_review"
+      ? { ...task, status: "paid", updatedAt: now } : task),
+    payouts: state.payouts.map((payout) => payoutIds.has(payout._id)
+      ? { ...payout, status: "paid", updatedAt: now } : payout),
+    // A stored payout already represents an approval, including older payouts with no decision recorded.
+    submissions: state.submissions.map((submission) => submissionIds.has(submission._id) && !submission.reviewDecision
+      ? { ...submission, reviewDecision: "approved" } : submission),
+  };
+}
+
 function compactDeposits(deposits: PreviewLedger["deposits"]): PreviewLedger["deposits"] {
   if (deposits.length <= MAX_PERSISTED_LEDGER_ENTRIES) return deposits;
   const rolled = deposits.slice(MAX_PERSISTED_LEDGER_ENTRIES - 1);
@@ -293,15 +316,15 @@ function compactDeposits(deposits: PreviewLedger["deposits"]): PreviewLedger["de
   ];
 }
 
-/* Large evidence videos stay in memory for the session; only the newest inline one survives a quota trim. */
-function trimForPersistence(state: PreviewWorkspace): PreviewWorkspace {
+function trimForPersistence(state: PreviewWorkspace, maxInlineVideos: number): PreviewWorkspace {
   let inlineVideos = 0;
   return {
     ...state,
     submissions: state.submissions.map((submission) => {
+      if (submission.videoUrl?.startsWith("blob:")) return { ...submission, videoUrl: null };
       if (!submission.videoUrl?.startsWith("data:")) return submission;
       inlineVideos += 1;
-      return inlineVideos <= MAX_PERSISTED_INLINE_VIDEOS ? submission : { ...submission, videoUrl: null };
+      return inlineVideos <= maxInlineVideos ? submission : { ...submission, videoUrl: null };
     }),
     ledger: {
       ...state.ledger,
@@ -320,14 +343,24 @@ function isQuotaError(error: unknown) {
 function persistState(state: PreviewWorkspace) {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    return state;
   } catch (error) {
-    if (!isQuotaError(error)) return;
+    if (!isQuotaError(error)) return state;
+  }
+  let trimmed = trimForPersistence(state, MAX_PERSISTED_INLINE_VIDEOS);
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
+  } catch (error) {
+    if (!isQuotaError(error)) return state;
+    // Even one recording can fill storage. Preserve the review, claim and payout without it.
+    trimmed = trimForPersistence(trimmed, 0);
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(trimForPersistence(state)));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
     } catch {
-      // Preview still works in memory when even the trimmed state does not fit.
+      // Preview still works in memory when storage cannot hold even the records alone.
     }
   }
+  return { ...state, submissions: trimmed.submissions };
 }
 
 export function createStore() {
@@ -335,13 +368,18 @@ export function createStore() {
   let telegramTimer: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((listener) => listener());
-  return {
+  const store = {
     get: () => state,
     set(update: (current: PreviewWorkspace) => PreviewWorkspace) {
       const stored = readStoredState();
       const base = stored && revision(stored) >= revision(state) ? stored : state;
-      state = { ...sweepExpirations(update(base)), _revision: revision(base) + 1 };
-      persistState(state);
+      const next = sweepExpirations(update(base));
+      if (next === stored) {
+        if (revision(next) === revision(state)) return;
+        state = next;
+      } else {
+        state = persistState({ ...next, _revision: revision(base) + 1 });
+      }
       notify();
     },
     createTelegramLink(): TelegramLink {
@@ -360,18 +398,24 @@ export function createStore() {
     },
     /** Another tab (client in one, tester in the other) wrote the shared state. */
     reload() {
-      state = sweepExpirations(loadState());
+      const stored = readStoredState();
+      // An older persisted snapshot must not erase a write that only fit in memory.
+      if (stored && revision(stored) < revision(state)) return;
+      state = sweepExpirations(stored ?? withPreviewDefaults(createPreviewSeed(Date.now())));
       notify();
     },
     sweep() {
-      const next = sweepExpirations(state);
-      if (next !== state) this.set(() => next);
+      const now = Date.now();
+      const sweep = (current: PreviewWorkspace) => sweepSettlements(sweepExpirations(current, now), now);
+      if (sweep(state) !== state) this.set(sweep);
     },
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
   };
+  store.sweep();
+  return store;
 }
 
 export type Store = ReturnType<typeof createStore>;
@@ -430,18 +474,9 @@ export function patchTask(
   };
 }
 
-/** The real settlement runs on a Convex worker; the preview just lands it a moment later. */
-export function settleLater(store: Store, payoutId: Id<"payouts">, taskId: Id<"tasks">) {
-  window.setTimeout(() => {
-    store.set((current) => {
-      if (!current.payouts.some((payout) => payout._id === payoutId && payout.status === "settling")) return current;
-      return {
-        ...patchTask(current, taskId, { status: "paid" }),
-        payouts: current.payouts.map((payout) =>
-          payout._id === payoutId ? { ...payout, status: "paid", updatedAt: Date.now() } : payout),
-      };
-    });
-  }, 2500);
+/** The upkeep sweep also finishes payouts after a reload cancels this timer. */
+export function settleLater(store: Store) {
+  window.setTimeout(() => store.sweep(), PREVIEW_SETTLEMENT_MS);
 }
 
 export function demoRate(corridor: Doc<"tasks">["corridor"]) {

@@ -6,7 +6,8 @@ import { BrandMark } from "@/components/icons";
 import { LiveConvexSession, useAuth } from "@/components/providers/AppProviders";
 import { usePreviewMode } from "@/components/providers/PreviewProvider";
 import { NetworkProvider } from "../data/pending";
-import { usePreviewSeedLink, usePreviewTesterProvider } from "../data/preview/lazy";
+import { retryPreviewLoad, usePreviewSeedLink, usePreviewTesterProvider } from "../data/preview/lazy";
+import WorkspaceErrorState from "../../error";
 import { previewHasLinkSecret } from "../data/preview/link";
 import { LiveTesterProvider, useTesterBackend, type ClaimAccess, type ClaimResult } from "../data/tester-backend";
 import { FlowSkeleton, TesterFlow } from "./flow/flow";
@@ -68,15 +69,18 @@ export function LinkTaskScreen({ linkSecret }: { linkSecret: string }) {
   const auth = useAuth();
   const { preview } = usePreviewMode();
   const savedLink = previewHasLinkSecret(linkSecret);
-  const seedLink = usePreviewSeedLink(preview === true && savedLink === null, linkSecret);
+  const { found: seedLink, error: seedError } = usePreviewSeedLink(preview === true && savedLink === null, linkSecret);
   const previewLink = savedLink ?? seedLink;
   const usePreview = (preview === true && previewLink === true) || !auth.isConvexConfigured;
-  const PreviewTesterProvider = usePreviewTesterProvider(preview !== null && usePreview);
+  const { Provider: PreviewTesterProvider, error: providerError } = usePreviewTesterProvider(preview !== null && usePreview);
   const deciding = preview === null || (preview === true && previewLink === null && auth.isConvexConfigured);
   const mode = deciding ? null : usePreview ? "preview" : "live";
 
   let content;
-  if (mode === null || (mode === "live" && auth.loading)) {
+  const previewError = seedError ?? providerError;
+  if (previewError) {
+    content = <WorkspaceErrorState error={previewError} retry={retryPreviewLoad} />;
+  } else if (mode === null || (mode === "live" && auth.loading)) {
     content = <main className={cx(s.main, css.linkMain)}><FlowSkeleton /></main>;
   } else if (mode === "preview") {
     content = PreviewTesterProvider

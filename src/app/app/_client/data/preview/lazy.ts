@@ -1,43 +1,58 @@
 import { useEffect, useState } from "react";
 
 type PreviewModule = typeof import("./provider");
+type LoadResult<T> = { value: T; error?: never } | { value?: never; error: Error };
 
 let previewModuleRequest: Promise<PreviewModule> | null = null;
 
 function loadPreviewModule() {
-  previewModuleRequest ??= import("./provider");
+  previewModuleRequest ??= import("./provider").catch((error: unknown) => {
+    previewModuleRequest = null;
+    throw error;
+  });
   return previewModuleRequest;
 }
 
-function usePreviewModule(enabled: boolean) {
-  const [module, setModule] = useState<PreviewModule | null>(null);
+function usePreviewChunk<T>(enabled: boolean, load: () => Promise<T>) {
+  const [result, setResult] = useState<LoadResult<T>>();
   useEffect(() => {
     if (!enabled) return;
     let active = true;
-    void loadPreviewModule().then((loaded) => { if (active) setModule(loaded); });
+    void load().then(
+      (value) => { if (active) setResult({ value }); },
+      (error: unknown) => {
+        if (active) setResult({ error: error instanceof Error ? error : new Error(String(error)) });
+      },
+    );
     return () => { active = false; };
-  }, [enabled]);
-  return module;
+  }, [enabled, load]);
+  return enabled ? result : undefined;
 }
 
 export function usePreviewBackendProvider(enabled: boolean) {
-  return usePreviewModule(enabled)?.PreviewBackendProvider ?? null;
+  const result = usePreviewChunk(enabled, loadPreviewModule);
+  return { Provider: result?.value?.PreviewBackendProvider, error: result?.error };
 }
 
 export function usePreviewTesterProvider(enabled: boolean) {
-  return usePreviewModule(enabled)?.PreviewTesterProvider ?? null;
+  const result = usePreviewChunk(enabled, loadPreviewModule);
+  return { Provider: result?.value?.PreviewTesterProvider, error: result?.error };
+}
+
+function loadPreviewStore() {
+  return import("./store").then(({ getStore }) => getStore());
 }
 
 /** For a fresh demo with nothing saved: loads the preview store (seeded) and reports whether it owns this link. */
 export function usePreviewSeedLink(enabled: boolean, linkSecret: string) {
-  const [found, setFound] = useState<boolean | null>(null);
-  useEffect(() => {
-    if (!enabled) return;
-    let active = true;
-    void import("./store").then(({ getStore }) => {
-      if (active) setFound(getStore().get().tasks.some((task) => task.linkSecret === linkSecret));
-    });
-    return () => { active = false; };
-  }, [enabled, linkSecret]);
-  return enabled ? found : null;
+  const result = usePreviewChunk(enabled, loadPreviewStore);
+  return {
+    found: result?.value?.get().tasks.some((task) => task.linkSecret === linkSecret) ?? null,
+    error: result?.error,
+  };
+}
+
+export function retryPreviewLoad() {
+  // A full reload can pick up new chunk URLs after a deploy.
+  window.location.reload();
 }
