@@ -97,10 +97,12 @@ export const startChat = internalMutation({
 });
 
 export const stopChat = internalMutation({
-  args: { chatId: v.string() },
-  handler: async (ctx, { chatId }) => {
+  args: { chatId: v.string(), messageDate: v.optional(v.number()) },
+  handler: async (ctx, { chatId, messageDate }) => {
     const link = await findChat(ctx, chatId);
     if (!link) return false;
+    // A replayed /stop must not delete a connection created after that command was sent.
+    if (messageDate !== undefined && messageDate <= link._creationTime) return false;
     await unlinkUser(ctx, link.userId);
     return true;
   },

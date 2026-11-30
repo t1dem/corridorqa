@@ -20,7 +20,7 @@ const telegramWebhook = httpAction(async (ctx, request) => {
     return new Response(null, { status: 401 });
   }
 
-  let update: { message?: { chat?: { id?: unknown; type?: unknown }; text?: unknown } } | null;
+  let update: { message?: { chat?: { id?: unknown; type?: unknown }; text?: unknown; date?: unknown } } | null;
   try {
     update = await request.json();
   } catch {
@@ -33,6 +33,8 @@ const telegramWebhook = httpAction(async (ctx, request) => {
 
   const chatId = String(chat.id);
   const text = message.text.trim();
+  const messageDate = typeof message.date === "number" && Number.isSafeInteger(message.date) &&
+    message.date > 0 && message.date <= Number.MAX_SAFE_INTEGER / 1_000 ? message.date * 1_000 : undefined;
   const start = /^\/start[ \t]+([a-f0-9]{64})$/.exec(text);
   if (start) {
     const result = await ctx.runMutation(internal.telegram.startChat, { chatId, code: start[1] });
@@ -40,7 +42,7 @@ const telegramWebhook = httpAction(async (ctx, request) => {
       reply: { chatId, ...(result ?? { text: "This link has expired or already been used. Get a new link in CorridorQA." }) },
     });
   } else if (text === "/stop") {
-    const unlinked = await ctx.runMutation(internal.telegram.stopChat, { chatId });
+    const unlinked = await ctx.runMutation(internal.telegram.stopChat, { chatId, messageDate });
     if (unlinked) {
       await ctx.runAction(internal.telegramSender.send, { reply: { chatId, text: "Telegram is unlinked." } });
     }
