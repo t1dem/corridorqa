@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { BrandMark } from "@/components/icons";
 import { useAuth } from "@/components/providers/AppProviders";
 import { usePreviewMode } from "@/components/providers/PreviewProvider";
+import { NetworkProvider } from "../data/pending";
 import { PreviewTesterProvider } from "../data/preview/provider";
+import { previewHasLinkSecret } from "../data/preview/store";
 import { LiveTesterProvider, useTesterBackend, type ClaimAccess, type ClaimResult } from "../data/tester-backend";
 import { FlowSkeleton, TesterFlow } from "./flow/flow";
 import { buttonClass, cx, s } from "../ui/ui";
@@ -53,6 +55,11 @@ function readAccess(linkSecret: string): ClaimAccess | undefined {
   return local ?? session;
 }
 
+function LinkNetwork({ children }: { children: ReactNode }) {
+  const network = useTesterBackend().useNetwork();
+  return <NetworkProvider value={network}>{children}</NetworkProvider>;
+}
+
 /**
  * /t/[linkSecret]: the page a client shares with a tester. It works without an account.
  * A link made in the preview workspace only exists in this browser, so it opens against the preview store.
@@ -60,15 +67,16 @@ function readAccess(linkSecret: string): ClaimAccess | undefined {
 export function LinkTaskScreen({ linkSecret }: { linkSecret: string }) {
   const auth = useAuth();
   const { preview } = usePreviewMode();
-  const mode = preview === null ? null : (preview || !auth.isConvexConfigured) ? "preview" : "live";
+  const previewLink = previewHasLinkSecret(linkSecret);
+  const mode = preview === null ? null : ((preview && previewLink) || !auth.isConvexConfigured) ? "preview" : "live";
 
   let content;
   if (mode === null || (mode === "live" && auth.loading)) {
     content = <main className={cx(s.main, css.linkMain)}><FlowSkeleton /></main>;
   } else if (mode === "preview") {
-    content = <PreviewTesterProvider><LinkPage linkSecret={linkSecret} /></PreviewTesterProvider>;
+    content = <PreviewTesterProvider><LinkNetwork><LinkPage linkSecret={linkSecret} /></LinkNetwork></PreviewTesterProvider>;
   } else {
-    content = <LiveTesterProvider><LinkPage linkSecret={linkSecret} /></LiveTesterProvider>;
+    content = <LiveTesterProvider><LinkNetwork><LinkPage linkSecret={linkSecret} /></LinkNetwork></LiveTesterProvider>;
   }
   return <div className={s.root}>{content}</div>;
 }
