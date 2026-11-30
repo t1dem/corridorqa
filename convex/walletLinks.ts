@@ -35,7 +35,9 @@ export const requestChallenge = mutation({
   handler: async (ctx, { address: input }) => {
     const user = await requireUser(ctx);
     const address = validateEvmAddress(input).toLowerCase();
-    await checkLink(ctx, user._id, address);
+    if (address === requireTreasury()) throw new ConvexError("The treasury wallet cannot be linked.");
+    const linked = await findVerifiedWallet(ctx, user._id);
+    if (linked && linked.address !== address) throw new ConvexError("Your account already has a linked wallet.");
     const previous = await findChallenge(ctx, user._id);
     const nonce = generateLinkSecret();
     const expiresAt = Date.now() + CHALLENGE_MS;
