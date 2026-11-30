@@ -84,12 +84,69 @@ export function useTreasury(): TreasuryState {
   return state;
 }
 
-/** Current time, re-rendered on an interval. The workspace renders only on the client, so Date.now() is safe here. */
+type NowClock = {
+  intervalMs: number;
+  timer: number | undefined;
+  listeners: Set<() => void>;
+};
+
+const nowClocks = new Map<number, NowClock>();
+let watchesVisibility = false;
+
+function tickNow(clock: NowClock) {
+  clock.listeners.forEach((listener) => listener());
+}
+
+function startNow(clock: NowClock) {
+  if (clock.timer !== undefined || document.hidden || clock.listeners.size === 0) return;
+  clock.timer = window.setInterval(() => tickNow(clock), clock.intervalMs);
+}
+
+function stopNow(clock: NowClock) {
+  if (clock.timer === undefined) return;
+  window.clearInterval(clock.timer);
+  clock.timer = undefined;
+}
+
+function syncNowClocks() {
+  nowClocks.forEach((clock) => {
+    if (document.hidden) stopNow(clock);
+    else {
+      tickNow(clock);
+      startNow(clock);
+    }
+  });
+}
+
+/* All one-second clocks share one interval; hidden tabs do not keep the workspace rendering. */
+function subscribeNow(intervalMs: number, listener: () => void) {
+  let clock = nowClocks.get(intervalMs);
+  if (!clock) {
+    clock = { intervalMs, timer: undefined, listeners: new Set() };
+    nowClocks.set(intervalMs, clock);
+  }
+  clock.listeners.add(listener);
+  if (!watchesVisibility) {
+    document.addEventListener("visibilitychange", syncNowClocks);
+    watchesVisibility = true;
+  }
+  startNow(clock);
+  return () => {
+    clock.listeners.delete(listener);
+    if (clock.listeners.size === 0) {
+      stopNow(clock);
+      nowClocks.delete(intervalMs);
+    }
+    if (nowClocks.size === 0 && watchesVisibility) {
+      document.removeEventListener("visibilitychange", syncNowClocks);
+      watchesVisibility = false;
+    }
+  };
+}
+
+/** Current time, re-rendered on a shared interval. The workspace renders only on the client, so Date.now() is safe here. */
 export function useNow(intervalMs = 30_000) {
   const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), intervalMs);
-    return () => window.clearInterval(timer);
-  }, [intervalMs]);
+  useEffect(() => subscribeNow(intervalMs, () => setNow(Date.now())), [intervalMs]);
   return now;
 }
