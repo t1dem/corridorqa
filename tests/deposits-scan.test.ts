@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { getFunctionName, type FunctionReference } from "convex/server";
-import { numberToHex } from "viem";
-import { checkMyDeposit } from "../convex/celoDeposits";
-import type { ActionCtx } from "../convex/_generated/server";
+import { encodeEventTopics, numberToHex, parseAbiItem } from "viem";
+import { checkMyDeposit, recordDepositBatch, scanCron } from "../convex/celoDeposits";
+import type { ActionCtx, MutationCtx } from "../convex/_generated/server";
+import { CELO_CONTRACTS } from "../src/lib/celo-config";
 
 const treasury = "0x8888888888888888888888888888888888888888";
 
@@ -19,10 +20,13 @@ function configure(t: TestContext) {
   });
 }
 
-function mockRpc(t: TestContext, head: bigint) {
+function mockRpc(
+  t: TestContext, head: bigint, fetchLogs: (params: unknown[]) => unknown[] | Promise<unknown[]> = () => [],
+) {
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    const { id, method } = await new Request(input, init).json();
-    const result = method === "eth_chainId" ? "0xa4ec" : method === "eth_blockNumber" ? numberToHex(head) : [];
+    const { id, method, params = [] } = await new Request(input, init).json();
+    const result = method === "eth_chainId" ? "0xa4ec" : method === "eth_blockNumber" ? numberToHex(head)
+      : method === "eth_getLogs" ? await fetchLogs(params) : [];
     return Response.json({ jsonrpc: "2.0", id, result });
   });
 }
@@ -30,16 +34,16 @@ function mockRpc(t: TestContext, head: bigint) {
 function scanContext(cursor: { nextBlock: bigint }) {
   return {
     runMutation: async (ref: Ref, input: unknown) => {
-      const args = input as { fromBlock: bigint; toBlock: bigint };
+      const args = input as { fromBlock: bigint; advanceToBlock?: bigint };
       switch (getFunctionName(ref)) {
         case "clientLedger:allowDepositCheck":
           return undefined;
         case "clientLedger:getNextBlock":
           return cursor.nextBlock;
-        case "clientLedger:recordTransfers":
-          return undefined;
-        case "clientLedger:advanceCursor":
-          if (cursor.nextBlock === args.fromBlock) cursor.nextBlock = args.toBlock + 1n;
+        case "celoDeposits:recordDepositBatch":
+          if (cursor.nextBlock === args.fromBlock && args.advanceToBlock !== undefined) {
+            cursor.nextBlock = args.advanceToBlock + 1n;
+          }
           return cursor.nextBlock - 1n;
         default:
           throw new Error(`Unexpected mutation ${getFunctionName(ref)}`);
@@ -73,4 +77,122 @@ test("checkMyDeposit reports when the scan has caught up", async (t) => {
 
   assert.deepEqual(result, { scannedThroughBlock: 2976, caughtUp: true, blocksBehind: 0 });
   assert.equal(cursor.nextBlock, 2977n);
+});
+
+type Row = { _id: string; _creationTime: number } & Record<string, unknown>;
+type Filter = (row: Row) => boolean;
+
+function depositStore() {
+  const rows = new Map<string, Row[]>();
+  let count = 0;
+  const stored = (table: string) => rows.get(table) ?? [];
+  const db = {
+    insert: (table: string, args: object, id = `${table}-${++count}`) => {
+      rows.set(table, [...stored(table), { ...args, _id: id, _creationTime: Date.now() + count }]);
+      return id;
+    },
+    patch: async (table: string, id: string, patch: object) => {
+      rows.set(table, stored(table).map((entry) => entry._id === id ? { ...entry, ...patch } : entry));
+    },
+    query(table: string) {
+      const filters: Filter[] = [];
+      const range = {
+        eq(field: string, value: unknown) { filters.push((entry) => entry[field] === value); return range; },
+      };
+      const query = {
+        withIndex(_name: string, apply: (input: typeof range) => unknown) { apply(range); return query; },
+        unique: async () => {
+          const result = stored(table).filter((entry) => filters.every((filter) => filter(entry)));
+          assert.ok(result.length <= 1, `Duplicate result in ${table}`);
+          return result[0] ?? null;
+        },
+      };
+      return query;
+    },
+  };
+  const ctx = {
+    db,
+    scheduler: { runAfter: async () => undefined },
+  } as unknown as MutationCtx;
+  return { ctx, db, all: (table: string) => stored(table) };
+}
+
+function callMutation<Args, Result>(definition: unknown, ctx: MutationCtx, args: Args) {
+  const registered = definition as { _handler(context: MutationCtx, input: Args): Promise<Result> };
+  return registered._handler(ctx, args);
+}
+
+function overlappingScanContext(mutationCtx: MutationCtx) {
+  let cursorReads = 0;
+  let mutations = 0;
+  let releaseReads!: () => void;
+  let releaseFirstMutation!: () => void;
+  const bothRead = new Promise<void>((resolve) => { releaseReads = resolve; });
+  const firstMutationDone = new Promise<void>((resolve) => { releaseFirstMutation = resolve; });
+  const ctx = {
+    runMutation: async (ref: Ref, input: unknown) => {
+      switch (getFunctionName(ref)) {
+        case "clientLedger:getNextBlock":
+          cursorReads++;
+          if (cursorReads === 2) releaseReads();
+          await bothRead;
+          return 50n;
+        case "celoDeposits:recordDepositBatch": {
+          const result = await callMutation(recordDepositBatch, mutationCtx, input);
+          mutations++;
+          if (mutations === 1) releaseFirstMutation();
+          return result;
+        }
+        default:
+          throw new Error(`Unexpected mutation ${getFunctionName(ref)}`);
+      }
+    },
+  } as unknown as ActionCtx;
+  return { ctx, firstMutationDone };
+}
+
+const transferEvent = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
+const sender = "0x1111111111111111111111111111111111111111" as const;
+
+function transferLog(txHash: `0x${string}`, logIndex: number, blockNumber: number) {
+  return {
+    address: CELO_CONTRACTS.USDT,
+    topics: encodeEventTopics({ abi: [transferEvent], eventName: "Transfer", args: { from: sender, to: treasury } }),
+    data: numberToHex(1_200_000, { size: 32 }),
+    logIndex: numberToHex(logIndex),
+    blockNumber: numberToHex(blockNumber),
+    transactionIndex: "0x0",
+    transactionHash: txHash,
+    blockHash: txHash,
+    removed: false,
+  };
+}
+
+test("interleaved scans keep unique transfers idempotently and advance the cursor once", async (t) => {
+  configure(t);
+  const store = depositStore();
+  store.db.insert("depositCursors", { treasury, nextBlock: 50n }, "cursor");
+  const overlap = overlappingScanContext(store.ctx);
+  const firstHash = `0x${"a".repeat(64)}` as `0x${string}`;
+  const secondHash = `0x${"b".repeat(64)}` as `0x${string}`;
+  const firstLog = transferLog(firstHash, 0, 60);
+  const secondLog = transferLog(secondHash, 1, 61);
+  let logCalls = 0;
+  mockRpc(t, 123n, async () => {
+    logCalls++;
+    if (logCalls === 1) return [firstLog];
+    await overlap.firstMutationDone;
+    return [firstLog, secondLog];
+  });
+
+  const [first, second] = await Promise.all([
+    callAction<Record<string, never>, ScanResult>(scanCron, overlap.ctx, {}),
+    callAction<Record<string, never>, ScanResult>(scanCron, overlap.ctx, {}),
+  ]);
+
+  assert.deepEqual(first, { scannedThroughBlock: 99, caughtUp: true, blocksBehind: 0 });
+  assert.deepEqual(second, { scannedThroughBlock: 99, caughtUp: true, blocksBehind: 0 });
+  assert.equal(store.all("depositCursors")[0].nextBlock, 100n);
+  const keys = store.all("treasuryTransfers").map((row) => `${String(row.txHash)}:${String(row.logIndex)}`).sort();
+  assert.deepEqual(keys, [`${firstHash}:0`, `${secondHash}:1`].sort());
 });

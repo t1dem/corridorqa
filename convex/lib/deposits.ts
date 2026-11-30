@@ -1,9 +1,20 @@
 import { ConvexError } from "convex/values";
-import type { Address } from "viem";
+import { formatUnits, type Address } from "viem";
+import { USDT_DECIMALS } from "../../src/lib/celo-config";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { recordEntry } from "./ledger";
+import { scheduleTelegram } from "./telegram";
 
 export const DEPOSIT_CONFIRMATIONS = 24n;
+
+export type ScannedDepositTransfer = {
+  txHash: string;
+  logIndex: number;
+  blockNumber: bigint;
+  sender: string;
+  amountUnits: bigint;
+};
 
 export function treasuryAddress(): Address | null {
   const address = process.env.ALTANA_WALLET_ADDRESS?.trim().toLowerCase();
@@ -39,4 +50,31 @@ export async function ensureDepositCursor(ctx: MutationCtx, treasury: string, he
   if (nextBlock > head + 1n) throw new Error("CELO_DEPOSIT_START_BLOCK is ahead of the chain.");
   await ctx.db.insert("depositCursors", { treasury, nextBlock });
   return nextBlock;
+}
+
+export async function recordDepositTransfers(
+  ctx: MutationCtx, treasury: string, transfers: ScannedDepositTransfer[],
+) {
+  for (const transfer of transfers) {
+    const txHash = transfer.txHash.toLowerCase();
+    const existing = await ctx.db.query("treasuryTransfers").withIndex("by_tx_log", (q) =>
+      q.eq("txHash", txHash).eq("logIndex", transfer.logIndex),
+    ).unique();
+    if (existing) continue;
+
+    const sender = transfer.sender.toLowerCase();
+    const wallet = sender === treasury ? null : await findWalletByAddress(ctx, sender);
+    const ownerId = wallet && transfer.amountUnits > 0n && transfer.blockNumber > wallet.linkedAfterBlock
+      ? wallet.ownerId : undefined;
+    await ctx.db.insert("treasuryTransfers", { ...transfer, txHash, sender, treasury, ownerId, recordedAt: Date.now() });
+    if (ownerId) {
+      await recordEntry(ctx, ownerId, { kind: "deposit", amountUnits: transfer.amountUnits, txHash });
+      await scheduleTelegram(ctx, {
+        userId: ownerId,
+        role: "client",
+        text: `Deposit credited: ${formatUnits(transfer.amountUnits, USDT_DECIMALS)} USDT.`,
+        path: "/app/wallet",
+      });
+    }
+  }
 }
