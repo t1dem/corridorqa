@@ -6,8 +6,8 @@ import {
 import { INSUFFICIENT_BALANCE, rewardToUnits } from "../src/lib/ledger-money";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, type MutationCtx } from "./_generated/server";
-import { requireOwnedTask, requireUser, validateEvmAddress } from "./lib/auth";
-import { claimAccessArgs, requireActiveClaim } from "./lib/claims";
+import { getCurrentUser, requireOwnedTask, requireUser, validateEvmAddress } from "./lib/auth";
+import { canAccessClaim, claimAccessArgs, isActiveClaim, requireActiveClaim } from "./lib/claims";
 import { consumeEvidenceLimit } from "./lib/evidenceLimits";
 import { finishTaskReserve, reserveTaskReward, tryReserveTaskReward } from "./lib/ledger";
 import {
@@ -88,7 +88,48 @@ export const submitForClaim = mutation({
     verificationToken: v.string(),
   },
   handler: async (ctx, args) => {
-    const { claim, task, now } = await requireActiveClaim(ctx, args);
+    const [claim, user] = await Promise.all([ctx.db.get("claims", args.claimId), getCurrentUser(ctx)]);
+    if (!claim || !await canAccessClaim(claim, user?._id, args.claimAccessToken)) {
+      throw new ConvexError({ code: "claim_unavailable", message: "Claim not found." });
+    }
+    const videoSha256 = args.videoSha256.toLowerCase();
+    const existing = await ctx.db.query("submissions").withIndex("by_claim", (q) => q.eq("claimId", claim._id)).unique();
+    const sameJson = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+    // A mutation can commit while its response is lost; only a field-for-field repeat is safe to treat as that retry.
+    const exactRepeat = (submission: Doc<"submissions">) =>
+      submission.testerHandle === args.testerHandle.trim() &&
+      submission.testerWallet === args.testerWallet.trim() &&
+      submission.testerNotes === args.testerNotes.trim() &&
+      submission.videoStorageId === args.videoStorageId &&
+      submission.videoMimeType === args.videoMimeType &&
+      submission.videoSizeBytes === args.videoSizeBytes &&
+      submission.videoDurationSec === args.videoDurationSec &&
+      submission.videoSha256 === videoSha256 &&
+      submission.countryCode === args.countryCode &&
+      submission.asnOrg === args.asnOrg &&
+      sameJson(submission.stepResults, args.stepResults) &&
+      sameJson(submission.recordingFacts, args.recordingFacts) &&
+      submission.verdictStatus === args.verdictStatus &&
+      sameJson(submission.verdictChecks, args.verdictChecks) &&
+      submission.aiSummary === args.aiSummary &&
+      submission.localAmount === args.localAmount &&
+      submission.fxRate === args.fxRate &&
+      submission.ripioUrl === (args.ripioUrl ?? undefined);
+    if (existing && exactRepeat(existing)) {
+      const [existingTask, payout] = await Promise.all([
+        ctx.db.get("tasks", claim.taskId),
+        ctx.db.query("payouts").withIndex("by_submission", (q) => q.eq("submissionId", existing._id)).unique(),
+      ]);
+      if (existingTask) {
+        return { submissionId: existing._id, payoutId: payout?._id ?? null, taskStatus: existingTask.status, verdictStatus: existing.verdictStatus };
+      }
+    }
+
+    const task = await ctx.db.get("tasks", claim.taskId);
+    const now = Date.now();
+    if (!task || !isActiveClaim(task, claim, now)) {
+      throw new ConvexError({ code: "claim_unavailable", message: "This claim is no longer active." });
+    }
     const testerWallet = validateRecipient(args.testerWallet);
     const testerHandle = args.testerHandle.trim();
     const testerNotes = args.testerNotes.trim();
@@ -106,7 +147,6 @@ export const submitForClaim = mutation({
     if ([args.localAmount, args.fxRate].some((value) => value !== undefined && (!Number.isFinite(value) || value <= 0))) {
       throw new ConvexError("The payout quote is invalid.");
     }
-    const videoSha256 = args.videoSha256.toLowerCase();
     if (!/^[a-f0-9]{64}$/.test(videoSha256)) throw new ConvexError("The video SHA-256 is invalid.");
     const file = await ctx.db.system.get("_storage", args.videoStorageId);
     const base64Hash = Base64.fromByteArray(Uint8Array.from(videoSha256.match(/../g) ?? [], (byte) => parseInt(byte, 16)));

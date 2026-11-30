@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isAddress } from "viem";
+import type { Id } from "../../../../../../convex/_generated/dataModel";
 import { useAuth } from "@/components/providers/AppProviders";
 import { connectBrowserWallet } from "@/lib/firebase";
 import { getVerifiedSubmissionFields, MAX_VIDEO_BYTES, MAX_VIDEO_DURATION_SEC, MIN_VIDEO_DURATION_SEC, TESTER_VERIFICATION_HEADER, VIDEO_MIME_TYPES } from "@/lib/tester-verification";
@@ -88,6 +89,29 @@ async function verifyError(response: Response) {
 
 type Phase = "idle" | "verifying" | "uploading";
 
+type CachedVerification = {
+  claimId: Id<"claims">;
+  file: File;
+  fileSize: number;
+  lastModified: number;
+  testerWallet: string;
+  testerNotes: string;
+  testerHandle: string;
+  videoDurationSec: number;
+  verification: VerifyResponse;
+  verificationToken: string | null;
+  videoStorageId?: Id<"_storage">;
+};
+
+function cacheMatchesFile(cache: CachedVerification | null, video: PickedVideo, claimId: Id<"claims">) {
+  return cache?.claimId === claimId && cache.file === video.file &&
+    cache.fileSize === video.file.size && cache.lastModified === video.file.lastModified;
+}
+
+function verificationRejected(failure: unknown) {
+  return errorMessage(failure).includes("Verify this video for the active claim");
+}
+
 /** What the agent looks at while "Checking your video…" runs, so a long wait reads as work, not a hang. */
 const CHECKING = ["The code is in the video", "It was recorded on a local network", "The video is new and unedited", "The wallet can be paid"];
 
@@ -118,6 +142,12 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
   const [error, setError] = useState<string | null>(null);
   const [walletError, setWalletError] = useState<string | null>(null);
   const filled = useRef(false);
+  // Memory-only retry state: the signed verification token must never be written to browser storage.
+  const verificationCache = useRef<CachedVerification | null>(null);
+
+  useEffect(() => {
+    verificationCache.current = null;
+  }, [claim._id]);
 
   // Fill wallet and handle from the profile once it loads; never overwrite what the tester typed.
   useEffect(() => {
@@ -134,6 +164,7 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
     try {
       const next = await inspectVideo(file, sample);
       if (video) URL.revokeObjectURL(video.url);
+      verificationCache.current = null;
       setVideo(next);
     } catch (failure) {
       setPickError(errorMessage(failure));
@@ -160,8 +191,8 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
       setError("Add your screen recording first.");
       return;
     }
+    const picked: PickedVideo = video;
     setError(null);
-    setPhase("verifying");
     try {
       const testerWallet = wallet.trim();
       const testerNotes = notes.trim();
@@ -170,73 +201,113 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onB
       if (testerNotes.length < 5) throw new Error("Write a short note about what you saw (at least 5 characters).");
       if (testerHandle.length < 2) throw new Error("Enter your handle (at least 2 characters).");
 
-      let verification: VerifyResponse;
-      let verificationToken: string | null = null;
-      if (backend.mode === "live") {
-        const form = new FormData();
-        form.set("video", video.file);
-        form.set("missionNonce", claim.nonce);
-        form.set("missionExpiresAt", new Date(claim.expiresAt).toISOString());
-        form.set("expectedCountryCode", task.targetCountryCode);
-        form.set("targetUrl", task.targetUrl);
-        form.set("checklistPrompt", task.checklistPrompt);
-        form.set("corridor", task.corridor);
-        form.set("rewardUsdt", String(task.rewardUsdt));
-        form.set("testerWallet", testerWallet);
-        form.set("testerNotes", testerNotes);
-        form.set("videoDurationSec", String(video.duration));
-        form.set("claimId", claim._id);
-        if (claimAccessToken) form.set("claimAccessToken", claimAccessToken);
-        const headers = new Headers();
-        if (auth.firebaseUser) headers.set("Authorization", `Bearer ${await auth.firebaseUser.getIdToken()}`);
+      async function verify(videoStorageId?: Id<"_storage">) {
+        setPhase("verifying");
+        let verification: VerifyResponse;
+        let verificationToken: string | null = null;
+        if (backend.mode === "live") {
+          const form = new FormData();
+          form.set("video", picked.file);
+          form.set("missionNonce", claim.nonce);
+          form.set("missionExpiresAt", new Date(claim.expiresAt).toISOString());
+          form.set("expectedCountryCode", task.targetCountryCode);
+          form.set("targetUrl", task.targetUrl);
+          form.set("checklistPrompt", task.checklistPrompt);
+          form.set("corridor", task.corridor);
+          form.set("rewardUsdt", String(task.rewardUsdt));
+          form.set("testerWallet", testerWallet);
+          form.set("testerNotes", testerNotes);
+          form.set("videoDurationSec", String(picked.duration));
+          form.set("claimId", claim._id);
+          if (claimAccessToken) form.set("claimAccessToken", claimAccessToken);
+          const headers = new Headers();
+          if (auth.firebaseUser) headers.set("Authorization", `Bearer ${await auth.firebaseUser.getIdToken()}`);
 
-        const response = await fetch("/api/tester/verify", { method: "POST", body: form, headers });
-        if (!response.ok) throw new Error(await verifyError(response));
-        verification = await response.json() as VerifyResponse;
-        verificationToken = response.headers.get(TESTER_VERIFICATION_HEADER);
-        if (!verificationToken) {
-          throw new Error("The server checked the video but can’t sign the result (video verification is not configured).");
+          const response = await fetch("/api/tester/verify", { method: "POST", body: form, headers });
+          if (!response.ok) throw new Error(await verifyError(response));
+          verification = await response.json() as VerifyResponse;
+          verificationToken = response.headers.get(TESTER_VERIFICATION_HEADER);
+          if (!verificationToken) {
+            throw new Error("The server checked the video but can’t sign the result (video verification is not configured).");
+          }
+        } else {
+          verification = await verifyPreviewVideo({
+            file: picked.file,
+            durationSec: picked.duration,
+            missionNonce: claim.nonce,
+            missionExpiresAt: claim.expiresAt,
+            expectedCountryCode: task.targetCountryCode,
+            checklistPrompt: task.checklistPrompt,
+            testerWallet,
+          });
         }
-      } else {
-        verification = await verifyPreviewVideo({
-          file: video.file,
-          durationSec: video.duration,
-          missionNonce: claim.nonce,
-          missionExpiresAt: claim.expiresAt,
-          expectedCountryCode: task.targetCountryCode,
-          checklistPrompt: task.checklistPrompt,
+        const next: CachedVerification = {
+          claimId: claim._id,
+          file: picked.file,
+          fileSize: picked.file.size,
+          lastModified: picked.file.lastModified,
           testerWallet,
+          testerNotes,
+          testerHandle,
+          videoDurationSec: picked.duration,
+          verification,
+          verificationToken,
+          videoStorageId,
+        };
+        verificationCache.current = next;
+        return next;
+      }
+
+      async function send(cached: CachedVerification) {
+        const { verification, verificationToken } = cached;
+        if (!verification.hygiene.valid) {
+          throw new Error(`This payout wallet can’t receive payments: ${verification.hygiene.blockedReason ?? "use your own personal wallet"}.`);
+        }
+
+        setPhase("uploading");
+        const previewVideoUrl = backend.mode === "live" ? ""
+          : picked.sample ? SAMPLE_VIDEO
+            : picked.file.size <= PREVIEW_INLINE_BYTES ? await readAsDataUrl(picked.file) : picked.url;
+        const fields = getVerifiedSubmissionFields(verification.verdict, verification.fxPreview, verification.ripioUrl);
+        return backend.submitVerified({
+          claimId: claim._id,
+          linkSecret,
+          claimAccessToken,
+          testerHandle,
+          testerWallet,
+          testerNotes,
+          videoMimeType: verification.videoMimeType,
+          videoSizeBytes: verification.videoSizeBytes,
+          videoDurationSec: picked.duration,
+          videoSha256: verification.videoSha256,
+          countryCode: verification.countryCode ?? undefined,
+          asnOrg: verification.asnOrg ?? undefined,
+          ...fields,
+          verdictChecks: fields.verdictChecks.map(({ id, label, passed, severity, detail }) => ({ id, label, passed, severity, detail })),
+          verificationToken: verificationToken ?? "",
+          file: picked.file,
+          previewVideoUrl,
+          videoStorageId: cached.videoStorageId,
+          onVideoUploaded(storageId) {
+            cached.videoStorageId = storageId;
+            if (verificationCache.current === cached) verificationCache.current = { ...cached, videoStorageId: storageId };
+          },
         });
       }
-      if (!verification.hygiene.valid) {
-        throw new Error(`This payout wallet can’t receive payments: ${verification.hygiene.blockedReason ?? "use your own personal wallet"}.`);
-      }
 
-      setPhase("uploading");
-      const previewVideoUrl = backend.mode === "live" ? ""
-        : video.sample ? SAMPLE_VIDEO
-          : video.file.size <= PREVIEW_INLINE_BYTES ? await readAsDataUrl(video.file) : video.url;
-      const fields = getVerifiedSubmissionFields(verification.verdict, verification.fxPreview, verification.ripioUrl);
-      const outcome = await backend.submitVerified({
-        claimId: claim._id,
-        linkSecret,
-        claimAccessToken,
-        testerHandle,
-        testerWallet,
-        testerNotes,
-        videoMimeType: verification.videoMimeType,
-        videoSizeBytes: verification.videoSizeBytes,
-        videoDurationSec: video.duration,
-        videoSha256: verification.videoSha256,
-        countryCode: verification.countryCode ?? undefined,
-        asnOrg: verification.asnOrg ?? undefined,
-        ...fields,
-        verdictChecks: fields.verdictChecks.map(({ id, label, passed, severity, detail }) => ({ id, label, passed, severity, detail })),
-        verificationToken: verificationToken ?? "",
-        file: video.file,
-        previewVideoUrl,
-      });
-      onDone({ verification, outcome });
+      const fileCache = cacheMatchesFile(verificationCache.current, picked, claim._id) ? verificationCache.current : null;
+      const reusable = fileCache?.testerWallet === testerWallet && fileCache.testerNotes === testerNotes &&
+        fileCache.testerHandle === testerHandle && fileCache.videoDurationSec === picked.duration ? fileCache : null;
+      let current = reusable ?? await verify(fileCache?.videoStorageId);
+      let outcome;
+      try {
+        outcome = await send(current);
+      } catch (failure) {
+        if (!reusable || !verificationRejected(failure)) throw failure;
+        current = await verify(current.videoStorageId);
+        outcome = await send(current);
+      }
+      onDone({ verification: current.verification, outcome });
     } catch (failure) {
       setError(errorMessage(failure));
     } finally {

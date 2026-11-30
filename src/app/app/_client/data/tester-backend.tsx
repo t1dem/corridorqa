@@ -36,6 +36,9 @@ export type VerifiedSubmission = Omit<SubmitForClaimArgs, "videoStorageId"> & {
   file: File;
   /** Preview only: where the client workspace can play the video back. */
   previewVideoUrl: string;
+  /** A retry can reuse the object-storage upload that already finished. */
+  videoStorageId?: Id<"_storage">;
+  onVideoUploaded?(storageId: Id<"_storage">): void;
 };
 
 export type UpdateTesterProfileArgs = FunctionArgs<typeof api.tester.updateProfile>;
@@ -192,11 +195,15 @@ export function LiveTesterProvider({ children }: { children: ReactNode }) {
     },
     updateTesterProfile: async (args) => { await updateTesterProfile(args); },
     releaseClaim: async ({ claimAccessToken, ...args }) => { await release({ ...args, ...tokenArg(claimAccessToken) }); },
-    async submitVerified({ file, previewVideoUrl: _previewOnly, claimAccessToken, ...args }) {
-      const url = await uploadUrl({ claimId: args.claimId, linkSecret: args.linkSecret, ...tokenArg(claimAccessToken) });
-      const response = await fetch(url, { method: "POST", headers: { "Content-Type": file.type }, body: file });
-      if (!response.ok) throw new Error("The video upload failed. Try again.");
-      const { storageId } = await response.json() as { storageId: Id<"_storage"> };
+    async submitVerified({ file, previewVideoUrl: _previewOnly, claimAccessToken, videoStorageId, onVideoUploaded, ...args }) {
+      let storageId = videoStorageId;
+      if (!storageId) {
+        const url = await uploadUrl({ claimId: args.claimId, linkSecret: args.linkSecret, ...tokenArg(claimAccessToken) });
+        const response = await fetch(url, { method: "POST", headers: { "Content-Type": file.type }, body: file });
+        if (!response.ok) throw new Error("The video upload failed. Try again.");
+        storageId = (await response.json() as { storageId: Id<"_storage"> }).storageId;
+        onVideoUploaded?.(storageId);
+      }
       return submit({ ...args, videoStorageId: storageId, ...tokenArg(claimAccessToken) });
     },
   }), [claim, firebaseUser, release, submit, telegram, updateTesterProfile, uploadUrl]);
