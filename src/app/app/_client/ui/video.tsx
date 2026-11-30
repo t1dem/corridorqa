@@ -56,11 +56,19 @@ export function VideoPoster({ poster, src, active, className }: {
 }
 
 /** Playback state for one <video>, shared by the player and the step timeline that seeks it. */
-export function usePlayer(fallbackDuration = 0) {
+export function usePlayer(fallbackDuration = 0, resetKey?: unknown) {
   const ref = useRef<HTMLVideoElement>(null);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(fallbackDuration);
   const [playing, setPlaying] = useState(false);
+  const [playedKey, setPlayedKey] = useState(resetKey);
+
+  if (playedKey !== resetKey) {
+    setPlayedKey(resetKey);
+    setTime(0);
+    setDuration(fallbackDuration);
+    setPlaying(false);
+  }
 
   // timeupdate fires only ~4 times a second; while playing, follow the frame clock so the track and the
   // highlighted step move smoothly.
@@ -137,6 +145,12 @@ export function VideoPlayer({ player, src, poster, markers, label, className, mo
   const box = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   const { bind, ref, time, duration, playing, seek, toggle } = player;
+
+  // A removed video can otherwise keep playing after React detaches it.
+  useEffect(() => {
+    const video = ref.current;
+    return () => video?.pause();
+  }, [ref, src]);
 
   // Pause when the player scrolls out of view (phone layout), so nothing plays where nobody watches.
   useEffect(() => {

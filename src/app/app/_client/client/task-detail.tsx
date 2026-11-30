@@ -105,7 +105,7 @@ function Report({ task, detail }: { task: TaskBase; detail: TaskDetail | undefin
   const state = stateOf(task, shown, waiting, detail?.payout, now);
   const place = report?.recording.city ? `${report.recording.city}, ${market.country}` : market.country;
   const hasVideo = Boolean(shown?.videoUrl);
-  const player = usePlayer(shown?.videoDurationSec ?? 0);
+  const player = usePlayer(shown?.videoDurationSec ?? 0, shown?._id);
   const verdict = shown ? verdictOf(shown, report?.steps, steps.length) : null;
   // "Agent is checking" already says it; the decision bar says a decision is due.
   const stateShown = shown?.verdictStatus !== "pending" && !waiting;
