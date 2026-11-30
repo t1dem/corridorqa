@@ -33,6 +33,8 @@ const DATACENTER_ASN_PATTERNS = [
   /\bas\s*(?:8075|13335|14061|15169|16276|16509|20473|24940|396982)\b/i,
 ];
 const DATACENTER_ASNS = new Set(["8075", "13335", "14061", "15169", "16276", "16509", "20473", "24940", "396982"]);
+const GEMINI_VISION_MODEL = "gemini-3.5-flash-lite";
+const GEMINI_HTTP_OPTIONS = { retryOptions: { attempts: 1 } } as const;
 
 function normalizeUntrustedText(text: string): string {
   return text.normalize("NFKD")
@@ -331,7 +333,7 @@ async function runGeminiVideoExtraction(params: {
   ].join("\n");
 
   const response = await ai.models.generateContent({
-    model: "gemini-3.5-flash-lite",
+    model: GEMINI_VISION_MODEL,
     contents: [
       {
         role: "user",
@@ -358,6 +360,9 @@ async function runGeminiVideoExtraction(params: {
       thinkingConfig: { thinkingBudget: 0 },
       abortSignal: AbortSignal.timeout(30_000),
       temperature: 0,
+      automaticContinuation: false,
+      automaticFunctionCalling: { disable: true },
+      httpOptions: GEMINI_HTTP_OPTIONS,
     },
   });
 
