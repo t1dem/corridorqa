@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const MAX_BODY_BYTES = 16_384;
+const baselinesInFlight = new Map<string, ReturnType<typeof runDatacenterBaselineProbe>>();
 const PrecheckSchema = z.object({
   targetUrl: z.string().max(MAX_BASELINE_URL_LENGTH),
   includeX402Quote: z.boolean().optional().default(true),
@@ -64,8 +65,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Use a public HTTP or HTTPS URL on the default port." }, { status: 400 });
   }
 
+  const key = parsed.data.targetUrl;
+  let baselineProbe = baselinesInFlight.get(key);
+  if (!baselineProbe) {
+    baselineProbe = runDatacenterBaselineProbe(parsed.data.targetUrl)
+      .finally(() => baselinesInFlight.delete(key));
+    baselinesInFlight.set(key, baselineProbe);
+  }
   const [baseline, x402Quote] = await Promise.all([
-    runDatacenterBaselineProbe(parsed.data.targetUrl),
+    baselineProbe,
     parsed.data.includeX402Quote ? readChainstackX402Quote() : null,
   ]);
   return NextResponse.json({ baseline, x402Quote });

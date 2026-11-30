@@ -36,10 +36,16 @@ type VerificationClient = {
   getTransactionReceipt: NonNullable<VerifyTxArgs["client"]["getTransactionReceipt"]>;
 };
 
-export async function verifyConfirmedAttributionTx(client: VerificationClient, hash: TxHash): Promise<DecodedSuffix | null> {
+export type ConfirmedAttributionTx =
+  | { status: "pending" }
+  | { status: "final"; verification: DecodedSuffix | null };
+
+export async function verifyConfirmedAttributionTx(client: VerificationClient, hash: TxHash): Promise<ConfirmedAttributionTx> {
   const receipt = await client.getTransactionReceipt({ hash }).catch((error: unknown) => {
     if (error instanceof TransactionReceiptNotFoundError) return null;
     throw error;
   });
-  return receipt?.status === "success" ? verifyAttributionTx({ client, hash }) : null;
+  if (!receipt) return { status: "pending" };
+  if (receipt.status !== "success") return { status: "final", verification: null };
+  return { status: "final", verification: await verifyAttributionTx({ client, hash }) };
 }

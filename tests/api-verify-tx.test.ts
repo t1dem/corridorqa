@@ -13,8 +13,9 @@ test("a tagged plain transaction keeps its decoded attribution", async () => {
     getTransactionReceipt: async () => ({ status: "success", logs: [] }),
   };
 
-  const result = await verifyConfirmedAttributionTx(client, hash);
-  assert.deepEqual(result?.codes, ["celo_15daba53aafd"]);
+  const outcome = await verifyConfirmedAttributionTx(client, hash);
+  assert.equal(outcome.status, "final");
+  assert.deepEqual(outcome.status === "final" ? outcome.verification?.codes : null, ["celo_15daba53aafd"]);
 });
 
 test("an untagged plain transaction is a normal negative result", async () => {
@@ -23,7 +24,21 @@ test("an untagged plain transaction is a normal negative result", async () => {
     getTransactionReceipt: async () => ({ status: "success", logs: [] }),
   };
 
-  assert.equal(await verifyConfirmedAttributionTx(client, hash), null);
+  assert.deepEqual(await verifyConfirmedAttributionTx(client, hash), { status: "final", verification: null });
+});
+
+test("a missing receipt is pending rather than a final negative result", async () => {
+  let transactionCalls = 0;
+  const client = {
+    getTransaction: async () => {
+      transactionCalls++;
+      return { input: "0x12345678", to: recipient };
+    },
+    getTransactionReceipt: async () => null,
+  };
+
+  assert.deepEqual(await verifyConfirmedAttributionTx(client, hash), { status: "pending" });
+  assert.equal(transactionCalls, 0);
 });
 
 test("a transaction lookup failure propagates instead of looking untagged", async () => {

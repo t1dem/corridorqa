@@ -10,6 +10,8 @@ export const dynamic = "force-dynamic";
 const client = createPublicClient({ chain: celo, transport: http(CELO_RPC_URL, CELO_RPC_OPTIONS) });
 const pendingVerifications = new Map<string, ReturnType<typeof verifyConfirmedTag>>();
 const MAX_VERIFICATION_CONCURRENCY = 8;
+const FINAL_VERIFICATION_CACHE_CONTROL = "public, s-maxage=60, stale-while-revalidate=300";
+const PENDING_VERIFICATION_CACHE_CONTROL = "public, s-maxage=5";
 
 function verifyConfirmedTag(hash: TxHash) {
   return verifyConfirmedAttributionTx(client, hash);
@@ -37,7 +39,8 @@ export async function GET(request: Request) {
   }
 
   try {
-    const result = await verification;
+    const outcome = await verification;
+    const result = outcome.status === "final" ? outcome.verification : null;
     const expectedTag = getActiveAttributionTag();
     const matchesOfficialTag = result?.codes.includes(expectedTag) ?? false;
 
@@ -48,7 +51,13 @@ export async function GET(request: Request) {
       celoscanUrl: celoscanTxUrl(hash),
       verification: result,
       verifiedAt: new Date().toISOString(),
-    }, result ? { headers: { "Cache-Control": "public, s-maxage=60" } } : undefined);
+    }, {
+      headers: {
+        "Cache-Control": outcome.status === "final"
+          ? FINAL_VERIFICATION_CACHE_CONTROL
+          : PENDING_VERIFICATION_CACHE_CONTROL,
+      },
+    });
   } catch {
     return NextResponse.json(
       { error: "Onchain transaction verification failed" },

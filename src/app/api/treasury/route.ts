@@ -11,6 +11,8 @@ import { readCommittedMainnetLedger } from "@/lib/mainnet-ledger-static";
 
 export const dynamic = "force-dynamic";
 
+const TREASURY_CACHE_CONTROL = "public, s-maxage=15, stale-while-revalidate=30";
+
 let proofInFlight: ReturnType<typeof readOnchainTreasuryProof> | undefined;
 
 export async function GET() {
@@ -27,7 +29,7 @@ export async function GET() {
       activeAttributionTag: getActiveAttributionTag(),
       contracts: CELO_CONTRACTS,
       onchain,
-    }, { headers: { "Cache-Control": "public, s-maxage=15" } });
+    }, { headers: { "Cache-Control": TREASURY_CACHE_CONTROL } });
   } catch {
     return NextResponse.json(
       { error: "Treasury RPC read failed" },
