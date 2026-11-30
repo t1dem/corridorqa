@@ -200,8 +200,10 @@ function Deposit({ from, to }: { from: string; to: string | null }) {
       </div>
       <div className={css.checkRow}>
         <Button disabled={action.pending} className={css.checkNow} onClick={() => void action.run(async () => {
-          await backend.checkDeposit();
-          toast("Checked Celo. Anything that arrived is in the history.");
+          const scan = await backend.checkDeposit();
+          toast(scan.caughtUp === false
+            ? "Still catching up to Celo. Try again in a few minutes."
+            : "Checked Celo. Anything that arrived is in the history.");
         })}>
           {action.pending ? "Checking…" : "Check now"}
         </Button>
