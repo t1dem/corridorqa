@@ -23,16 +23,29 @@ export function RecordStep({ task, claim, now, onUpload, onRelease, linkSecret, 
 }) {
   const backend = useTesterBackend();
   const action = useAction();
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const [confirming, setConfirming] = useState(false);
   const left = claim.expiresAt - now;
   const low = left < 3 * 60_000;
 
   useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 2000);
+    if (copyState === "idle") return;
+    const timer = window.setTimeout(() => setCopyState("idle"), 2000);
     return () => window.clearTimeout(timer);
-  }, [copied]);
+  }, [copyState]);
+
+  async function copyCode() {
+    if (!navigator.clipboard?.writeText) {
+      setCopyState("failed");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(claim.nonce);
+      setCopyState("copied");
+    } catch {
+      setCopyState("failed");
+    }
+  }
 
   return (
     <div className={css.screen}>
@@ -41,9 +54,8 @@ export function RecordStep({ task, claim, now, onUpload, onRelease, linkSecret, 
       <div className={css.big}>
         <span className={css.codeLine}>
           <span className={css.code}>{claim.nonce}</span>
-          <button type="button" className={buttonClass("secondary", "small", css.copy)}
-            onClick={() => void navigator.clipboard.writeText(claim.nonce).then(() => setCopied(true))}>
-            <IconCopy size={15} /> {copied ? "Copied" : "Copy"}
+          <button type="button" className={buttonClass("secondary", "small", css.copy)} onClick={() => void copyCode()}>
+            <IconCopy size={15} /> {copyState === "copied" ? "Copied" : copyState === "failed" ? "Copy failed" : "Copy"}
           </button>
         </span>
         <span className={cx(css.timer, low && css.timerLow)} role="timer" aria-live="off">{timeLeft(claim.expiresAt, now)} left</span>

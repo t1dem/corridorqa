@@ -285,6 +285,7 @@
   font-weight: 500;
   letter-spacing: 0.04em;
   overflow-wrap: anywhere;
+  user-select: text;
 }
 
 .copy {
