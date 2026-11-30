@@ -29,7 +29,7 @@ const PREVIEW_TELEGRAM: TelegramStatus = {
   linked: false, botUsername: "CorridorQAbot", testerEnabled: true, clientEnabled: true,
 };
 
-export type PreviewWorkspace = PreviewState & { ledger: PreviewLedger; telegram: TelegramStatus };
+export type PreviewWorkspace = PreviewState & { ledger: PreviewLedger; telegram: TelegramStatus; _revision?: number };
 
 /* The preview keeps other clients' tasks and payouts too (the tester's feed and history); the client's money counts only its own. */
 function isReserved(task: Doc<"tasks">) {
@@ -52,7 +52,7 @@ function totalReservedUnits(state: PreviewState) {
   return state.tasks.filter((task) => task.ownerId === state.me._id && isReserved(task)).reduce((sum, task) => sum + rewardToUnits(task.rewardUsdt), 0);
 }
 
-type SavedPreview = PreviewState & Partial<Pick<PreviewWorkspace, "ledger" | "telegram">>;
+type SavedPreview = PreviewState & Partial<Pick<PreviewWorkspace, "ledger" | "telegram" | "_revision">>;
 
 type Shape = {
   str?: readonly string[]; num?: readonly string[]; bool?: readonly string[];
@@ -148,6 +148,7 @@ function validLedger(value: unknown) {
 
 function isSavedPreview(parsed: unknown): parsed is SavedPreview {
   if (!isRecord(parsed) || parsed.version !== 3) return false;
+  if (parsed._revision !== undefined && typeof parsed._revision !== "number") return false;
   if (!Array.isArray(parsed.tasks) || !Array.isArray(parsed.claims) || !Array.isArray(parsed.submissions) || !Array.isArray(parsed.payouts)) return false;
   return shaped(parsed.me, {
     str: ["_id", "tokenIdentifier", "email", "name"], num: ["_creationTime", "createdAt", "updatedAt"],
@@ -239,17 +240,24 @@ export function previewHistory(state: PreviewWorkspace): LedgerEntry[] {
   return entries.sort((a, b) => b.recordedAt - a.recordedAt).slice(0, 50);
 }
 
-export function loadState(): PreviewWorkspace {
+function readStoredState(): PreviewWorkspace | null {
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      const parsed: unknown = JSON.parse(saved);
-      if (isSavedPreview(parsed)) return withPreviewDefaults(parsed);
-    }
+    if (!saved) return null;
+    const parsed: unknown = JSON.parse(saved);
+    return isSavedPreview(parsed) ? withPreviewDefaults(parsed) : null;
   } catch {
-    // Corrupt or blocked storage: start from the sample data.
+    return null;
   }
-  return withPreviewDefaults(createPreviewSeed(Date.now()));
+}
+
+export function loadState(): PreviewWorkspace {
+  // Corrupt or blocked storage: start from the sample data.
+  return readStoredState() ?? withPreviewDefaults(createPreviewSeed(Date.now()));
+}
+
+function revision(state: PreviewWorkspace) {
+  return state._revision ?? 0;
 }
 
 /** The preview runs task and claim expiry transitions when the local store is updated. */
@@ -329,7 +337,9 @@ export function createStore() {
   return {
     get: () => state,
     set(update: (current: PreviewWorkspace) => PreviewWorkspace) {
-      state = sweepExpirations(update(state));
+      const stored = readStoredState();
+      const base = stored && revision(stored) >= revision(state) ? stored : state;
+      state = { ...sweepExpirations(update(base)), _revision: revision(base) + 1 };
       persistState(state);
       notify();
     },

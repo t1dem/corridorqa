@@ -91,3 +91,16 @@ test("quota persistence trims inline videos and ledger entries, then retries onc
   );
   assert.equal(persisted.ledger.returns.length, 50);
 });
+
+test("a writing tab applies its change to the newer shared state", () => {
+  installStorage();
+  const firstTab = createStore();
+  const secondTab = createStore();
+
+  firstTab.set((current) => ({ ...current, telegram: { ...current.telegram, testerEnabled: false } }));
+  secondTab.set((current) => ({ ...current, telegram: { ...current.telegram, clientEnabled: false } }));
+
+  assert.equal(secondTab.get().telegram.testerEnabled, false);
+  assert.equal(secondTab.get().telegram.clientEnabled, false);
+  assert.equal(secondTab.get()._revision, 2);
+});
