@@ -311,6 +311,30 @@ export interface VerifySubmissionInput {
 /** @deprecated Use VerifySubmissionInput. */
 export type SubmissionToVerify = VerifySubmissionInput;
 
+export function screenVerificationText(
+  input: Pick<VerifySubmissionInput, "missionNonce" | "targetUrl" | "checklistPrompt" | "testerNotes" | "observedPriceOrText">,
+): { contextValid: boolean; unsafe: boolean } {
+  const target = input.targetUrl.length <= 2_048 && URL.canParse(input.targetUrl) ? new URL(input.targetUrl) : null;
+  const contextValid = Boolean(target && ["https:", "http:"].includes(target.protocol) &&
+    !target.username && !target.password && input.targetUrl.length <= 2_048 && input.checklistPrompt.trim().length &&
+    input.checklistPrompt.length <= 4_096 && input.testerNotes.length <= 16_384 &&
+    (input.observedPriceOrText?.length ?? 0) <= 4_096 && /^[A-Za-z0-9-]{1,64}$/.test(input.missionNonce.trim()));
+  let decodedTarget = input.targetUrl;
+  if (contextValid) {
+    try {
+      decodedTarget = decodeURIComponent(input.targetUrl);
+    } catch {
+      // The original URL is still scanned if it contains malformed escapes.
+    }
+  }
+  const modelContext = contextValid ? normalizeUntrustedText(`${decodedTarget} ${input.checklistPrompt}`) : "";
+  const nonce = normalizeUntrustedText(input.missionNonce).toUpperCase();
+  const disclosedNonce = contextValid && nonce.length >= 8 && modelContext.toUpperCase().includes(nonce);
+  const textInjection = contextValid && [input.testerNotes, input.observedPriceOrText ?? "", modelContext]
+    .some((text) => detectPromptInjection(text).detected);
+  return { contextValid, unsafe: textInjection || disclosedNonce };
+}
+
 async function runGeminiVideoExtraction(params: {
   videoBase64: string;
   mimeType: string;
@@ -580,11 +604,7 @@ export async function verifyGeoQaSubmission(
   });
 
   // 8. Prompt injection scan on untrusted text fields (hard)
-  const target = input.targetUrl.length <= 2_048 && URL.canParse(input.targetUrl) ? new URL(input.targetUrl) : null;
-  const contextValid = Boolean(target && ["https:", "http:"].includes(target.protocol) &&
-    !target.username && !target.password && input.targetUrl.length <= 2_048 && input.checklistPrompt.trim().length &&
-    input.checklistPrompt.length <= 4_096 && input.testerNotes.length <= 16_384 &&
-    (input.observedPriceOrText?.length ?? 0) <= 4_096 && /^[A-Za-z0-9-]{1,64}$/.test(input.missionNonce.trim()));
+  const { contextValid, unsafe: unsafeContext } = screenVerificationText(input);
   checks.push({
     id: "mission_context",
     label: "Verification inputs are within their expected format and size",
@@ -592,20 +612,6 @@ export async function verifyGeoQaSubmission(
     severity: "hard",
     detail: contextValid ? "Mission context is valid." : "Invalid mission URL, text or nonce.",
   });
-  let decodedTarget = input.targetUrl;
-  if (contextValid) {
-    try {
-      decodedTarget = decodeURIComponent(input.targetUrl);
-    } catch {
-      // The original URL is still scanned if it contains malformed escapes.
-    }
-  }
-  const modelContext = contextValid ? normalizeUntrustedText(`${decodedTarget} ${input.checklistPrompt}`) : "";
-  const nonce = normalizeUntrustedText(input.missionNonce).toUpperCase();
-  const disclosedNonce = contextValid && nonce.length >= 8 && modelContext.toUpperCase().includes(nonce);
-  const textInjection = contextValid && [input.testerNotes, input.observedPriceOrText ?? "", modelContext]
-    .some((text) => detectPromptInjection(text).detected);
-  const unsafeContext = textInjection || disclosedNonce;
   checks.push({
     id: "prompt_injection_text",
     label: "Prompt-injection shield (untrusted submission text)",

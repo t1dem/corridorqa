@@ -111,7 +111,7 @@ test("live verification uses Convex claim data and signs the exact evidence and 
     rewardUsdt: "99",
   }));
   assert.equal(response.status, 200);
-  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(fetch.mock.callCount(), 1);
   const result: {
     videoSha256: string;
     videoSizeBytes: number;
@@ -132,8 +132,8 @@ test("live verification uses Convex claim data and signs the exact evidence and 
   assert.equal(result.verdict.checks.find((check) => check.id === "network_unverified")?.passed, false);
   assert.equal(result.hygiene.valid, true);
   assert.deepEqual(result.verdict.recordingFacts, { device: "Pixel 8" });
-  assert.equal(result.fxPreview?.buyAmountHuman, "5");
-  assert.match(result.ripioUrl ?? "", /^https:\/\/ramp\.ripio\.com\//);
+  assert.equal(result.fxPreview, null);
+  assert.equal(result.ripioUrl, null);
 
   const token = response.headers.get(TESTER_VERIFICATION_HEADER);
   assert.ok(token);
@@ -170,6 +170,36 @@ test("live verification uses Convex claim data and signs the exact evidence and 
   for (const fields of changed) {
     assert.equal(await verifyTesterVerification(secret, { ...evidence, ...fields }, token), false);
   }
+});
+
+test("clean tester text still requests the FX preview in parallel", async (t) => {
+  setEnv(t, {
+    TESTER_VERIFICATION_SECRET: secret,
+    NEXT_PUBLIC_CONVEX_URL: "https://test.convex.cloud",
+  });
+  const fetch = t.mock.method(globalThis, "fetch", async (url: string) => {
+    if (url === "https://api.textilecredit.com/v2/rfq/preview") {
+      return Response.json({ data: {
+        status: "preview",
+        sellAmount: "1250000",
+        buyAmount: "5000000000000000000",
+        takerPays: "1250000",
+        feeAmount: "0",
+      } });
+    }
+    return Response.json({ status: "success", value: { ...claim, testerDeviceModel: "Pixel 8" } });
+  });
+
+  const response = await POST(videoRequest("video/mp4", { authorization: "Bearer firebase-token" }, {
+    testerNotes: "Checked the checkout flow and confirmed the Pix price.",
+  }));
+  assert.equal(response.status, 200);
+  assert.equal(fetch.mock.callCount(), 2);
+  const urls = fetch.mock.calls.map((call) => String(call.arguments[0]));
+  assert.ok(urls.includes("https://api.textilecredit.com/v2/rfq/preview"));
+  const result: { verdict: VerificationVerdict; fxPreview: TextilePreviewQuote | null } = await response.json();
+  assert.notEqual(result.verdict.decision, "REJECTED_INJECTION");
+  assert.equal(result.fxPreview?.buyAmountHuman, "5");
 });
 
 test("live verification refuses missing credentials, unavailable claims and treasury wallets", async (t) => {

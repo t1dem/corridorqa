@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { isAddress, zeroAddress, type Address } from "viem";
 import { z } from "zod";
 import { buildRipioOffRampUrl } from "@/lib/celo-config";
-import { verifyGeoQaSubmission } from "@/lib/fraud-verifier";
+import { screenVerificationText, verifyGeoQaSubmission } from "@/lib/fraud-verifier";
 import { getTreasuryWalletAddress } from "@/lib/mainnet-ledger";
 import { readCloudflareCf, readNetworkTelemetry } from "@/lib/network-telemetry";
 import { checkRecipientHygiene } from "@/lib/sybil-check";
@@ -134,6 +134,15 @@ export async function POST(request: Request) {
     readNetworkTelemetry(request.headers, readCloudflareCf(request));
   const recordingDevice = claim.testerDeviceModel ?? device;
 
+  const textScreen = screenVerificationText({
+    missionNonce: claim.missionNonce,
+    targetUrl: claim.targetUrl,
+    checklistPrompt: claim.checklistPrompt,
+    testerNotes: verifierInput.testerNotes,
+  });
+  const quotePromise = textScreen.unsafe
+    ? Promise.resolve(null)
+    : previewCorridorSwap({ corridor: claim.corridor, sellAmountUsdt: String(claim.rewardUsdt) }).catch(() => null);
   const [verdict, quote] = await Promise.all([
     verifyGeoQaSubmission({
       ...claim,
@@ -142,7 +151,7 @@ export async function POST(request: Request) {
       networkTelemetry: { countryCode: country, asnOrg },
       recordingFacts: city || timeZone || recordingDevice ? { city, timeZone, device: recordingDevice } : undefined,
     }),
-    previewCorridorSwap({ corridor: claim.corridor, sellAmountUsdt: String(claim.rewardUsdt) }).catch(() => null),
+    quotePromise,
   ]);
   if (claim.missionExpiresAt <= Date.now()) return json({ error: "This claim expired during verification." }, 409);
   const fxPreview = quote && (quote.status === "no_quote" || [quote.buyAmountHuman, quote.effectiveRate].every((value) =>
