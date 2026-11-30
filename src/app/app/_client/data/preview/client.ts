@@ -21,6 +21,12 @@ import {
 const MAX_CHECKLIST_STEPS = 10;
 const MAX_CHECKLIST_STEP_LENGTH = 240;
 
+function requireOwnedTask(state: PreviewState, taskId: Id<"tasks">) {
+  const task = requireTask(state, taskId);
+  if (task.ownerId !== state.me._id) throw new ConvexError("Task not found.");
+  return task;
+}
+
 /** The owner's view of a hold, without the guest token hash and counters (same fields as convex/tasks.ts). */
 function ownerClaim(state: PreviewState, task: Doc<"tasks">) {
   const claim = state.claims.find((entry) => entry._id === task.activeClaimId);
@@ -51,7 +57,7 @@ function summarize(state: PreviewState, task: Doc<"tasks">): TaskSummary {
 
 function detail(state: PreviewState, taskId: string): TaskDetail | null {
   const task = state.tasks.find((entry) => entry._id === taskId);
-  if (!task) return null;
+  if (!task || task.ownerId !== state.me._id) return null;
   return {
     ...task,
     ...previewTaskFields(task),
@@ -73,7 +79,8 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
     useTasks() {
       const state = useSnapshot(store);
       return useMemo(
-        () => [...state.tasks].sort((a, b) => b.createdAt - a.createdAt).map((task) => summarize(state, task)),
+        () => state.tasks.filter((task) => task.ownerId === state.me._id)
+          .sort((a, b) => b.createdAt - a.createdAt).map((task) => summarize(state, task)),
         [state],
       );
     },
@@ -85,15 +92,16 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
       const state = useSnapshot(store);
       return useMemo(() => {
         const task = state.tasks.find((entry) => entry._id === taskId);
-        if (!task || PREVIEW_PRODUCT.taskMeta[taskId] || task.kind === undefined) return undefined;
+        if (!task || task.ownerId !== state.me._id || PREVIEW_PRODUCT.taskMeta[taskId] || task.kind === undefined) return undefined;
         return { taskId, ...previewTaskFields(task) };
       }, [state, taskId]);
     },
     useCheckReports() {
       const state = useSnapshot(store);
       return useMemo(() => {
+        const owned = new Set(state.tasks.filter((task) => task.ownerId === state.me._id).map((task) => task._id));
         const reports = state.submissions.flatMap((submission) => {
-          if (PREVIEW_PRODUCT.reports[submission._id] || !submission.stepResults) return [];
+          if (!owned.has(submission.taskId) || PREVIEW_PRODUCT.reports[submission._id] || !submission.stepResults) return [];
           const { level, approvalRate, videosApproved } = PREVIEW_PRODUCT.testerProfile.reputation;
           return [[submission._id, {
             submissionId: submission._id,
@@ -103,7 +111,7 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
           }] as const];
         });
         return reports.length ? Object.fromEntries(reports) : undefined;
-      }, [state.submissions]);
+      }, [state]);
     },
     useMatchingTesters: () => undefined,
     usePolicy() {
@@ -240,7 +248,7 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
 
     async cancelTask(taskId) {
       const state = store.get();
-      const task = requireTask(state, taskId);
+      const task = requireOwnedTask(state, taskId);
       if (task.status === "cancelled") return;
       const claim = state.claims.find((entry) => entry._id === task.activeClaimId);
       if (claim?.status === "held" && claim.expiresAt > Date.now()) {
@@ -261,7 +269,7 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
 
     async reopenTask(taskId) {
       const state = store.get();
-      const task = requireTask(state, taskId);
+      const task = requireOwnedTask(state, taskId);
       if (task.status !== "cancelled" && task.status !== "expired") {
         throw new ConvexError("Only cancelled or expired tasks can be reopened.");
       }
@@ -282,7 +290,7 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
       const state = store.get();
       const submission = state.submissions.find((entry) => entry._id === submissionId);
       if (!submission) throw new ConvexError("Submission not found.");
-      const task = requireTask(state, submission.taskId);
+      const task = requireOwnedTask(state, submission.taskId);
       // Same as convex/submissions.ts: the note is the only place the tester learns why.
       if (decision === "reject" && !reviewNote?.trim()) throw new ConvexError("Tell the tester why you’re rejecting the video.");
       if (state.payouts.some((payout) => payout.taskId === task._id)) {

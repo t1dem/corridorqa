@@ -626,6 +626,11 @@ test("preview funding, reserving, and returns work with local data", async (t) =
   assert.equal(funded.linkedWalletAddress, signer.address.toLowerCase());
   assert.ok(funded.availableUsdt > initial.availableUsdt);
 
+  const foreign = store.get().tasks.find((task) => task.ownerId !== store.get().me._id);
+  assert.ok(foreign);
+  await assert.rejects(demo.cancelTask(foreign._id), /Task not found/);
+  await assert.rejects(demo.reopenTask(foreign._id), /Task not found/);
+
   const taskId = await demo.createTask(taskArgs);
   assertBalance([funded.availableUsdt - 1.5, funded.reservedUsdt + 1.5, funded.spentUsdt], previewBalance(store.get()));
   await demo.cancelTask(taskId);
