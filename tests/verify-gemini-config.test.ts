@@ -79,15 +79,16 @@ function geminiResponse(text: string, finishReason: string, continuationToken?: 
   });
 }
 
-test("Gemini continuation tokens do not multiply verification requests", async (t) => {
+test("Gemini continuation tokens do not multiply verification requests beyond the two passes", async (t) => {
   setEnv(t, { GEMINI_API_KEY: "test-gemini-key" });
+  let continuationCalls = 0;
   const fetch = t.mock.method(globalThis, "fetch", async () =>
-    geminiResponse(extractionText(), "CONTINUATION", "continuation-token"),
+    geminiResponse(continuationCalls++ === 0 ? extractionText() : "Checkout text", "CONTINUATION", "continuation-token"),
   );
 
   const verdict = await verifyGeoQaSubmission(verificationInput());
 
-  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(fetch.mock.callCount(), 2);
   assert.equal(verdict.decision, "NEEDS_HUMAN_REVIEW");
 });
 
@@ -99,6 +100,6 @@ test("retryable Gemini failures are not retried inside one verification", async 
 
   const verdict = await verifyGeoQaSubmission(verificationInput());
 
-  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(fetch.mock.callCount(), 2);
   assert.equal(verdict.decision, "NEEDS_HUMAN_REVIEW");
 });
