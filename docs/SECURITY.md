@@ -34,7 +34,7 @@ We do **not** claim Vision models cryptographically prove GPS location. Instead,
 
 Even under a **full application/LLM compromise**, the agent only holds a scoped **Altana EIP-7702 Session Key** (`buildCorridorSessionPermissions()`):
 
-- **Per-token weekly spend cap:** Hard onchain limit in `USD₮` (6 decimals, e.g. `10_000_000n` = `$10.00`).
+- **Per-token weekly spend cap:** Hard onchain limit in `USD₮` (6 decimals, e.g. `10_000_000n` = `$10.00`). Per-client weekly caps are application limits enforced in the database, while the onchain weekly cap of the Altana session is a single budget shared by all clients.
 - **Contract allowlist:** Restricted strictly to:
   - `USD₮.approve(address,uint256)` (`0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e`)
   - Textile FX `LimitOrderReactor` (`0xa9AA0a64769cBed4d3B1Ceb4Df01CdE915C235b3`)
@@ -45,5 +45,6 @@ Even under a **full application/LLM compromise**, the agent only holds a scoped 
 
 ## 4. Anti-Sybil & Circular-Transfer Protection
 
-- `evaluatePolicyPreFlight()` and `checkRecipientHygiene()` block zero addresses, protocol contracts, and circular transfers back to the treasury wallet.
-- Recipients receive local stablecoins directly without needing pre-funded gas from the treasury, preserving clean independent-user onchain graphs.
+- `checkRecipientHygiene()` validates only recipient format, reserved/protocol addresses, and self-payment back to the treasury wallet. Wallet independence is not verified automatically.
+- `evaluatePolicyPreFlight()` blocks circular transfers back to the treasury wallet.
+- Recipients receive local stablecoins directly without needing pre-funded gas from the treasury, avoiding treasury-to-tester funding links.

@@ -14,9 +14,9 @@ export interface RecipientHygieneReport {
 }
 
 /**
- * Verifies recipient wallet hygiene against Loops House independent-user rules:
- * - Rejects zero address, treasury self-transfers, and protocol contract addresses
- * - Optionally queries Celo Mainnet RPC to inspect wallet history (nonce & balance)
+ * Validates recipient wallet addresses before payout:
+ * - Rejects malformed addresses, treasury self-transfers, and reserved/protocol addresses
+ * - Optionally queries Celo Mainnet RPC for wallet history as a review signal; this does not establish independent ownership
  */
 export async function checkRecipientHygiene(params: {
   recipient: string;
