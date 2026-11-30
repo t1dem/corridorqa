@@ -185,7 +185,7 @@ export function useEarnings(): Earnings | undefined {
         const local = payout.localAmount ?? payout.rewardUsdt * (payout.fxRate ?? 0);
         earnings.allTimeUsd += payout.rewardUsdt;
         earnings.allTimeLocal += local;
-        if (submission.createdAt >= weekAgo) {
+        if ((payout.updatedAt ?? submission.createdAt) >= weekAgo) {
           earnings.weekUsd += payout.rewardUsdt;
           earnings.weekLocal += local;
         }

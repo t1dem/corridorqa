@@ -51,6 +51,7 @@ function payoutDetails(payout: Doc<"payouts">) {
     status: payout.status,
     rewardUsdt: payout.rewardUsdt,
     localAmount: payout.localAmount,
+    updatedAt: payout.updatedAt,
     fxRate: payout.fxRate,
     txHash: payout.txHash,
     failureReason: payout.failureReason ?? payout.error,

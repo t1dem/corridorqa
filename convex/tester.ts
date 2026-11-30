@@ -117,6 +117,7 @@ async function submissionAndPayout(ctx: QueryCtx, submission: Doc<"submissions">
       status: payout.status,
       rewardUsdt: payout.rewardUsdt,
       localAmount: payout.localAmount,
+      updatedAt: payout.updatedAt,
       fxRate: payout.fxRate,
       txHash: payout.txHash,
       failureReason: payout.failureReason ?? payout.error,
