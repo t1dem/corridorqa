@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { MARKET_LIST } from "@/components/model";
+import { useAuth } from "@/components/providers/AppProviders";
 import { useBackend, type TaskSummary } from "../data/backend";
 import { marketFor, relativeTime, timeLeft } from "../data/format";
 import { useNow } from "../data/live-data";
@@ -45,8 +46,10 @@ function GroupIcon({ group }: { group: Group }) {
   );
 }
 
-// Kept for the session so coming back from a report shows the list exactly as it was left.
-let remembered: Filters = { query: "", status: "all", country: "all", site: "all" };
+const DEFAULT_FILTERS: Filters = { query: "", status: "all", country: "all", site: "all" };
+
+// Kept per account for the session so coming back from a report shows the list exactly as it was left.
+const remembered: Record<string, Filters> = {};
 
 /** Inside a group: what moves soonest first, finished ones newest first. */
 function order(a: TaskSummary, b: TaskSummary) {
@@ -56,14 +59,25 @@ function order(a: TaskSummary, b: TaskSummary) {
 
 export function ChecksScreen() {
   const backend = useBackend();
+  const auth = useAuth();
+  const scope = auth.firebaseUser?.uid ?? (backend.mode === "preview" ? "preview" : "signed-out");
+  return <ChecksScreenForUser key={scope} scope={scope} />;
+}
+
+function ChecksScreenForUser({ scope }: { scope: string }) {
+  const backend = useBackend();
   const me = backend.useMe();
   const tasks = backend.useTasks();
   const reports = useCheckReports();
   const now = useNow(1000);
-  const [filters, setFilters] = useState(remembered);
+  const [filters, setFilters] = useState(() => remembered[scope] ?? DEFAULT_FILTERS);
   const query = useDeferredValue(filters.query.trim().toLowerCase());
 
-  const update = (patch: Partial<Filters>) => setFilters((current) => (remembered = { ...current, ...patch }));
+  const update = (patch: Partial<Filters>) => setFilters((current) => {
+    const next = { ...current, ...patch };
+    remembered[scope] = next;
+    return next;
+  });
 
   // Live listMine returns only the owner's checks; in the preview other shops' tasks share the store.
   const mine = useMemo(() => me && tasks ? tasks.filter((task) => task.ownerId === me._id) : undefined, [me, tasks]);
