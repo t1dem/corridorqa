@@ -4,7 +4,7 @@ import { v } from "convex/values";
 import { celoscanTxUrl, isTransactionHash } from "../src/lib/celo-config";
 import { internal } from "./_generated/api";
 import { internalAction } from "./_generated/server";
-import { telegramNotification } from "./lib/telegram";
+import { safeTelegramPath, telegramNotification } from "./lib/telegram";
 
 function appLink(path: string) {
   const base = process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL;
@@ -34,7 +34,7 @@ export const send = internalAction({
         const { userId, role, text, path, txHash } = args.notification;
         const link = await ctx.runQuery(internal.telegram.recipient, { userId, role });
         if (!link) return;
-        const url = appLink(path);
+        const url = appLink(safeTelegramPath(path));
         if (!url) {
           console.warn("Telegram notification dropped because the app URL is unavailable.");
           return;

@@ -26,6 +26,11 @@ export function telegramEnabled(user: Doc<"users">, role: Infer<typeof roleValid
   return (role === "tester" ? user.telegramTesterEnabled : user.telegramClientEnabled) ?? true;
 }
 
+export function safeTelegramPath(path: string) {
+  // Invitation URLs are bearer credentials; Telegram only gets the signed-in work page.
+  return path === "/t" || path.startsWith("/t/") ? "/app/tester/work" : path;
+}
+
 export function telegramText(value: string) {
   // Plain Telegram text still auto-links domains and mentions. Keep inserted text on one line.
   const line = value.slice(0, 1_000).replace(/[\s\p{Cc}\p{Cf}\p{Cs}]+/gu, " ").trim()
