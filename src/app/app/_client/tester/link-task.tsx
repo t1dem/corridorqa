@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { BrandMark } from "@/components/icons";
 import { useAuth } from "@/components/providers/AppProviders";
+import { usePreviewMode } from "@/components/providers/PreviewProvider";
 import { PreviewTesterProvider } from "../data/preview/provider";
-import { PREVIEW_FLAG } from "../data/preview/store";
 import { LiveTesterProvider, useTesterBackend, type ClaimAccess, type ClaimResult } from "../data/tester-backend";
 import { FlowSkeleton, TesterFlow } from "./flow/flow";
 import { buttonClass, cx, s } from "../ui/ui";
@@ -59,12 +59,8 @@ function readAccess(linkSecret: string): ClaimAccess | undefined {
  */
 export function LinkTaskScreen({ linkSecret }: { linkSecret: string }) {
   const auth = useAuth();
-  const [mode, setMode] = useState<"live" | "preview" | null>(null);
-
-  useEffect(() => {
-    const preview = window.localStorage.getItem(PREVIEW_FLAG) === "1" || !auth.isConvexConfigured;
-    setMode(preview ? "preview" : "live");
-  }, [auth.isConvexConfigured]);
+  const { preview } = usePreviewMode();
+  const mode = preview === null ? null : (preview || !auth.isConvexConfigured) ? "preview" : "live";
 
   let content;
   if (mode === null || (mode === "live" && auth.loading)) {
