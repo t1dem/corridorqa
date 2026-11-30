@@ -8,7 +8,9 @@ import { INSUFFICIENT_BALANCE, rewardToUnits } from "../src/lib/ledger-money";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, type MutationCtx } from "./_generated/server";
 import { getCurrentUser, requireOwnedTask, requireUser, validateEvmAddress } from "./lib/auth";
-import { canAccessClaim, claimAccessArgs, isActiveClaim, requireActiveClaim } from "./lib/claims";
+import {
+  canAccessClaim, claimAccessArgs, isActiveOrSubmissionGraceClaim, requireSubmittableClaim,
+} from "./lib/claims";
 import { consumeEvidenceLimit } from "./lib/evidenceLimits";
 import { finishTaskReserve, reserveTaskReward, tryReserveTaskReward } from "./lib/ledger";
 import {
@@ -49,7 +51,7 @@ function validateRecipient(wallet: string) {
 export const generateUploadUrlForClaim = mutation({
   args: claimAccessArgs,
   handler: async (ctx, args) => {
-    const { claim, task, now } = await requireActiveClaim(ctx, args);
+    const { claim, task, now } = await requireSubmittableClaim(ctx, args);
     const issued = claim.uploadUrlsIssued ?? 0;
     if (issued >= 5) throw new ConvexError("Upload limit reached for this claim.");
     await consumeEvidenceLimit(ctx, `upload:${claim.testerId ?? task._id}`, 15, now);
@@ -129,7 +131,7 @@ export const submitForClaim = mutation({
 
     const task = await ctx.db.get("tasks", claim.taskId);
     const now = Date.now();
-    if (!task || !isActiveClaim(task, claim, now)) {
+    if (!task || !isActiveOrSubmissionGraceClaim(task, claim, now)) {
       throw new ConvexError({ code: "claim_unavailable", message: "This claim is no longer active." });
     }
     const testerWallet = validateRecipient(args.testerWallet);

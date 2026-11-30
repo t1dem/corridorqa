@@ -166,6 +166,7 @@ export default defineSchema({
     createdAt: v.number(),
     uploadUrlsIssued: v.optional(v.number()),
     verificationAttempts: v.optional(v.number()),
+    submissionGraceExpiresAt: v.optional(v.number()),
   })
     .index("by_task", ["taskId"])
     .index("by_tester_status", ["testerId", "status"])

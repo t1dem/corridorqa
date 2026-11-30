@@ -7,7 +7,7 @@ import {
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { getCurrentUser, requireUser } from "./lib/auth";
-import { requireActiveClaim, canAccessClaim, isActiveClaim } from "./lib/claims";
+import { requireActiveClaim, canAccessClaim, isActiveClaim, SUBMISSION_GRACE_MS } from "./lib/claims";
 import { findWalletPolicy } from "./lib/policy";
 import { consumeEvidenceLimit } from "./lib/evidenceLimits";
 import { findTelegramLink } from "./lib/telegram";
@@ -68,7 +68,10 @@ export const reserveVerification = mutation({
       throw new ConvexError({ code: "evidence_limit", message: "Verification limit reached for this claim." });
     }
     await consumeEvidenceLimit(ctx, `verify:${claim.testerId ?? task._id}`, 15, now);
-    await ctx.db.patch("claims", id, { verificationAttempts: attempts + 1 });
+    await ctx.db.patch("claims", id, {
+      verificationAttempts: attempts + 1,
+      submissionGraceExpiresAt: claim.submissionGraceExpiresAt ?? claim.expiresAt + SUBMISSION_GRACE_MS,
+    });
     const tester = claim.testerId ? await ctx.db.get("users", claim.testerId) : null;
     return {
       testerDeviceModel: tester?.testerProfile?.deviceModel,

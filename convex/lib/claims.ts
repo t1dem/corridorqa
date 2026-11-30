@@ -11,6 +11,8 @@ export const claimAccessArgs = {
   claimAccessToken: v.optional(v.string()),
 };
 
+export const SUBMISSION_GRACE_MS = 5 * 60 * 1000;
+
 export async function canAccessClaim(
   claim: Doc<"claims">,
   testerId?: Id<"users">,
@@ -21,12 +23,22 @@ export async function canAccessClaim(
   return claim.guestAccessHash === await hashAccessToken(claimAccessToken);
 }
 
-export function isActiveClaim(task: Doc<"tasks">, claim: Doc<"claims">, now: number) {
+function isHeldTaskClaim(task: Doc<"tasks">, claim: Doc<"claims">) {
   return task.status === "claimed" && task.activeClaimId === claim._id &&
-    claim.taskId === task._id && claim.status === "held" && claim.expiresAt > now && task.expiresAt > now;
+    claim.taskId === task._id && claim.status === "held";
 }
 
-export async function requireActiveClaim(
+export function isActiveClaim(task: Doc<"tasks">, claim: Doc<"claims">, now: number) {
+  return isHeldTaskClaim(task, claim) && claim.expiresAt > now && task.expiresAt > now;
+}
+
+export function isActiveOrSubmissionGraceClaim(task: Doc<"tasks">, claim: Doc<"claims">, now: number) {
+  return isHeldTaskClaim(task, claim) && (
+    (claim.expiresAt > now && task.expiresAt > now) || (claim.submissionGraceExpiresAt ?? 0) > now
+  );
+}
+
+async function requireAccessibleClaim(
   ctx: MutationCtx,
   { claimId, claimAccessToken }: { claimId: Id<"claims">; claimAccessToken?: string },
 ) {
@@ -35,9 +47,27 @@ export async function requireActiveClaim(
     throw new ConvexError({ code: "claim_unavailable", message: "Claim not found." });
   }
   const task = await ctx.db.get("tasks", claim.taskId);
-  const now = Date.now();
-  if (!task || !isActiveClaim(task, claim, now)) {
-    throw new ConvexError({ code: "claim_unavailable", message: "This claim is no longer active." });
-  }
-  return { claim, task, now };
+  return { claim, task, now: Date.now() };
+}
+
+function throwInactiveClaim(): never {
+  throw new ConvexError({ code: "claim_unavailable", message: "This claim is no longer active." });
+}
+
+export async function requireActiveClaim(
+  ctx: MutationCtx,
+  args: { claimId: Id<"claims">; claimAccessToken?: string },
+) {
+  const result = await requireAccessibleClaim(ctx, args);
+  if (!result.task || !isActiveClaim(result.task, result.claim, result.now)) throwInactiveClaim();
+  return { ...result, task: result.task };
+}
+
+export async function requireSubmittableClaim(
+  ctx: MutationCtx,
+  args: { claimId: Id<"claims">; claimAccessToken?: string },
+) {
+  const result = await requireAccessibleClaim(ctx, args);
+  if (!result.task || !isActiveOrSubmissionGraceClaim(result.task, result.claim, result.now)) throwInactiveClaim();
+  return { ...result, task: result.task };
 }

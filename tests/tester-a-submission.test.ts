@@ -4,11 +4,16 @@ import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 import type { MutationCtx } from "../convex/_generated/server";
+import { expireClaim } from "../convex/claims";
 import { hashAccessToken } from "../convex/lib/auth";
-import { submitForClaim } from "../convex/submissions";
+import { SUBMISSION_GRACE_MS } from "../convex/lib/claims";
+import { generateUploadUrlForClaim, submitForClaim } from "../convex/submissions";
+import { reserveVerification } from "../convex/tester";
 import { CORRIDOR_TOKENS, CELO_CONTRACTS } from "../src/lib/celo-config";
+import { signTesterVerification } from "../src/lib/tester-verification";
 
 const now = Date.now();
+const secret = "test-verification-key";
 const ownerId = "owner" as Id<"users">;
 const taskId = "task" as Id<"tasks">;
 const claimId = "claim" as Id<"claims">;
@@ -21,11 +26,15 @@ type SubmitResult = FunctionReturnType<typeof api.submissions.submitForClaim>;
 
 function fixture(t: TestContext) {
   const previous = process.env.TESTER_VERIFICATION_SECRET;
-  process.env.TESTER_VERIFICATION_SECRET = "test-verification-key";
+  process.env.TESTER_VERIFICATION_SECRET = secret;
   t.after(() => {
     if (previous === undefined) delete process.env.TESTER_VERIFICATION_SECRET;
     else process.env.TESTER_VERIFICATION_SECRET = previous;
   });
+  let currentTime = now;
+  const realNow = Date.now;
+  Date.now = () => currentTime;
+  t.after(() => { Date.now = realNow; });
 
   const rows = new Map<string, Row[]>();
   let count = 0;
@@ -89,7 +98,11 @@ function fixture(t: TestContext) {
     },
   } as unknown as MutationCtx;
 
-  return { ctx, db, jobs, insert, all: (table: string) => stored(table) };
+  return {
+    ctx, db, jobs, insert,
+    advance: (ms: number) => { currentTime += ms; },
+    all: (table: string) => stored(table),
+  };
 }
 
 async function seedHeldClaim(f: ReturnType<typeof fixture>, patch: Partial<Doc<"claims">> = {}) {
@@ -98,7 +111,7 @@ async function seedHeldClaim(f: ReturnType<typeof fixture>, patch: Partial<Doc<"
     ownerId, targetCountryCode: "BR", corridor: "wBRL", checklistPrompt: "Confirm the price",
     rewardUsdt: 1, visibility: "link_only", linkSecret: "b".repeat(64), payoutMode: "manual",
     proofRequirement: "video_required", status: "claimed", activeClaimId: claimId,
-    expiresAt: now + 600_000, createdAt: now, updatedAt: now,
+    expiresAt: now + 3_600_000, createdAt: now, updatedAt: now,
   };
   const claim: Doc<"claims"> = {
     _id: claimId, _creationTime: now, taskId, nonce: "CQ-TEST-2345", status: "held",
@@ -136,6 +149,51 @@ function callSubmit(ctx: MutationCtx, args: SubmitArgs): Promise<SubmitResult> {
   return registered._handler(ctx, args);
 }
 
+function callGenerateUploadUrl(ctx: MutationCtx) {
+  const registered = generateUploadUrlForClaim as unknown as {
+    _handler(context: MutationCtx, input: FunctionArgs<typeof api.submissions.generateUploadUrlForClaim>): Promise<string>;
+  };
+  return registered._handler(ctx, { claimId, claimAccessToken: guestToken });
+}
+
+function callReserveVerification(ctx: MutationCtx) {
+  const registered = reserveVerification as unknown as {
+    _handler(
+      context: MutationCtx,
+      input: FunctionArgs<typeof api.tester.reserveVerification>,
+    ): Promise<FunctionReturnType<typeof api.tester.reserveVerification>>;
+  };
+  return registered._handler(ctx, { claimId, claimAccessToken: guestToken, missionNonce: "CQ-TEST-2345" });
+}
+
+function callExpireClaim(ctx: MutationCtx) {
+  const registered = expireClaim as unknown as {
+    _handler(context: MutationCtx, input: { claimId: Id<"claims"> }): Promise<void>;
+  };
+  return registered._handler(ctx, { claimId });
+}
+
+async function signedSubmitArgs(
+  f: ReturnType<typeof fixture>, task: Doc<"tasks">, claim: Doc<"claims">, overrides: Partial<SubmitArgs> = {},
+): Promise<SubmitArgs> {
+  const videoSha256 = "c".repeat(64);
+  const videoStorageId = f.insert("_storage", {
+    sha256: videoSha256, size: 4, contentType: "video/mp4",
+  }) as Id<"_storage">;
+  const args = submitArgs({ videoStorageId, videoSha256, ...overrides });
+  const verificationToken = await signTesterVerification(secret, {
+    ...args,
+    missionNonce: claim.nonce,
+    missionExpiresAt: claim.expiresAt,
+    expectedCountryCode: task.targetCountryCode,
+    targetUrl: task.targetUrl,
+    checklistPrompt: task.checklistPrompt,
+    corridor: task.corridor,
+    rewardUsdt: task.rewardUsdt,
+  });
+  return { ...args, verificationToken };
+}
+
 test("submission rejects settlement contract wallets before storing evidence", async (t) => {
   const f = fixture(t);
   await seedHeldClaim(f);
@@ -144,4 +202,64 @@ test("submission rejects settlement contract wallets before storing evidence", a
   }
   assert.equal(f.all("submissions").length, 0);
   assert.equal(f.all("claims")[0]?.status, "held");
+});
+
+test("a reserved verification can finish uploading inside its one submission grace", async (t) => {
+  const f = fixture(t);
+  const { task, claim } = await seedHeldClaim(f);
+  await callReserveVerification(f.ctx);
+  const reserved = f.all("claims")[0];
+  assert.equal(reserved.verificationAttempts, 1);
+  assert.equal(reserved.submissionGraceExpiresAt, claim.expiresAt + SUBMISSION_GRACE_MS);
+
+  const args = await signedSubmitArgs(f, task, claim);
+  f.advance(301_000);
+  assert.equal(await callGenerateUploadUrl(f.ctx), "https://upload.example/url");
+  const result = await callSubmit(f.ctx, args);
+  assert.equal(result.taskStatus, "in_review");
+  assert.equal(f.all("submissions").length, 1);
+  assert.equal(f.all("claims")[0]?.status, "submitted");
+});
+
+test("submission and new verification stop at the end of the grace", async (t) => {
+  const f = fixture(t);
+  const { task, claim } = await seedHeldClaim(f);
+  await callReserveVerification(f.ctx);
+  const args = await signedSubmitArgs(f, task, claim);
+  f.advance(301_000 + SUBMISSION_GRACE_MS);
+
+  await assert.rejects(callGenerateUploadUrl(f.ctx), /no longer active/);
+  await assert.rejects(callSubmit(f.ctx, args), /no longer active/);
+  await assert.rejects(callReserveVerification(f.ctx), /no longer active/);
+  assert.equal(f.all("submissions").length, 0);
+});
+
+test("an expired claim without a reserved verification gets no submission grace", async (t) => {
+  const f = fixture(t);
+  const { task, claim } = await seedHeldClaim(f, { expiresAt: Date.now() - 1 });
+  const args = await signedSubmitArgs(f, task, claim);
+
+  await assert.rejects(callGenerateUploadUrl(f.ctx), /no longer active/);
+  await assert.rejects(callSubmit(f.ctx, args), /no longer active/);
+  assert.equal(f.all("submissions").length, 0);
+});
+
+test("claim expiry waits for the grace and then releases the task", async (t) => {
+  const f = fixture(t);
+  const { claim } = await seedHeldClaim(f);
+  await callReserveVerification(f.ctx);
+  await callReserveVerification(f.ctx);
+  assert.equal(f.all("claims")[0]?.submissionGraceExpiresAt, claim.expiresAt + SUBMISSION_GRACE_MS);
+  f.advance(301_000);
+
+  await callExpireClaim(f.ctx);
+  assert.equal(f.all("claims")[0]?.status, "held");
+  assert.equal(f.all("tasks")[0]?.status, "claimed");
+  assert.deepEqual(f.jobs.map((job) => job.time), [claim.expiresAt + SUBMISSION_GRACE_MS]);
+
+  f.advance(SUBMISSION_GRACE_MS);
+  await callExpireClaim(f.ctx);
+  assert.equal(f.all("claims")[0]?.status, "expired");
+  assert.equal(f.all("tasks")[0]?.status, "open");
+  assert.equal(f.all("tasks")[0]?.activeClaimId, undefined);
 });
