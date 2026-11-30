@@ -143,3 +143,10 @@
     font-size: 24px;
   }
 }
+
+/* The smallest phones keep the bar on one row; the amount is in Payment just below. */
+@media (max-width: 359px) {
+  .approveAmount {
+    display: none;
+  }
+}

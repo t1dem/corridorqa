@@ -359,6 +359,7 @@
 
   .cardTitle {
     font-size: 16px;
+    -webkit-line-clamp: 3;
   }
 
   .cardActions > button {

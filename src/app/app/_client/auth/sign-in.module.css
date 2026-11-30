@@ -159,4 +159,11 @@
   .authAside {
     display: none;
   }
+
+  /* Text links stay text, but get a thumb-sized target. */
+  .authSwitch button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
 }

@@ -120,6 +120,12 @@ const NAV: Record<Role, { href: string; label: string; icon: ReactNode }[]> = {
   ],
 };
 
+// Phones have no room for Balance beside the avatar, so there it becomes the second tab.
+const TABS: Record<Role, { href: string; label: string; icon: ReactNode }[]> = {
+  client: [...NAV.client, { href: "/app/wallet", label: "Balance", icon: <IconWallet size={20} /> }],
+  tester: NAV.tester,
+};
+
 export const ROLE_HOME: Record<Role, string> = { client: "/app", tester: "/app/tester" };
 
 function isActive(pathname: string, href: string) {
@@ -254,6 +260,7 @@ function Workspace({ children, onExitPreview }: { children: ReactNode; onExitPre
   const policy = backend.usePolicy();
   const role = roleFor(pathname, me);
   const nav = NAV[role];
+  const tabs = TABS[role];
 
   // The checks list is the client's home; a tester who lands on /app goes to their own home instead.
   // A sign-in that came from a task link goes back there (SignInReturn), not to the tester home.
@@ -275,7 +282,7 @@ function Workspace({ children, onExitPreview }: { children: ReactNode; onExitPre
   const detail = /^\/app\/(tasks|tester\/tasks)\/|^\/app\/new$/.test(pathname);
 
   return (
-    <div className={cx(css.app, (detail || nav.length < 2) && css.detail)}>
+    <div className={cx(css.app, detail && css.detail)}>
       <header className={css.top}>
         <div className={css.topInner}>
           <Link href={ROLE_HOME[role]} className={css.brand}>
@@ -296,7 +303,7 @@ function Workspace({ children, onExitPreview }: { children: ReactNode; onExitPre
             {onExitPreview ? (
               <button type="button" className={css.previewChip} onClick={onExitPreview}
                 title={role === "tester" ? "Sample data. You play both sides." : "Sample data. Nothing leaves this browser."}>
-                Preview<span aria-hidden>·</span><u>Exit</u>
+                Preview<span className={css.previewExit}><span aria-hidden>·</span><u>Exit</u></span>
               </button>
             ) : null}
             {role === "client" && pathname !== "/app/new" ? (
@@ -306,7 +313,7 @@ function Workspace({ children, onExitPreview }: { children: ReactNode; onExitPre
               </Link>
             ) : null}
             {role === "client" ? (
-              <Link href="/app/wallet" className={cx(css.iconLink, pathname.startsWith("/app/wallet") && css.iconLinkActive)}
+              <Link href="/app/wallet" className={cx(css.iconLink, css.walletLink, pathname.startsWith("/app/wallet") && css.iconLinkActive)}
                 aria-label="Balance" title="Balance" aria-current={pathname.startsWith("/app/wallet") ? "page" : undefined}>
                 <IconWallet size={18} />
               </Link>
@@ -327,7 +334,7 @@ function Workspace({ children, onExitPreview }: { children: ReactNode; onExitPre
       {pathname.startsWith("/app/tester") ? <TesterNetwork>{main}</TesterNetwork> : main}
 
       <nav className={css.tabbar} aria-label="Workspace">
-        {nav.map((item) => (
+        {tabs.map((item) => (
           <Link key={item.href} href={item.href}
             className={cx(css.tab, isActive(pathname, item.href) && css.tabActive)}
             aria-current={isActive(pathname, item.href) ? "page" : undefined}>

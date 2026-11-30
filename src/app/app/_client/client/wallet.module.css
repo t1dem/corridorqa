@@ -453,6 +453,11 @@
     width: 100%;
   }
 
+  /* The check's name is the point of the row; let it wrap instead of cutting it off. */
+  .task {
+    white-space: normal;
+  }
+
   .entry {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: "what amount" "meta tx";

@@ -130,6 +130,11 @@
   cursor: pointer;
 }
 
+.previewExit {
+  display: inline-flex;
+  gap: 6px;
+}
+
 .previewChip u {
   text-underline-offset: 3px;
 }
@@ -421,6 +426,16 @@ button.avatarButton:hover .avatar {
     inset: -7px -2px;
   }
 
+  /* Exit preview is in the account menu; the chip only says this is sample data. */
+  .previewExit {
+    display: none;
+  }
+
+  /* Balance is a tab on phones. */
+  .walletLink {
+    display: none;
+  }
+
   .avatarButton {
     width: 44px;
     height: 44px;
@@ -472,6 +487,13 @@ button.avatarButton:hover .avatar {
   }
 
   .detail .tabbar {
+    display: none;
+  }
+}
+
+/* The smallest phones keep the mark and drop the word so the avatar stays on screen. */
+@media (max-width: 359px) {
+  .brand span {
     display: none;
   }
 }

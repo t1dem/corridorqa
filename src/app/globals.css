@@ -95,6 +95,9 @@ ol {
   padding: 0;
 }
 
+html {
+  -webkit-tap-highlight-color: transparent;
+}
 :focus-visible {
   outline: 2px solid rgba(245, 245, 244, 0.55);
   outline-offset: 2px;
@@ -541,7 +544,24 @@ ol {
     padding: 0 12px;
   }
   .how {
-    padding: 88px 20px 72px;
+    padding: 56px 20px 72px;
+  }
+  /* Thumb-sized targets: the header button, the footer link and every explorer link on /proof. */
+  .nav-links .btn-sm {
+    height: 40px;
+    padding: 0 16px;
+    font-size: 14px;
+  }
+  .nav-brand,
+  .foot-links a,
+  .arow-v a,
+  .lrow a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .arow {
+    padding: 6px 18px;
   }
   .foot-in {
     flex-wrap: wrap;

@@ -155,7 +155,8 @@
 /* Phone: a blocked row puts the money and the reason on one line, the task under them at full width. */
 @media (max-width: 760px) {
   .row {
-    grid-template-columns: minmax(0, 1fr) auto;
+    /* The reason may wrap but never pushes into the money on narrow phones. */
+    grid-template-columns: minmax(0, 1fr) minmax(0, 55%);
     grid-template-areas: "pay end" "main main";
     align-items: baseline;
     gap: 6px 12px;
@@ -193,5 +194,6 @@
 
   .reason {
     white-space: normal;
+    text-align: right;
   }
 }

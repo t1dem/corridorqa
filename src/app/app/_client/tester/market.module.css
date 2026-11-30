@@ -144,6 +144,7 @@
 
   .sectionHead {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     justify-content: stretch;
     gap: 10px;
   }
@@ -168,5 +169,12 @@
 
   .country {
     width: 100%;
+  }
+}
+
+/* Three sort labels and the filter button still fit one row at 320 px. */
+@media (max-width: 359px) {
+  .tools > [role="radiogroup"] > button {
+    padding: 0 4px;
   }
 }
