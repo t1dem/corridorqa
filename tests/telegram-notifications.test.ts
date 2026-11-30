@@ -6,7 +6,7 @@ import type { Id } from "../convex/_generated/dataModel";
 import type { ActionCtx, MutationCtx } from "../convex/_generated/server";
 import http from "../convex/http";
 import { stopChat } from "../convex/telegram";
-import { send } from "../convex/telegramSender";
+import { classifyTelegramFailure, send } from "../convex/telegramSender";
 
 const userId = "user" as Id<"users">;
 const linkId = "link" as Id<"telegramLinks">;
@@ -175,4 +175,75 @@ test("a replayed Telegram stop cannot unlink a newer connection", async (t) => {
   assert.equal((await stop(31)).status, 200);
   assert.equal(db.all("telegramLinks").length, 0);
   assert.equal(replies.length, 2);
+});
+
+test("Telegram failure classification separates retryable and permanent failures", () => {
+  const rateLimited = classifyTelegramFailure(429, { error_code: 429, parameters: { retry_after: 7 } });
+  assert.equal(rateLimited.retryable, true);
+  assert.equal(rateLimited.retryAfterMs, 7_000);
+  assert.equal(rateLimited.unlink, false);
+  assert.equal(classifyTelegramFailure(500, null).retryable, true);
+  assert.equal(classifyTelegramFailure(0, null).retryable, true);
+
+  const blocked = classifyTelegramFailure(403, { error_code: 403, description: "Forbidden: bot was blocked by the user" });
+  assert.equal(blocked.retryable, false);
+  assert.equal(blocked.unlink, true);
+  const missing = classifyTelegramFailure(400, { error_code: 400, description: "Bad Request: chat not found" });
+  assert.equal(missing.retryable, false);
+  assert.equal(missing.unlink, true);
+  const malformed = classifyTelegramFailure(400, { error_code: 400, description: "Bad Request: message is too long" });
+  assert.equal(malformed.retryable, false);
+  assert.equal(malformed.unlink, false);
+});
+
+test("Telegram retries transient delivery failures with backoff and retry_after", async (t) => {
+  configure(t);
+  t.mock.method(console, "warn", () => {});
+  t.mock.method(globalThis, "fetch", async () => Response.json(
+    { ok: false, error_code: 429, parameters: { retry_after: 7 } },
+    { status: 429 },
+  ));
+  const notification = { userId, role: "tester", text: "Payment sent.", path: "/app/tester/work" } as const;
+  const { ctx, mutations, scheduled } = senderCtx();
+
+  await callHandler(internal.telegramSender.send, send, ctx, { notification });
+
+  assert.equal(mutations.length, 0);
+  assert.equal(scheduled.length, 1);
+  assert.equal(scheduled[0].delay, 7_000);
+  assert.deepEqual(scheduled[0].args, { notification, attempt: 1 });
+});
+
+test("Telegram network retries back off and stop after the bounded attempts", async (t) => {
+  configure(t);
+  t.mock.method(console, "warn", () => {});
+  t.mock.method(globalThis, "fetch", async () => {
+    throw new Error("network unavailable");
+  });
+  const notification = { userId, role: "tester", text: "Payment sent.", path: "/app/tester/work" } as const;
+  const { ctx, scheduled } = senderCtx();
+
+  await callHandler(internal.telegramSender.send, send, ctx, { notification });
+  await callHandler(internal.telegramSender.send, send, ctx, { notification, attempt: 1 });
+  await callHandler(internal.telegramSender.send, send, ctx, { notification, attempt: 2 });
+  await callHandler(internal.telegramSender.send, send, ctx, { notification, attempt: 3 });
+
+  assert.deepEqual(scheduled.map(({ delay }) => delay), [5_000, 20_000, 60_000]);
+  assert.deepEqual(scheduled.map(({ args }) => (args as { attempt: number }).attempt), [1, 2, 3]);
+});
+
+test("Telegram permanent chat failures unlink without a retry", async (t) => {
+  configure(t);
+  t.mock.method(console, "warn", () => {});
+  t.mock.method(globalThis, "fetch", async () => Response.json(
+    { ok: false, error_code: 400, description: "Bad Request: chat not found" },
+    { status: 400 },
+  ));
+  const notification = { userId, role: "tester", text: "Payment sent.", path: "/app/tester/work" } as const;
+  const { ctx, mutations, scheduled } = senderCtx();
+
+  await callHandler(internal.telegramSender.send, send, ctx, { notification });
+
+  assert.equal(scheduled.length, 0);
+  assert.deepEqual(mutations, [{ linkId }]);
 });
