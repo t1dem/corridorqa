@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import type { Id } from "../../../../../../convex/_generated/dataModel";
 import type { VerificationVerdict } from "@/lib/fraud-verifier";
 import type { RecipientHygieneReport } from "@/lib/sybil-check";
@@ -28,6 +29,14 @@ export interface LastRun { verification: VerifyResponse; outcome: SubmitResult }
 
 
 export interface PickedVideo { file: File; url: string; duration: number; sample: boolean }
+
+/**
+ * Clock skew between this phone and the server, derived once per query result: serverNow rides along
+ * with the task query, so the offset is recomputed only when a fresh serverNow arrives, not on every render.
+ */
+export function useServerOffset(serverNow: number) {
+  return useMemo(() => serverNow - Date.now(), [serverNow]);
+}
 
 /** The task's checklist as separate lines; clients write one step per line. */
 export function stepsOf(task: { checklistPrompt: string }) {

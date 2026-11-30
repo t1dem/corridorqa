@@ -76,11 +76,13 @@ function testerView(state: PreviewState, task: Doc<"tasks">, claimId?: Id<"claim
       : submissionId ? entry._id === submissionId && entry.testerId === me : entry.testerId === me))
     .sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
   const payout = submission ? state.payouts.find((entry) => entry.submissionId === submission._id) : undefined;
+  // The preview clock is the machine's own; serverNow only mirrors the live query shape.
   return {
     ...taskDetails(state, task),
     activeClaim,
     submission,
     payout: payout ? payoutDetails(payout) : null,
+    serverNow: Date.now(),
   };
 }
 

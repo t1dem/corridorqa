@@ -176,6 +176,7 @@ export const getPublicTaskById = query({
       ...details,
       activeClaim: ownClaim ? claimDetails(ownClaim) : null,
       ...await submissionAndPayout(ctx, submission),
+      serverNow: Date.now(),
     };
   },
 });
@@ -209,7 +210,7 @@ export const getByLinkSecret = query({
       ? claimDetails(claim)
       : claim && isActiveClaim(task, claim, Date.now()) ? { status: "held" as const } : null;
 
-    return { ...details, activeClaim, ...await submissionAndPayout(ctx, submission) };
+    return { ...details, activeClaim, ...await submissionAndPayout(ctx, submission), serverNow: Date.now() };
   },
 });
 

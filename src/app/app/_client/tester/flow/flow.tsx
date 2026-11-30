@@ -8,7 +8,7 @@ import { RecordStep } from "./claim";
 import css from "./flow.module.css";
 import { ReviewStep } from "./overview";
 import { ResultStep } from "./result";
-import type { HeldClaim, LastRun, TaskAccess } from "./shared";
+import { useServerOffset, type HeldClaim, type LastRun, type TaskAccess } from "./shared";
 import { UploadStep } from "./upload";
 
 function heldClaim(task: TesterTask, now: number): HeldClaim | null {
@@ -44,7 +44,8 @@ export function TesterFlow({ task, access, claimAccess, onClaimed, back }: {
   onClaimed?(result: ClaimResult): void;
   back?: ReactNode;
 }) {
-  const now = useNow(1000);
+  // Holds and countdowns compare against server-written expiry times, so they run on the server clock.
+  const now = useNow(1000) + useServerOffset(task.serverNow);
   const claim = heldClaim(task, now);
   const [uploading, setUploading] = useState(false);
   const [lastRun, setLastRun] = useState<LastRun | null>(null);
