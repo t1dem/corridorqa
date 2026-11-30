@@ -349,10 +349,22 @@ function TelegramGroup({ role }: { role: Role }) {
   const toast = useToast();
   const [optimistic, setOptimistic] = useState<boolean | null>(null);
   const [waiting, setWaiting] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
 
   useEffect(() => {
-    if (status?.linked) setWaiting(false);
+    if (!status?.linked) return;
+    setWaiting(false);
+    setUnconfirmed(false);
   }, [status?.linked]);
+
+  useEffect(() => {
+    if (!waiting) return;
+    const timeout = window.setTimeout(() => {
+      setWaiting(false);
+      setUnconfirmed(true);
+    }, 90_000);
+    return () => window.clearTimeout(timeout);
+  }, [waiting]);
 
   if (status === null) return null;
   const key = role === "tester" ? "testerEnabled" : "clientEnabled";
@@ -364,20 +376,27 @@ function TelegramGroup({ role }: { role: Role }) {
       <SettingRow label="Telegram" hint={action.error ?? (!status ? undefined
         : !status.botUsername ? "Not set up on this server yet."
           : status.linked ? `Connected to @${status.botUsername}.`
-            : waiting ? "Tap Start in Telegram, then come back." : `Messages from @${status.botUsername}.`)}>
+            : waiting ? "Tap Start in Telegram, then come back."
+              : unconfirmed ? "Connection wasn’t confirmed. Try again." : `Messages from @${status.botUsername}.`)}>
         {!status ? <Skeleton width={96} height={36} /> : !status.botUsername ? null : status.linked ? (
           <button type="button" className={buttonClass("quiet", "small")} disabled={action.pending}
             onClick={() => void action.run(() => backend.unlinkTelegram())}>
             {action.pending ? "Disconnecting…" : "Disconnect"}
           </button>
+        ) : waiting ? (
+          <span className={css.saveButtons}>
+            <button type="button" className={buttonClass("secondary", "small")} disabled>Waiting for Telegram…</button>
+            <button type="button" className={buttonClass("quiet", "small")} onClick={() => setWaiting(false)}>Cancel</button>
+          </span>
         ) : (
-          <button type="button" className={buttonClass("secondary", "small")} disabled={action.pending || waiting}
+          <button type="button" className={buttonClass("secondary", "small")} disabled={action.pending}
             onClick={() => void action.run(async () => {
               const link = await backend.createTelegramLink();
+              setUnconfirmed(false);
               setWaiting(true);
               if (client.mode === "live") window.open(link.url, "_blank", "noopener");
             })}>
-            {action.pending || waiting ? "Waiting for Telegram…" : "Connect"}
+            {action.pending ? "Waiting for Telegram…" : "Connect"}
           </button>
         )}
       </SettingRow>
