@@ -20,8 +20,8 @@ import {
 export const TEXTILE_API_BASE = "https://api.textilecredit.com";
 export const TEXTILE_QUOTE_TOO_LOW = "Textile quoted a rate below the amount shown to the tester.";
 export const TEXTILE_REQUEST_TIMEOUT_MS = 75_000;
-// Twenty seconds is about twenty Celo blocks for relay inclusion while leaving part of a normal 30-second quote for pre-send checks.
-export const TEXTILE_MIN_EXECUTION_BUFFER_MS = 20_000;
+// Inclusion on Celo takes a few seconds; the rest of a short quote's lifetime is needed for pre-send checks.
+export const TEXTILE_MIN_EXECUTION_BUFFER_MS = 10_000;
 export const TEXTILE_REACTOR_ABI = parseAbi([
   "function execute((bytes order, bytes sig) order) payable",
   "function executeBatch((bytes order, bytes sig)[] orders) payable",

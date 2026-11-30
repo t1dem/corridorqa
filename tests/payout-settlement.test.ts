@@ -281,6 +281,7 @@ test("cancelFailed refuses non-failed payouts and non-owners", async (t) => {
 });
 
 test("firm quotes keep enough execution time for relay inclusion", () => {
+  assert.equal(TEXTILE_MIN_EXECUTION_BUFFER_MS, 10_000);
   const start = Date.now();
   const validUntil = new Date(start + TEXTILE_MIN_EXECUTION_BUFFER_MS + 1).toISOString();
   assert.doesNotThrow(() => assertTextileQuoteFresh({ expiresAt: validUntil, orderDeadline: validUntil }, start));
