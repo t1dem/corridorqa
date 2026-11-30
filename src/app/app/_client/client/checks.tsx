@@ -8,7 +8,6 @@ import { useBackend, type TaskSummary } from "../data/backend";
 import { marketFor, relativeTime, timeLeft } from "../data/format";
 import { useNow } from "../data/live-data";
 import { formatUsd } from "../data/money";
-import { useCheckReports, type CheckReport } from "../data/product";
 import { VideoPoster } from "../ui/video";
 import { Button, cx, Dropdown, s, Segmented, Skeleton, StateLine, type DropdownOption } from "../ui/ui";
 import { checklistOf, groupOf, needsDecision, verdictOf, type Group } from "./checks-model";
@@ -68,7 +67,6 @@ function ChecksScreenForUser({ scope }: { scope: string }) {
   const backend = useBackend();
   const me = backend.useMe();
   const tasks = backend.useTasks();
-  const reports = useCheckReports();
   const now = useNow(1000);
   const [filters, setFilters] = useState(() => remembered[scope] ?? DEFAULT_FILTERS);
   const query = useDeferredValue(filters.query.trim().toLowerCase());
@@ -146,7 +144,7 @@ function ChecksScreenForUser({ scope }: { scope: string }) {
             </h2>
             {group === "needs" ? (
               <div className={css.grid}>
-                {items.map((task) => <ResultCard key={task._id} task={task} reports={reports} />)}
+                {items.map((task) => <ResultCard key={task._id} task={task} />)}
               </div>
             ) : (
               <ul className={css.rows}>
@@ -161,15 +159,14 @@ function ChecksScreenForUser({ scope }: { scope: string }) {
 }
 
 /** A recording waiting on the client: the still, title, place, verdict, reward; decide right on it. */
-function ResultCard({ task, reports }: { task: TaskSummary; reports: Record<string, CheckReport> | undefined }) {
+function ResultCard({ task }: { task: TaskSummary }) {
   const backend = useBackend();
   const detail = backend.useTask(task._id);
   const [hover, setHover] = useState(false);
   const submission = detail?.submissions.find((entry) => entry._id === task.latestVerdict?.submissionId) ?? detail?.submissions[0];
-  const report = submission ? reports?.[submission._id] : undefined;
   const market = marketFor(task.corridor);
-  const place = report?.recording.city ? `${report.recording.city}, ${market.country}` : market.country;
-  const verdict = submission ? verdictOf(submission, report?.steps, checklistOf(task).length) : null;
+  const place = submission?.recordingFacts?.city ? `${submission.recordingFacts.city}, ${market.country}` : market.country;
+  const verdict = submission ? verdictOf(submission, submission.stepResults, checklistOf(task).length) : null;
   const href = `/app/tasks/${task._id}`;
   const payout = task.latestPayout;
 
