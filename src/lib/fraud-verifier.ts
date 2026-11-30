@@ -745,8 +745,8 @@ export async function verifyGeoQaSubmission(
         ? runGeminiVideoTranscription({ videoBase64, mimeType: normalizedVideoMime })
         : null;
     };
-    const raw = await extract().catch(() => null);
-    const rawTranscript = await transcribe().catch(() => null);
+    // Both passes run side by side so the transcript adds no wall time to the submission deadline.
+    const [raw, rawTranscript] = await Promise.all([extract().catch(() => null), transcribe().catch(() => null)]);
     transcript = typeof rawTranscript === "string" && rawTranscript.trim()
       ? rawTranscript.slice(0, 16_384)
       : null;
