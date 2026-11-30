@@ -4,7 +4,7 @@ import { toFunctionSelector, type Address, type Hex } from "viem";
 import type { Id } from "../convex/_generated/dataModel";
 import type { QueryCtx } from "../convex/_generated/server";
 import { committedPayoutUnits } from "../convex/lib/policy";
-import { currentWeekSpentAmount, validateSettlementCallScope } from "../src/lib/altana-policy";
+import { currentWeekSpentAmount, evaluatePolicyPreFlight, validateSettlementCallScope } from "../src/lib/altana-policy";
 import { ACTIVE_CORRIDORS, CELO_CONTRACTS, CORRIDOR_TOKENS, maxCorridorPayoutRaw } from "../src/lib/celo-config";
 
 const orchestrator = "0x9999999999999999999999999999999999999999" as Address;
@@ -52,6 +52,28 @@ test("any other unknown wildcard permission is rejected", () => {
   assert.throws(
     () => scope(packedGrant([pack(CELO_CONTRACTS.USDT, anySelector)])),
     /onchain Altana call scope is outdated/,
+  );
+});
+
+test("weekly cap failure names the shared payout budget and its reset", () => {
+  const result = evaluatePolicyPreFlight({
+    amountUsdtRaw: 1_500_000n,
+    recipient: "0x2222222222222222222222222222222222222222",
+    corridor: "wBRL",
+    policy: {
+      maxPerMissionUsdtRaw: 2_000_000n,
+      weeklyCapUsdtRaw,
+      spentThisWeekUsdtRaw: 9_000_000n,
+      allowedCorridors: ["wBRL"],
+      treasuryAddress: "0x1111111111111111111111111111111111111111",
+      revoked: false,
+    },
+  });
+  assert.equal(result.allowed, false);
+  assert.equal(result.code, "EXCEEDS_WEEKLY_CAP");
+  assert.equal(
+    result.reason,
+    "The shared weekly payout budget is used up; it resets Monday 00:00 UTC. You can retry this payout after the reset.",
   );
 });
 

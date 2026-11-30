@@ -271,7 +271,7 @@ export function evaluatePolicyPreFlight(params: {
     return {
       allowed: false,
       code: "EXCEEDS_WEEKLY_CAP",
-      reason: `Settlement would exceed weekly Altana session cap of ${formatUnits(policy.weeklyCapUsdtRaw, USDT_DECIMALS)} USD₮.`,
+      reason: "The shared weekly payout budget is used up; it resets Monday 00:00 UTC. You can retry this payout after the reset.",
     };
   }
 
