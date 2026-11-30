@@ -438,6 +438,23 @@ async function settle(f: Fixture, payoutId: Id<"payouts">, attempt: number) {
   await f.call(internal.payouts.finishPaid, finishPaid, result);
 }
 
+test("cancel waits for an active hold or owner review", async (t) => {
+  const f = fixture(t);
+  await credit(f, 4_500_000n);
+  const heldTask = await f.call(api.tasks.create, create, taskArgs);
+  f.as(other);
+  const hold = await f.claim({ taskId: heldTask });
+  f.as(owner);
+  await assert.rejects(f.call(api.tasks.cancel, cancel, { taskId: heldTask }), /after the hold ends/);
+  await f.patch("claims", hold.claimId, { expiresAt: Date.now() - 1 });
+  await f.call(api.tasks.cancel, cancel, { taskId: heldTask });
+  assert.equal(f.all("tasks").find(({ _id }) => _id === heldTask)?.status, "cancelled");
+
+  const reviewTask = await f.call(api.tasks.create, create, taskArgs);
+  await submit(f, reviewTask, "needs_review");
+  await assert.rejects(f.call(api.tasks.cancel, cancel, { taskId: reviewTask }), /waiting for your review/);
+});
+
 test("rejection keeps an open task funded, final rejection returns funds, and only a paid payout consumes its reserve", async (t) => {
   const f = fixture(t);
   await credit(f, 5_000_000n);

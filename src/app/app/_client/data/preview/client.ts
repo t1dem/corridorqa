@@ -239,8 +239,16 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
     },
 
     async cancelTask(taskId) {
-      const task = requireTask(store.get(), taskId);
+      const state = store.get();
+      const task = requireTask(state, taskId);
       if (task.status === "cancelled") return;
+      const claim = state.claims.find((entry) => entry._id === task.activeClaimId);
+      if (claim?.status === "held" && claim.expiresAt > Date.now()) {
+        throw new ConvexError("A tester is working on this check. You can cancel after the hold ends.");
+      }
+      if (task.status === "in_review" && state.submissions.some((submission) => submission.taskId === taskId && !submission.reviewDecision)) {
+        throw new ConvexError("A video is waiting for your review. Review it before cancelling.");
+      }
       if (task.status !== "open" && task.status !== "claimed") {
         throw new ConvexError("Only open or claimed tasks can be cancelled.");
       }

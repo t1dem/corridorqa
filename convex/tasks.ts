@@ -180,11 +180,18 @@ export const cancel = mutation({
     const user = await requireUser(ctx);
     const task = await requireOwnedTask(ctx, taskId, user._id);
     if (task.status === "cancelled") return;
+    const now = Date.now();
+    const claim = await getActiveClaim(ctx, task);
+    if (claim?.status === "held" && claim.expiresAt > now) {
+      throw new ConvexError("A tester is working on this check. You can cancel after the hold ends.");
+    }
+    if (task.status === "in_review" && (await getTaskSubmissions(ctx, taskId)).some((submission) => !submission.reviewDecision)) {
+      throw new ConvexError("A video is waiting for your review. Review it before cancelling.");
+    }
     if (task.status !== "open" && task.status !== "claimed") {
       throw new ConvexError("Only open or claimed tasks can be cancelled.");
     }
     if (await getTaskPayout(ctx, taskId)) throw new ConvexError("This task already has a payout.");
-    const claim = await getActiveClaim(ctx, task);
     if (claim?.status === "held") {
       await ctx.db.patch("claims", claim._id, { status: "released" });
     }
