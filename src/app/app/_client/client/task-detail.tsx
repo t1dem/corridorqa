@@ -83,6 +83,17 @@ function proofsOf(submission: Submission, nonce: string | undefined): Proof[] {
   ];
 }
 
+function videoState(detail: TaskDetail, entry: Submission) {
+  if (reviewable(detail, entry)) return "Waiting for you";
+  if (entry.reviewDecision === "rejected") return "You rejected it";
+  if (entry.reviewDecision === "approved") {
+    return detail.payout?.submissionId === entry._id && detail.payout.status === "paid" ? "Paid" : "Approved";
+  }
+  if (entry.verdictStatus === "rejected_fraud" || entry.verdictStatus === "rejected_injection") return "Rejected by agent";
+  if (entry.verdictStatus === "pending") return "Agent is checking";
+  return "Superseded";
+}
+
 function localTime(timestamp: number, timeZone: string) {
   return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone }).format(timestamp);
 }
@@ -196,7 +207,7 @@ function Report({ task, detail }: { task: TaskBase; detail: TaskDetail | undefin
           </Section>
         ) : null}
 
-        {submissions.length > 1 ? (
+        {detail && submissions.length > 1 ? (
           <Section title="All videos">
             <ul className={css.videos}>
               {submissions.map((entry) => (
@@ -205,7 +216,7 @@ function Report({ task, detail }: { task: TaskBase; detail: TaskDetail | undefin
                     onClick={() => setChosenId(entry._id)} aria-pressed={entry._id === shown?._id}>
                     <span>@{entry.testerHandle}</span>
                     <span className={css.videoRowState}>
-                      {entry.reviewDecision === "rejected" ? "You rejected it" : entry.reviewDecision === "approved" ? "You approved it" : "Waiting"}
+                      {videoState(detail, entry)}
                       {" · "}{relativeTime(entry.createdAt, now)}
                     </span>
                   </button>
