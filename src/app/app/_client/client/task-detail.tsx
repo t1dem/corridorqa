@@ -171,7 +171,7 @@ function Report({ task, detail }: { task: TaskBase; detail: TaskDetail | undefin
               {hostOf(task.targetUrl)}<IconExternal size={13} />
             </a>
           </p>
-          <CheckActions task={task} />
+          <CheckActions task={task} now={now} submissions={detail?.submissions} />
         </header>
 
         {payoutFailed && detail ? <div className={css.urgent}>{payment}</div> : null}
@@ -323,7 +323,7 @@ function Waiting({ task, meta, now, state, steps, rate }: {
           {clock ? <span className={css.clock}>{clock} left</span> : null}
         </p>
         {detail ? <p className={css.statusDetail}>{detail}</p> : null}
-        <CheckActions task={task} lead={task.status === "open" ? <CopyLink linkSecret={task.linkSecret} /> : null} />
+        <CheckActions task={task} now={now} lead={task.status === "open" ? <CopyLink linkSecret={task.linkSecret} /> : null} />
       </section>
 
       <Section title="What the tester does">
@@ -339,13 +339,20 @@ function Waiting({ task, meta, now, state, steps, rate }: {
   );
 }
 
-function CheckActions({ task, lead }: { task: TaskBase; lead?: ReactNode }) {
+function CheckActions({ task, now, submissions, lead }: {
+  task: TaskBase;
+  now: number;
+  submissions?: Submission[];
+  lead?: ReactNode;
+}) {
   const backend = useBackend();
   const action = useAction();
   const [confirming, setConfirming] = useState(false);
-  const canCancel = task.status === "open" || task.status === "claimed";
+  const holdActive = task.activeClaim?.status === "held" && task.activeClaim.expiresAt > now;
+  const awaitingReview = task.status === "in_review" && submissions?.some((submission) => !submission.reviewDecision) === true;
+  const canCancel = (task.status === "open" || task.status === "claimed") && !holdActive && !awaitingReview;
   const canReopen = task.status === "cancelled" || task.status === "expired";
-  if (!canCancel && !canReopen) return null;
+  if (!canCancel && !canReopen && !holdActive) return null;
 
   return (
     <div className={css.actions}>
@@ -355,7 +362,9 @@ function CheckActions({ task, lead }: { task: TaskBase; lead?: ReactNode }) {
           Reopen for 48 h
         </Button>
       ) : null}
-      {canCancel ? (confirming ? (
+      {holdActive ? (
+        <p className={css.statusDetail}>A tester is working on this check. You can cancel after the hold ends.</p>
+      ) : canCancel ? (confirming ? (
         <>
           <Button variant="danger" disabled={action.pending}
             onClick={() => void action.run(async () => { await backend.cancelTask(task._id); setConfirming(false); })}>
