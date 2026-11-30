@@ -84,7 +84,7 @@ function fixture(t: TestContext) {
   configure(t);
   type Row = { _id: string; _creationTime: number } & Record<string, unknown>;
   type Filter = (row: Row) => boolean;
-  const jobs: { name: string; args: unknown }[] = [];
+  const jobs: { name: string; args: unknown; time?: number; delay?: number }[] = [];
   let rows = new Map<string, Row[]>();
   let count = 0;
   let viewer: Id<"users"> | undefined = owner;
@@ -151,8 +151,8 @@ function fixture(t: TestContext) {
       } : null,
     },
     scheduler: {
-      runAt: async (_time: number, ref: Ref, args: unknown) => jobs.push({ name: getFunctionName(ref), args }),
-      runAfter: async (_delay: number, ref: Ref, args: unknown) => jobs.push({ name: getFunctionName(ref), args }),
+      runAt: async (time: number, ref: Ref, args: unknown) => jobs.push({ name: getFunctionName(ref), args, time }),
+      runAfter: async (delay: number, ref: Ref, args: unknown) => jobs.push({ name: getFunctionName(ref), args, delay }),
     },
   } as unknown as MutationCtx;
 
@@ -384,6 +384,37 @@ test("publish and reopen reserve funds, while cancel, task expiry, and claim exp
     ["return", b], ["return", c], ["return", a], ["deposit", undefined],
   ]);
   assert.equal((await f.call(internal.clientLedger.checkConsistency, checkConsistency, { ownerId: owner })).consistent, true);
+});
+
+test("task expiry waits for submission grace before releasing the reserve", async (t) => {
+  const f = fixture(t);
+  await credit(f, 3_000_000n);
+  const taskId = await f.call(api.tasks.create, create, taskArgs);
+  f.as(other);
+  const hold = await f.claim({ taskId });
+  f.as(owner);
+
+  const expiredAt = now - 1;
+  const graceExpiresAt = Date.now() + 60_000;
+  await f.patch("tasks", taskId, { expiresAt: expiredAt });
+  await f.patch("claims", hold.claimId, { expiresAt: expiredAt, submissionGraceExpiresAt: graceExpiresAt });
+  const jobCount = f.jobs.length;
+
+  await f.call(internal.tasks.expireTask, expireTask, { taskId, expiresAt: expiredAt });
+  assert.equal(f.all("tasks")[0]?.status, "claimed");
+  assert.equal(f.all("tasks")[0]?.activeClaimId, hold.claimId);
+  assert.equal(f.all("claims")[0]?.status, "held");
+  assertBalance([1.5, 1.5, 0], await f.call(api.clientLedger.balance, balance, {}));
+  assert.deepEqual(f.jobs.slice(jobCount), [{
+    name: "tasks:expireTask", args: { taskId, expiresAt: expiredAt }, time: graceExpiresAt,
+  }]);
+
+  await f.patch("claims", hold.claimId, { submissionGraceExpiresAt: Date.now() - 1 });
+  await f.call(internal.tasks.expireTask, expireTask, { taskId, expiresAt: expiredAt });
+  assert.equal(f.all("tasks")[0]?.status, "expired");
+  assert.equal(f.all("tasks")[0]?.activeClaimId, undefined);
+  assert.equal(f.all("claims")[0]?.status, "expired");
+  assertBalance([3, 0, 0], await f.call(api.clientLedger.balance, balance, {}));
 });
 
 type SubmissionEvidence = Pick<FunctionArgs<typeof api.submissions.submitForClaim>, "stepResults" | "recordingFacts">;

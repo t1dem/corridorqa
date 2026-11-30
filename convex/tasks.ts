@@ -240,7 +240,12 @@ export const expireTask = internalMutation({
     const now = Date.now();
     if (!task || task.expiresAt !== expiresAt || expiresAt > now ||
       (task.status !== "open" && task.status !== "claimed")) return;
-    const claim = await getActiveClaim(ctx, task);
+    const claim = task.activeClaimId ? await ctx.db.get("claims", task.activeClaimId) : null;
+    const graceExpiresAt = claim?.status === "held" ? claim.submissionGraceExpiresAt : undefined;
+    if (graceExpiresAt && graceExpiresAt > now) {
+      await ctx.scheduler.runAt(graceExpiresAt, internal.tasks.expireTask, { taskId, expiresAt });
+      return;
+    }
     if (claim?.status === "held") await ctx.db.patch("claims", claim._id, { status: "expired" });
     await finishTaskReserve(ctx, task, "release");
     await ctx.db.patch("tasks", taskId, { status: "expired", activeClaimId: undefined, updatedAt: now });
