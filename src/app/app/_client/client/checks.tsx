@@ -59,7 +59,8 @@ function order(a: TaskSummary, b: TaskSummary) {
 export function ChecksScreen() {
   const backend = useBackend();
   const auth = useAuth();
-  const scope = auth.firebaseUser?.uid ?? (backend.mode === "preview" ? "preview" : "signed-out");
+  // Demo and live filters stay apart even for the same signed-in user.
+  const scope = `${backend.mode}:${auth.firebaseUser?.uid ?? "signed-out"}`;
   return <ChecksScreenForUser key={scope} scope={scope} />;
 }
 
