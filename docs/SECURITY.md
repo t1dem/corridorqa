@@ -39,8 +39,8 @@ Even under a **full application/LLM compromise**, the agent only holds a scoped 
   - `USD₮.approve(address,uint256)` (`0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e`)
   - Textile FX `LimitOrderReactor` (`0xa9AA0a64769cBed4d3B1Ceb4Df01CdE915C235b3`)
   - `transfer(address,uint256)` on the 5 verified corridor tokens only
-- **Residual risk — bare `approve`:** Contract+selector permissions cannot bind call arguments, so the session's `USD₮.approve(address,uint256)` permission can be used to approve an arbitrary spender. A stolen session key can move `USD₮` outside Textile FX and outside the app's recipient checks; the loss is bounded by the session's onchain weekly `USD₮` cap and its expiry, not by Textile routing.
-- **Operational mitigation:** Grant with the lowest usable weekly cap and a short expiry (`pnpm session:grant -- --expiry-days <n>`), and revoke the session after the payout window.
+- **Residual risk — bare `approve`:** Contract+selector permissions cannot bind call arguments, so the session's `USD₮.approve(address,uint256)` permission can be used to approve an arbitrary spender. A stolen session key can move `USD₮` outside Textile FX and outside the app's recipient checks; Textile routing does not limit this. The allowance lives in the token contract, so it survives session expiry and revocation. We have not confirmed that approved amounts count against the onchain weekly `USD₮` cap, so we claim no loss bound for this path.
+- **Operational mitigation:** Grant with the lowest usable weekly cap and a short expiry (`pnpm session:grant -- --expiry-days <n>`), and revoke the session after the payout window. Revocation only blocks new session calls. Watch `USD₮` `Approval` events where the treasury wallet is the owner, and reset any unexpected allowance to zero from the admin wallet.
 - **1-click revocation:** The builder's admin key can revoke the session on Celo Mainnet in one transaction (`pnpm session:revoke -- --execute`).
 
 ## 4. Anti-Sybil & Circular-Transfer Protection
