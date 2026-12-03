@@ -43,9 +43,11 @@
   color: var(--ink-3);
 }
 
-.input:hover,
-.textarea:hover {
-  border-color: var(--ink-3);
+@media (hover: hover) {
+  .input:hover,
+  .textarea:hover {
+    border-color: var(--ink-3);
+  }
 }
 
 .input:focus,
@@ -71,77 +73,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-}
-
-/* Choice cards (radio / checkbox) */
-
-.choice {
-  position: relative;
-  display: grid;
-  gap: 2px;
-  padding: 14px 16px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  cursor: pointer;
-  transition: border-color 0.25s var(--ease), box-shadow 0.25s var(--ease);
-}
-
-.choice:hover {
-  border-color: var(--ink-3);
-}
-
-.choice input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.choice:has(input:checked) {
-  border-color: var(--ink);
-  box-shadow: inset 0 0 0 1px var(--ink);
-}
-
-.choice:has(input:focus-visible) {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
-}
-
-.choice:has(input:disabled) {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-.choiceTitle {
-  font-weight: 600;
-}
-
-.choiceText {
-  color: var(--ink-2);
-  font-size: 14px;
-}
-
-.choiceTick {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border: 1.5px solid var(--line-strong);
-  border-radius: 50%;
-  color: transparent;
-}
-
-.choice:has(input:checked) .choiceTick {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--on-ink);
-}
-
-.choiceTickSquare {
-  border-radius: 6px;
 }
 
 /* Segmented control: one surface, the chosen option lifts to ink-on-raised. */
@@ -175,18 +106,26 @@
   transition: background-color 0.15s var(--ease), color 0.15s var(--ease);
 }
 
-.segment:hover {
-  color: var(--ink);
+@media (hover: hover) {
+  .segment:hover {
+    color: var(--ink);
+  }
 }
 
 .segment:active {
   background: var(--press);
 }
 
-.segmentActive,
-.segmentActive:hover {
+.segmentActive {
   background: var(--raised);
   color: var(--ink);
+}
+
+@media (hover: hover) {
+  .segmentActive:hover {
+    background: var(--raised);
+    color: var(--ink);
+  }
 }
 
 /* Chip: a selectable option in a filter. Outline when off, ink fill when on. */
@@ -208,20 +147,29 @@
   transition: background-color 0.15s var(--ease), color 0.15s var(--ease), border-color 0.15s var(--ease);
 }
 
-.chip:hover {
-  border-color: color-mix(in srgb, var(--ink) 30%, transparent);
-  color: var(--ink);
+@media (hover: hover) {
+  .chip:hover {
+    border-color: color-mix(in srgb, var(--ink) 30%, transparent);
+    color: var(--ink);
+  }
 }
 
 .chip:active {
   background: var(--press);
 }
 
-.chipOn,
-.chipOn:hover {
+.chipOn {
   border-color: var(--ink);
   background: var(--ink);
   color: var(--on-ink);
+}
+
+@media (hover: hover) {
+  .chipOn:hover {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--on-ink);
+  }
 }
 
 .chip:disabled {
@@ -251,8 +199,10 @@
   transition: border-color 0.25s var(--ease);
 }
 
-.dropdownTrigger:hover {
-  border-color: var(--line-strong);
+@media (hover: hover) {
+  .dropdownTrigger:hover {
+    border-color: var(--line-strong);
+  }
 }
 
 /* Open: one step lighter, no ring. The list under it already shows it is open. */
@@ -323,7 +273,18 @@
 }
 
 @media (max-width: 760px) {
+  /* Full width on a phone: a short bar that stops mid-screen looks unfinished and leaves small targets. */
+  .segmented {
+    display: flex;
+    width: 100%;
+  }
+
   .segment {
+    flex: 1 0 auto;
+    min-height: 44px;
+  }
+
+  .input {
     min-height: 44px;
   }
 

@@ -37,8 +37,10 @@ button.row {
   cursor: pointer;
 }
 
-button.row:hover {
-  background: var(--hover);
+@media (hover: hover) {
+  button.row:hover {
+    background: var(--hover);
+  }
 }
 
 button.row:active {
@@ -93,9 +95,14 @@ button.row:active {
   font-variant-numeric: tabular-nums;
 }
 
-.current .time,
-button.row:hover .time {
+.current .time {
   color: var(--ink);
+}
+
+@media (hover: hover) {
+  button.row:hover .time {
+    color: var(--ink);
+  }
 }
 
 .proofs {
@@ -130,4 +137,11 @@ button.row:hover .time {
 
 .proofUnknown {
   color: var(--ink-3);
+}
+
+@media (max-width: 760px) {
+  /* 12–13 px meta text is hard to read on a phone; 14 px is the floor there. */
+  .time {
+    font-size: 14px;
+  }
 }

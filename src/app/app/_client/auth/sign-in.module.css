@@ -11,7 +11,8 @@
 .auth {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  min-height: 100dvh;
+  min-height: 100vh;
+  min-height: 100svh;
 }
 
 .authMain {
@@ -61,6 +62,11 @@
   color: var(--ink-2);
   font-size: 14px;
   text-align: center;
+}
+
+.demoLine {
+  margin-top: 10px;
+  font-size: 15px;
 }
 
 .connection {
@@ -161,9 +167,17 @@
   }
 
   /* Text links stay text, but get a thumb-sized target. */
-  .authSwitch button {
+  .authSwitch button,
+  .demoLine button {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
+  }
+}
+
+@media (max-width: 760px) {
+  /* 12–13 px meta text is hard to read on a phone; 14 px is the floor there. */
+  .divider {
+    font-size: 14px;
   }
 }

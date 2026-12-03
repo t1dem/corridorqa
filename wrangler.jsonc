@@ -14,7 +14,16 @@
     "run_worker_first": [
       "/*",
       "!/_next/static/*",
-      "!/*/_next/static/*"
+      "!/*/_next/static/*",
+      // Images can use the asset layer directly. Videos stay worker-first:
+      // Workers Static Assets ignores Range, while src/proxy.ts slices 206s.
+      "!/preview/*.jpg",
+      "!/preview/*.jpeg",
+      "!/preview/*.png",
+      "!/preview/*.webp",
+      "!/preview/*.avif",
+      "!/preview/*.gif",
+      "!/preview/*.svg"
     ]
   }
 }

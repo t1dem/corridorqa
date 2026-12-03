@@ -32,7 +32,6 @@ html,
 body {
   margin: 0;
   padding: 0;
-  background: var(--canvas);
   color: var(--ink);
   font-family: var(--sans);
   font-size: 15px;
@@ -47,10 +46,26 @@ html {
   /* Keep room for the scrollbar on every page, so a page that grows taller (Limits opening, a list loading)
      doesn't shift sideways when the bar appears. */
   scrollbar-gutter: stable;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  /* Overscroll shows the page canvas, not an element; keep it on the workspace colours. */
+  background: #0b0b0c;
+}
+
+html[data-app-theme="light"] {
+  background: #f6f5f2;
+}
+
+/* Public pages are dark in either workspace theme. */
+html:has(.page) {
+  background: var(--canvas);
 }
 
 body {
   overflow-x: hidden;
+  /* viewport-fit=cover lets the page run under the iPhone notch in landscape; keep content beside it.
+     Zero in portrait and on every other device. */
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
 }
 
 ::selection {
@@ -95,9 +110,6 @@ ol {
   padding: 0;
 }
 
-html {
-  -webkit-tap-highlight-color: transparent;
-}
 :focus-visible {
   outline: 2px solid rgba(245, 245, 244, 0.55);
   outline-offset: 2px;
@@ -169,8 +181,10 @@ html {
   box-shadow: inset 0 0 6px 2px rgba(0, 0, 0, 0.09), 0 3px 6px rgba(0, 0, 0, 0.4);
   color: #09090b;
 }
-.btn-action:hover:not(:disabled) {
-  --fill: #ffffff;
+@media (hover: hover) {
+  .btn-action:hover:not(:disabled) {
+    --fill: #ffffff;
+  }
 }
 .btn-action:active:not(:disabled) {
   --fill: #dcdcda;
@@ -179,7 +193,8 @@ html {
 /* ---------- Public nav & footer ---------- */
 
 .page {
-  min-height: 100dvh;
+  min-height: 100vh;
+  min-height: 100svh;
   display: flex;
   flex-direction: column;
 }
@@ -217,8 +232,10 @@ html {
   font-size: 14px;
   color: var(--ink-2);
 }
-.nav-links a:not(.btn):hover {
-  color: var(--ink);
+@media (hover: hover) {
+  .nav-links a:not(.btn):hover {
+    color: var(--ink);
+  }
 }
 
 .foot {
@@ -247,8 +264,10 @@ html {
   display: flex;
   gap: 20px;
 }
-.foot-links a:hover {
-  color: var(--ink);
+@media (hover: hover) {
+  .foot-links a:hover {
+    color: var(--ink);
+  }
 }
 
 /* ---------- Landing ---------- */
@@ -441,8 +460,10 @@ html {
   border-bottom: 1px solid var(--line-2);
   transition: border-color 0.25s var(--ease);
 }
-.alink:hover {
-  border-color: var(--ink);
+@media (hover: hover) {
+  .alink:hover {
+    border-color: var(--ink);
+  }
 }
 .alink span {
   color: var(--ink-3);
@@ -651,5 +672,22 @@ html {
   }
   html {
     scroll-behavior: auto;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Addresses and hashes are set at 0.92em; at 15 px rows they stay readable on a phone. */
+  .arow,
+  .lrow {
+    font-size: 15px;
+  }
+
+  .audit-meta,
+  .set-count,
+  .lrow-sub,
+  .lrow-out,
+  .lrow-tx,
+  .foot-in {
+    font-size: 14px;
   }
 }

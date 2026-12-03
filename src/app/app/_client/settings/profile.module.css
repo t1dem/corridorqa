@@ -129,7 +129,7 @@
   }
 
   .chips button {
-    min-height: 40px;
+    min-height: 44px;
   }
 
   /* A bigger thumb target on touch screens. */
@@ -146,5 +146,12 @@
 
   .switch:checked::after {
     transform: translateX(20px);
+  }
+}
+
+@media (max-width: 760px) {
+  /* 12–13 px meta text is hard to read on a phone; 14 px is the floor there. */
+  .headNext {
+    font-size: 14px;
   }
 }

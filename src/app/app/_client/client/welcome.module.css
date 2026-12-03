@@ -93,3 +93,10 @@
     width: min(240px, 70%);
   }
 }
+
+@media (max-width: 760px) {
+  /* 12–13 px meta text is hard to read on a phone; 14 px is the floor there. */
+  .caption {
+    font-size: 14px;
+  }
+}

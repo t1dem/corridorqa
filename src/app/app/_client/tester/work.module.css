@@ -184,8 +184,10 @@
   transition: background-color 0.3s;
 }
 
-a:hover > .cover {
-  background: var(--raised);
+@media (hover: hover) {
+  a:hover > .cover {
+    background: var(--raised);
+  }
 }
 
 /* The recorded screen, top first; the sheet ends at the tile's bottom edge and cuts the screen off there. */
@@ -215,10 +217,12 @@ a:hover > .cover {
   white-space: nowrap;
 }
 
-a.title:hover {
-  text-decoration: underline;
-  text-decoration-color: var(--line-strong);
-  text-underline-offset: 3px;
+@media (hover: hover) {
+  a.title:hover {
+    text-decoration: underline;
+    text-decoration-color: var(--line-strong);
+    text-underline-offset: 3px;
+  }
 }
 
 /* One line read from the left: what it paid, where that stands, when. */
@@ -279,19 +283,50 @@ a.title:hover {
     min-height: 44px;
   }
 
+  /* Two tiles side by side wrapped every title; on a phone each video is a row: its screen on the left,
+     the task and what it paid on the right. */
   .tiles {
-    gap: 28px 12px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .tile {
+    grid-template-columns: 84px minmax(0, 1fr);
+    align-content: center;
+    gap: 6px 14px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .tile > :first-child {
+    grid-row: 1 / span 2;
+  }
+
+  .cover {
+    aspect-ratio: 1;
+    margin-bottom: 0;
+    padding: 10px 14px 0;
   }
 
   .title {
+    align-self: end;
+    font-size: 16px;
     white-space: normal;
   }
 
   .line {
+    align-self: start;
+    font-size: 14px;
     white-space: normal;
   }
 
   .start {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* Touch has no hover, so a tap answers with a press instead. */
+a:active > .cover {
+  background: var(--raised);
 }

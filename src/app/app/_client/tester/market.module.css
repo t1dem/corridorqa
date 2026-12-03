@@ -93,11 +93,6 @@
   cursor: pointer;
 }
 
-.foot {
-  color: var(--ink-3);
-  font-size: 13px;
-}
-
 .empty {
   display: grid;
   justify-items: start;

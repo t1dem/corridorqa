@@ -12,8 +12,10 @@
   transition: background-color 0.15s var(--ease);
 }
 
-.card:hover {
-  background: color-mix(in srgb, var(--surface) 70%, var(--raised));
+@media (hover: hover) {
+  .card:hover {
+    background: color-mix(in srgb, var(--surface) 70%, var(--raised));
+  }
 }
 
 .card:active {
@@ -195,5 +197,14 @@
   .reason {
     white-space: normal;
     text-align: right;
+  }
+}
+
+@media (max-width: 760px) {
+  /* 12–13 px meta text is hard to read on a phone; 14 px is the floor there. */
+  .usd,
+  .facts,
+  .end {
+    font-size: 14px;
   }
 }

@@ -44,7 +44,7 @@ export function SampleVideo({ className }: { className?: string }) {
     return () => observer.disconnect();
   }, []);
   return (
-    <video ref={ref} className={className ?? css.video} src="/preview/feira-boa-pix.mp4" poster="/preview/feira-boa-pix.jpg"
-      muted loop playsInline preload="metadata" />
+    <video ref={ref} className={className ?? css.video} src="/preview/feira-boa-pix.mp4" poster="/preview/feira-boa-pix-poster.jpg"
+      muted loop playsInline preload="none" />
   );
 }

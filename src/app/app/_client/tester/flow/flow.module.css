@@ -136,10 +136,11 @@
   font-weight: 500;
 }
 
-/* Numbers share one column as wide as the widest of them, so "10" lines up and the text sits right after. */
+/* Numbers share one column as wide as the widest of them, so "10" lines up. At least 18 px, the width of a
+   need mark, so the step text and the "You need" text start on the same line. */
 .steps {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: minmax(18px, auto) minmax(0, 1fr);
   gap: 10px 12px;
   margin: 0;
   padding: 0;
@@ -172,9 +173,9 @@
 
 .needs li {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
+  grid-template-columns: 18px minmax(0, 1fr);
   align-items: start;
-  gap: 10px;
+  gap: 12px;
   line-height: 1.45;
 }
 
@@ -260,10 +261,10 @@
   gap: 8px;
 }
 
+/* Plain text under the code: mono here read like a debug line next to the mono code. */
 .timer {
   color: var(--ink-2);
-  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 18px;
+  font-size: 15px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -271,11 +272,14 @@
   color: var(--attention);
 }
 
+/* Code and Copy share one row at every width, so the late swap from the fallback font to the mono font
+   can't push Copy to the next line and shift the page. */
 .codeLine {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: start;
   align-items: center;
-  gap: 8px 16px;
+  gap: 16px;
 }
 
 .code {
@@ -558,8 +562,10 @@
   font-size: 14px;
 }
 
-.txLink:hover {
-  color: var(--ink);
+@media (hover: hover) {
+  .txLink:hover {
+    color: var(--ink);
+  }
 }
 
 .checksTitle {
@@ -628,8 +634,47 @@
     box-shadow: 0 -1px 0 var(--line);
   }
 
+  /* Upload: "back" shrinks to a square icon left of Send, so the bar stays one row tall
+     and covers less of the form. Dense flow pulls it into the Send row. */
+  .sticky:has(.backToCode) {
+    grid-template-columns: 44px minmax(0, 1fr);
+    grid-auto-flow: row dense;
+    gap: 8px;
+  }
+
+  .sticky:has(.backToCode) > * {
+    grid-column: 1 / -1;
+  }
+
+  .sticky:has(.backToCode) > .primary {
+    grid-column: 2;
+  }
+
+  .sticky > .backToCode {
+    grid-column: 1;
+    justify-self: stretch;
+    padding: 0;
+    border: 1px solid var(--line);
+    color: var(--ink);
+  }
+
+  .backLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* 12 characters and Copy fit 320 px of content on a 360 px phone and grow back to 32 px by ~430 px. */
   .code {
-    font-size: 32px;
+    font-size: clamp(24px, 7.4vw, 32px);
+    white-space: nowrap;
+  }
+
+  .codeLine {
+    gap: 12px;
   }
 
   .copy {
@@ -655,10 +700,12 @@
     display: contents;
   }
 
-  /* Wide enough for the controls' 44 px targets in one row. */
-  .recording {
+  /* Full width for the controls' 44 px targets; the picture itself is about half the screen tall,
+     so the outcome and the agent's checks stay close. */
+  .resultPage .recording {
     order: 1;
-    width: min(100%, 300px);
+    width: 100%;
+    --frame-width: min(100%, calc(50svh * 720 / 1468));
   }
 
   .resultPage .checks {
@@ -675,5 +722,25 @@
 
   .resultAction .primary {
     width: 100%;
+  }
+}
+
+@media (max-width: 760px) {
+  /* 12–13 px meta text is hard to read on a phone; 14 px is the floor there. */
+  .progressText,
+  .blockTitle,
+  .rule,
+  .pickHint,
+  .checking,
+  .checkDetail {
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 760px) {
+  /* With the keyboard up a bottom-pinned bar floats over it and hides the field being typed in.
+     While a field has focus the bar drops back to the end of the form. */
+  form:has(:is(input, textarea, select):focus) .sticky {
+    position: static;
   }
 }

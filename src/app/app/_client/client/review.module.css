@@ -100,8 +100,8 @@
 }
 
 @keyframes dots {
-  from { width: 0; }
-  to { width: 1.2em; }
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
 }
 
 @keyframes rise {
@@ -148,5 +148,19 @@
 @media (max-width: 359px) {
   .approveAmount {
     display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  /* 12–13 px meta text is hard to read on a phone; 14 px is the floor there. */
+  .paymentMeta {
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 760px) {
+  /* Typing a reject note with the bar pinned over the keyboard hides the note; let it sit in place. */
+  .bar:has(:is(input, textarea):focus) {
+    position: static;
   }
 }

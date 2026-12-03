@@ -271,11 +271,13 @@
   white-space: nowrap;
 }
 
-.task:hover {
-  color: var(--ink);
-  text-decoration: underline;
-  text-decoration-color: var(--line-strong);
-  text-underline-offset: 3px;
+@media (hover: hover) {
+  .task:hover {
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--line-strong);
+    text-underline-offset: 3px;
+  }
 }
 
 .tx {
@@ -334,8 +336,10 @@
   font-variant-numeric: tabular-nums;
 }
 
-.limitsSummary:hover .limitsNow {
-  color: var(--ink-2);
+@media (hover: hover) {
+  .limitsSummary:hover .limitsNow {
+    color: var(--ink-2);
+  }
 }
 
 .limitsBody {
@@ -353,8 +357,7 @@
 }
 
 /* All five are on by default, so on must stay quiet: a soft fill and a tick, no outline. Off is a faint outline. */
-.countries > [aria-pressed="true"],
-.countries > [aria-pressed="true"]:hover {
+.countries > [aria-pressed="true"] {
   gap: 5px;
   padding-left: 10px;
   border-color: transparent;
@@ -362,14 +365,26 @@
   color: var(--ink);
 }
 
+@media (hover: hover) {
+  .countries > [aria-pressed="true"]:hover {
+    gap: 5px;
+    padding-left: 10px;
+    border-color: transparent;
+    background: var(--press);
+    color: var(--ink);
+  }
+}
+
 .countries > [aria-pressed="false"] {
   border-color: var(--line);
   color: var(--ink-3);
 }
 
-.countries > [aria-pressed="false"]:hover {
-  border-color: var(--line-strong);
-  color: var(--ink-2);
+@media (hover: hover) {
+  .countries > [aria-pressed="false"]:hover {
+    border-color: var(--line-strong);
+    color: var(--ink-2);
+  }
 }
 
 .money {
@@ -505,5 +520,14 @@
     flex: 1;
     align-self: stretch;
     font-size: 16px;
+  }
+}
+
+@media (max-width: 760px) {
+  /* 12–13 px meta text is hard to read on a phone; 14 px is the floor there. */
+  .checkRow,
+  .date,
+  .tx {
+    font-size: 14px;
   }
 }

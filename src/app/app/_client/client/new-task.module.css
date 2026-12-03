@@ -116,8 +116,10 @@
   color: var(--ink-3);
 }
 
-.stepInput:hover {
-  border-color: var(--ink-3);
+@media (hover: hover) {
+  .stepInput:hover {
+    border-color: var(--ink-3);
+  }
 }
 
 .stepInput:focus {
@@ -142,13 +144,20 @@
   transition: opacity 0.15s var(--ease), color 0.15s var(--ease);
 }
 
-.step:hover .stepRemove,
 .stepRemove:focus-visible {
   opacity: 1;
 }
 
-.stepRemove:hover {
-  color: var(--ink);
+@media (hover: hover) {
+  .step:hover .stepRemove {
+    opacity: 1;
+  }
+}
+
+@media (hover: hover) {
+  .stepRemove:hover {
+    color: var(--ink);
+  }
 }
 
 .addStep {
@@ -172,8 +181,10 @@
   text-align: center;
 }
 
-.addStep:hover {
-  color: var(--ink);
+@media (hover: hover) {
+  .addStep:hover {
+    color: var(--ink);
+  }
 }
 
 /* Choice tiles. Selected: an ink outline, the same for every choice on the page. */
@@ -192,8 +203,10 @@
   transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease);
 }
 
-.tile:hover:not(:disabled):not(.on) {
-  border-color: var(--ink-3);
+@media (hover: hover) {
+  .tile:hover:not(:disabled):not(.on) {
+    border-color: var(--ink-3);
+  }
 }
 
 .tile:disabled {
@@ -265,13 +278,14 @@
   right: 14px;
   width: 18px;
   height: 18px;
-  border: 1.5px solid var(--line-strong);
+  border: 0;
   border-radius: 50%;
-  transition: border 0.15s var(--ease);
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+  transition: box-shadow 0.15s var(--ease);
 }
 
 .on .radio {
-  border: 5.5px solid var(--ink);
+  box-shadow: inset 0 0 0 5.5px var(--ink);
 }
 
 .aside {
@@ -365,4 +379,21 @@
 /* A segmented control keeps its own width; the grid cell would otherwise stretch it. */
 .row [role="radiogroup"] {
   justify-self: start;
+}
+
+@media (max-width: 760px) {
+  /* 12–13 px meta text is hard to read on a phone; 14 px is the floor there. */
+  .tileText,
+  .rewardLocal,
+  .afterPublish {
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 760px) {
+  /* With the keyboard up a bottom-pinned bar floats over it and hides the field being typed in.
+     While a field has focus Publish drops back to the end of the form. */
+  .layout:has(:is(input, textarea, select):focus) .aside {
+    position: static;
+  }
 }

@@ -446,7 +446,9 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onR
             <button type="button" className={buttonClass("quiet", "small", css.back)} onClick={cancelSend}>Cancel</button>
           </>
         ) : (
-          <button type="button" className={buttonClass("quiet", "small", css.back)} onClick={onBack}><IconBack size={15} strokeWidth={2} />Back to the code</button>
+          <button type="button" className={buttonClass("quiet", "small", cx(css.back, css.backToCode))} onClick={onBack} aria-label="Back to the code">
+            <IconBack size={15} strokeWidth={2} /><span className={css.backLabel}>Back to the code</span>
+          </button>
         )}
       </div>
     </form>

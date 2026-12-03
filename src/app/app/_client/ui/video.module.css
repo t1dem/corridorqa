@@ -81,9 +81,11 @@
   height: 56px;
   padding-left: 3px;
   border-radius: 50%;
-  background: rgba(0, 0, 0, 0.6);
+  /* Near-opaque fill and a hairline ring: a light blur over a busy frame (QR codes, text) let the
+     picture bleed through and the circle's edge looked ragged. */
+  background: rgba(16, 16, 18, 0.86);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 2px 12px rgba(0, 0, 0, 0.28);
   color: #fff;
-  backdrop-filter: blur(4px);
 }
 
 .full {
@@ -212,6 +214,24 @@
 .unclear { background: var(--attention); }
 
 @media (max-width: 760px) {
+  /* On a phone the picture is narrower than the page; a boxed card would read as black bars beside it.
+     The picture keeps its own rounded edge and the controls sit right under it. */
+  .player:not(.full) {
+    overflow: visible;
+    border: 0;
+    background: none;
+  }
+
+  .player:not(.full) .frame {
+    overflow: hidden;
+    border-radius: var(--radius);
+  }
+
+  .player:not(.full) .bar {
+    padding: 4px 0 0;
+    border-top: 0;
+  }
+
   .control {
     width: 44px;
     height: 44px;

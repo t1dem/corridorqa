@@ -43,7 +43,8 @@
   --radius-sm: 8px;
   --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
 
-  min-height: 100dvh;
+  min-height: 100vh;
+  min-height: 100svh;
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -110,10 +111,6 @@
   letter-spacing: -0.01em;
 }
 
-.num {
-  font-variant-numeric: tabular-nums;
-}
-
 .main {
   max-width: var(--page);
   margin: 0 auto;
@@ -134,10 +131,6 @@
 
 .muted {
   color: var(--ink-2);
-}
-
-.small {
-  font-size: 13px;
 }
 
 /*
@@ -178,8 +171,10 @@
   transition: color 0.15s var(--ease), box-shadow 0.15s var(--ease), transform 0.15s var(--ease), opacity 0.15s var(--ease);
 }
 
-.btn:hover:not(:disabled) {
-  --fill: var(--btn-fill-hover);
+@media (hover: hover) {
+  .btn:hover:not(:disabled) {
+    --fill: var(--btn-fill-hover);
+  }
 }
 
 .btn:active:not(:disabled) {
@@ -206,8 +201,10 @@
   color: var(--on-ink);
 }
 
-.btnPrimary:hover:not(:disabled) {
-  --fill: var(--btn-primary-hover);
+@media (hover: hover) {
+  .btnPrimary:hover:not(:disabled) {
+    --fill: var(--btn-primary-hover);
+  }
 }
 
 .btnPrimary:active:not(:disabled) {
@@ -220,9 +217,11 @@
   color: var(--ink-2);
 }
 
-.btnQuiet:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--ink);
+@media (hover: hover) {
+  .btnQuiet:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--ink);
+  }
 }
 
 .btnQuiet:active:not(:disabled) {
@@ -234,8 +233,10 @@
   color: var(--bad);
 }
 
-.btnDanger:hover:not(:disabled) {
-  --fill: color-mix(in srgb, var(--bad) 10%, var(--btn-fill));
+@media (hover: hover) {
+  .btnDanger:hover:not(:disabled) {
+    --fill: color-mix(in srgb, var(--bad) 10%, var(--btn-fill));
+  }
 }
 
 .btnDanger:active:not(:disabled) {
@@ -273,8 +274,10 @@
   cursor: pointer;
 }
 
-.textLink:hover {
-  text-decoration-color: var(--ink);
+@media (hover: hover) {
+  .textLink:hover {
+    text-decoration-color: var(--ink);
+  }
 }
 
 .extLink {
@@ -287,18 +290,15 @@
   text-underline-offset: 3px;
 }
 
-.extLink:hover {
-  text-decoration-color: var(--ink);
+@media (hover: hover) {
+  .extLink:hover {
+    text-decoration-color: var(--ink);
+  }
 }
 
 .stack {
   display: grid;
   gap: 20px;
-}
-
-.status {
-  font-weight: 500;
-  white-space: nowrap;
 }
 
 .tone_neutral { color: var(--ink-2); }
@@ -313,23 +313,6 @@
 
 .tone_muted { color: var(--ink-3); }
 
-.empty {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  padding: 56px 24px;
-  text-align: center;
-}
-
-.empty p {
-  max-width: 420px;
-  color: var(--ink-2);
-}
-
-.empty .btn {
-  margin-top: 10px;
-}
-
 .brand {
   display: inline-flex;
   align-items: center;
@@ -339,24 +322,6 @@
   letter-spacing: -0.015em;
   white-space: nowrap;
 }
-
-/* Status glyph used by the balance history: ring = waiting, half = moving, filled = finished. */
-.statusIcon {
-  display: block;
-  flex: none;
-}
-
-.statusIcon_open { color: var(--ink-3); }
-
-.statusIcon_progress { color: var(--ink-2); }
-
-.statusIcon_review { color: var(--ink-2); }
-
-.statusIcon_attention { color: var(--attention); }
-
-.statusIcon_done { color: var(--money); }
-
-.statusIcon_closed { color: var(--ink-3); }
 
 .backLink {
   justify-self: start;
@@ -376,12 +341,16 @@
   transition: transform 0.25s var(--ease);
 }
 
-.backLink:hover {
-  color: var(--ink);
+@media (hover: hover) {
+  .backLink:hover {
+    color: var(--ink);
+  }
 }
 
-.backLink:hover svg {
-  transform: translateX(-2px);
+@media (hover: hover) {
+  .backLink:hover svg {
+    transform: translateX(-2px);
+  }
 }
 
 @media (max-width: 760px) {

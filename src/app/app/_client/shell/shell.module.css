@@ -1,7 +1,8 @@
 /* App shell: one top bar, the page in a centred column; a tab bar instead of the nav on phones. */
 
 .app {
-  min-height: 100dvh;
+  min-height: 100vh;
+  min-height: 100svh;
 }
 
 .top {
@@ -50,8 +51,10 @@
   transition: color 0.15s var(--ease);
 }
 
-.navLink:hover {
-  color: var(--ink);
+@media (hover: hover) {
+  .navLink:hover {
+    color: var(--ink);
+  }
 }
 
 .navLinkActive {
@@ -139,9 +142,11 @@
   text-underline-offset: 3px;
 }
 
-.previewButton:hover {
-  border-color: var(--ink-3);
-  color: var(--ink);
+@media (hover: hover) {
+  .previewButton:hover {
+    border-color: var(--ink-3);
+    color: var(--ink);
+  }
 }
 
 .previewLabel {
@@ -185,8 +190,10 @@
   cursor: pointer;
 }
 
-button.avatarButton:hover .avatar {
-  background: var(--line-strong);
+@media (hover: hover) {
+  button.avatarButton:hover .avatar {
+    background: var(--line-strong);
+  }
 }
 
 .menu {
@@ -251,10 +258,16 @@ button.avatarButton:hover .avatar {
   color: var(--ink-3);
 }
 
-.menuItem:hover:not(:disabled),
 .menu .menuItem:focus-visible {
   outline: none;
   background: var(--hover);
+}
+
+@media (hover: hover) {
+  .menuItem:hover:not(:disabled) {
+    outline: none;
+    background: var(--hover);
+  }
 }
 
 .menuItem:disabled {
@@ -322,10 +335,16 @@ button.avatarButton:hover .avatar {
   transition: color 0.2s var(--ease);
 }
 
-.menuThemeOption:hover,
 .menu .menuThemeOption:focus-visible {
   outline: none;
   color: var(--ink);
+}
+
+@media (hover: hover) {
+  .menuThemeOption:hover {
+    outline: none;
+    color: var(--ink);
+  }
 }
 
 .menuThemeOn {
@@ -375,7 +394,7 @@ button.avatarButton:hover .avatar {
   }
 
   .menuThemeOption {
-    height: 36px;
+    height: 44px;
   }
 
   .topInner {
@@ -446,7 +465,7 @@ button.avatarButton:hover .avatar {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: 1fr;
-    padding: 0 8px env(safe-area-inset-bottom);
+    padding: 0 calc(8px + env(safe-area-inset-right)) env(safe-area-inset-bottom) calc(8px + env(safe-area-inset-left));
     border-top: 1px solid var(--line);
     background: var(--bg);
   }
@@ -499,4 +518,22 @@ button.avatarButton:hover .avatar {
     opacity: 0;
     transform: translateY(-4px);
   }
+}
+
+@media (max-width: 760px) {
+  /* 12–13 px meta text is hard to read on a phone; 14 px is the floor there. */
+  .menuWho span,
+  .menuError {
+    font-size: 14px;
+  }
+}
+
+/* Touch has no hover, so a tap answers with a press instead. */
+.menuItem:active:not(:disabled),
+.iconLink:active {
+  background: var(--press);
+}
+
+button.avatarButton:active .avatar {
+  background: var(--line-strong);
 }

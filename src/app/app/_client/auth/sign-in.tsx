@@ -92,6 +92,12 @@ export function SignIn({ onPreview }: { onPreview(): void }) {
             <p className={s.lede}>
               Real people in Brazil, Nigeria, Indonesia, Colombia and Argentina test your site on their phones.
             </p>
+            {/* Up here so a first-time visitor sees it without scrolling past the whole form on a phone. */}
+            {ready ? (
+              <p className={css.demoLine}>
+                <button type="button" className={s.textLink} onClick={onPreview}>Try the demo, no account</button>
+              </p>
+            ) : null}
           </div>
 
           {!ready ? <ConnectionStatus onPreview={onPreview} /> : null}
@@ -153,11 +159,6 @@ export function SignIn({ onPreview }: { onPreview(): void }) {
                 </>
               )}
             </p>
-            {ready ? (
-              <p className={css.authSwitch}>
-                <button type="button" className={s.textLink} onClick={onPreview}>Try the demo, no account</button>
-              </p>
-            ) : null}
           </div>
         </div>
       </section>

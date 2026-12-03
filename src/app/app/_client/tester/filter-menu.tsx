@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useScrollLock } from "../ui/use-scroll-lock";
 import { cx } from "../ui/ui";
 import css from "./filter-menu.module.css";
 
@@ -46,6 +47,7 @@ export function FilterMenu({ active, onClear, children }: { active: boolean; onC
   const box = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  useScrollLock(open && sheet);
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 760px)");

@@ -91,8 +91,10 @@
   font-size: 14px;
 }
 
-.setRow .setControl .setInput:hover {
-  border-color: var(--line-strong);
+@media (hover: hover) {
+  .setRow .setControl .setInput:hover {
+    border-color: var(--line-strong);
+  }
 }
 
 .setRow .setControl .setInput:focus {
@@ -108,10 +110,30 @@
 }
 
 @media (max-width: 760px) {
+  /* On a phone the fields stack under their labels, so a panel around them is a box around boxes
+     and costs 32 px of field width. Rows go flat, split by a hairline. */
+  .setPanel {
+    background: none;
+    border-radius: 0;
+  }
+
   .setRow {
     grid-template-columns: 32px minmax(0, 1fr);
     gap: 10px 12px;
-    padding: 14px 16px;
+    min-height: 0;
+    padding: 16px 0;
+  }
+
+  .setRow + .setRow {
+    border-top: 1px solid var(--line);
+  }
+
+  .setRow:first-child {
+    padding-top: 4px;
+  }
+
+  .setGroupTitle {
+    margin-left: 0;
   }
 
   .setRowPlain {
@@ -132,5 +154,12 @@
 
   .setControl > button {
     min-height: 44px;
+  }
+}
+
+@media (max-width: 760px) {
+  /* 12–13 px meta text is hard to read on a phone; 14 px is the floor there. */
+  .setError {
+    font-size: 14px;
   }
 }

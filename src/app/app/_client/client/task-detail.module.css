@@ -22,7 +22,8 @@
   position: sticky;
   top: 80px;
   /* Tall as the viewport allows under the bar, keeping the phone's 9:19 shape and room for the controls. */
-  width: min(360px, calc((100dvh - 80px - 24px - 44px) * 9 / 19));
+  width: min(360px, calc((100vh - 80px - 24px - 44px) * 9 / 19));
+  width: min(360px, calc((100svh - 80px - 24px - 44px) * 9 / 19));
 }
 
 .mediaSkeleton {
@@ -73,9 +74,11 @@
   text-underline-offset: 3px;
 }
 
-.site:hover {
-  color: var(--ink);
-  text-decoration-color: var(--ink);
+@media (hover: hover) {
+  .site:hover {
+    color: var(--ink);
+    text-decoration-color: var(--ink);
+  }
 }
 
 /* Verdict and state on one line, a dot between them. */
@@ -177,8 +180,10 @@
   cursor: pointer;
 }
 
-.videoRow:hover {
-  background: var(--hover);
+@media (hover: hover) {
+  .videoRow:hover {
+    background: var(--hover);
+  }
 }
 
 .videoRowOn {
@@ -294,7 +299,8 @@
   }
 
   .media {
-    width: min(300px, calc((100dvh - 80px - 24px - 44px) * 9 / 19));
+    width: min(300px, calc((100vh - 80px - 24px - 44px) * 9 / 19));
+    width: min(300px, calc((100svh - 80px - 24px - 44px) * 9 / 19));
   }
 }
 
@@ -358,4 +364,15 @@
   .status .actions > button {
     min-height: 44px;
   }
+}
+
+@media (max-width: 760px) {
+  /* 12–13 px meta text is hard to read on a phone; 14 px is the floor there. */
+  .mono {
+    font-size: 14px;
+  }
+}
+
+.videoRow:active {
+  background: var(--press);
 }

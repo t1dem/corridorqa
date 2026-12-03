@@ -17,10 +17,16 @@
   transition: background-color 0.15s, color 0.15s;
 }
 
-.trigger:hover,
 .triggerOn {
   background: var(--press);
   color: var(--ink);
+}
+
+@media (hover: hover) {
+  .trigger:hover {
+    background: var(--press);
+    color: var(--ink);
+  }
 }
 
 .trigger:focus-visible,
@@ -85,10 +91,12 @@
   transition: background-color 0.3s ease-out, color 0.3s ease-out;
 }
 
-.row:hover {
-  background: var(--press);
-  color: var(--ink);
-  transition-duration: 0.15s;
+@media (hover: hover) {
+  .row:hover {
+    background: var(--press);
+    color: var(--ink);
+    transition-duration: 0.15s;
+  }
 }
 
 .rowOn {
@@ -162,7 +170,7 @@
     z-index: 61;
     width: auto;
     max-height: 85dvh;
-    padding-bottom: env(safe-area-inset-bottom);
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     overflow-y: auto;
     overscroll-behavior: contain;
     border-width: 1px 0 0;
@@ -194,4 +202,17 @@
 
 @keyframes fadeIn {
   from { opacity: 0; }
+}
+
+@media (max-width: 760px) {
+  /* 12–13 px meta text is hard to read on a phone; 14 px is the floor there. */
+  .label {
+    font-size: 14px;
+  }
+}
+
+.row:active {
+  background: var(--press);
+  color: var(--ink);
+  transition-duration: 0s;
 }
