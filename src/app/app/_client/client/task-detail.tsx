@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
-import { IconCheck, IconCopy, IconExternal } from "@/components/icons";
+import { IconCheck, IconClock, IconCopy, IconExternal, IconPhone, IconPin, IconSignal, IconVerified } from "@/components/icons";
 import { marketByCode } from "@/components/model";
 import { useBackend, type Submission, type TaskDetail, type TaskSummary } from "../data/backend";
 import { hostOf, marketFor, relativeTime, timeLeft } from "../data/format";
@@ -252,20 +252,45 @@ function RecordedBy({ submission, report }: { submission: Submission; report: Ch
   const country = marketByCode(submission.countryCode)?.country;
   const tester = report?.tester;
   const recording = report?.recording;
+  const place = recording?.city ? `${recording.city}, ${country ?? ""}`.replace(/, $/, "") : country;
+  const facts = [
+    { label: "Phone", value: recording?.device, Icon: IconPhone },
+    { label: "Network", value: submission.asnOrg, Icon: IconSignal },
+    { label: "Location", value: place, Icon: IconPin },
+    { label: "Local time", value: recording?.timeZone ? localTime(submission.createdAt, recording.timeZone) : undefined, Icon: IconClock },
+  ].filter((fact) => fact.value);
   return (
     <Section title="Recorded by">
-      <p className={css.who}>
-        <strong>@{submission.testerHandle}</strong>
-        {tester ? <span>{LEVELS[tester.level].label} · {Math.round(tester.approvalRate * 100)}% approved · {tester.videosApproved} {tester.videosApproved === 1 ? "video" : "videos"}</span> : null}
-      </p>
-      <p className={css.whoFacts}>
-        {[
-          recording?.device,
-          submission.asnOrg ? <span key="asn" className={css.mono}>{submission.asnOrg}</span> : null,
-          recording?.city ? `${recording.city}, ${country ?? ""}`.replace(/, $/, "") : country,
-          recording?.timeZone ? `${localTime(submission.createdAt, recording.timeZone)} local time` : null,
-        ].filter(Boolean).map((part, index) => <span key={index}>{part}</span>)}
-      </p>
+      <div className={css.who}>
+        <span className={css.avatar} aria-hidden>{submission.testerHandle.charAt(0).toUpperCase()}</span>
+        <div className={css.whoText}>
+          <p className={css.whoName}>
+            <strong>@{submission.testerHandle}</strong>
+            {tester ? (
+              <span className={cx(css.level, tester.level === "trusted" && css.levelTrusted)}>
+                {tester.level === "trusted" ? <IconVerified size={16} /> : null}
+                {LEVELS[tester.level].label}
+              </span>
+            ) : null}
+          </p>
+          {tester ? (
+            <p className={css.whoStats}>
+              {Math.round(tester.approvalRate * 100)}% approved · {tester.videosApproved} {tester.videosApproved === 1 ? "video" : "videos"}
+            </p>
+          ) : null}
+        </div>
+      </div>
+      {facts.length ? (
+        <dl className={css.facts}>
+          {facts.map(({ label, value, Icon }) => (
+            <div key={label} className={css.fact}>
+              <Icon size={18} className={css.factIcon} />
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
     </Section>
   );
 }

@@ -131,31 +131,110 @@
 
 .who {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
+  align-items: center;
+  gap: 14px;
 }
 
-.who strong {
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  font-size: 17px;
   font-weight: 600;
 }
 
-.who span {
-  color: var(--ink-2);
+.whoText {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
 }
 
-.whoFacts {
+.whoName {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
-  margin-top: -6px;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+  font-size: 16px;
+}
+
+.whoName strong {
+  font-weight: 600;
+}
+
+.level {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   color: var(--ink-2);
   font-size: 14px;
 }
 
-.mono {
-  font-family: var(--font-mono), ui-monospace, monospace;
+/* Trusted is earned, so it gets a seal and a soft pill; still ink, since green is kept for money. */
+.levelTrusted {
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px 0 6px;
+  border-radius: 999px;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink);
   font-size: 13px;
+  font-weight: 600;
+}
+
+.whoStats {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+/* Where and on what the video was recorded: icon, label, value, so each fact reads on its own. */
+.facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 24px;
+  margin: 8px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.fact {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  /* Without this the label and value rows stretch to the tallest neighbour and the value drops. */
+  align-content: start;
+  column-gap: 10px;
+}
+
+.factIcon {
+  grid-row: span 2;
+  margin-top: 1px;
+  color: var(--ink-3);
+}
+
+.fact dt {
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.fact dd {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .facts {
+    gap: 16px;
+  }
 }
 
 .videos {
@@ -363,13 +442,6 @@
 
   .status .actions > button {
     min-height: 44px;
-  }
-}
-
-@media (max-width: 760px) {
-  /* 12–13 px meta text is hard to read on a phone; 14 px is the floor there. */
-  .mono {
-    font-size: 14px;
   }
 }
 

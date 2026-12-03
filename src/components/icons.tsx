@@ -113,6 +113,36 @@ export const IconUser = (p: P) => (
     <path d="M4.75 19.5c1.2-3.3 4-5 7.25-5s6.05 1.7 7.25 5" />
   </Svg>
 );
+/** Filled verification seal; the tick takes the colour that sits on ink fills, so it reads in both themes. */
+export const IconVerified = ({ size = 16, ...rest }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden {...rest}>
+    <path fill="currentColor" d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z" />
+    <path d="m8.75 12.25 2.25 2.25 4.25-4.5" fill="none" stroke="var(--on-ink, #0b0b0c)" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+export const IconPhone = (p: P) => (
+  <Svg {...p}>
+    <rect x="7" y="3" width="10" height="18" rx="2.5" />
+    <path d="M11 17.75h2" />
+  </Svg>
+);
+export const IconSignal = (p: P) => (
+  <Svg {...p}>
+    <path d="M5 19v-2.5M9.67 19v-5.5M14.33 19v-8.5M19 19V7.5" />
+  </Svg>
+);
+export const IconPin = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z" />
+    <circle cx="12" cy="10" r="2.25" />
+  </Svg>
+);
+export const IconClock = (p: P) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 7.5V12l3 2" />
+  </Svg>
+);
 export const IconLock = (p: P) => (
   <Svg {...p}>
     <rect x="5" y="10.5" width="14" height="10" rx="2" />
