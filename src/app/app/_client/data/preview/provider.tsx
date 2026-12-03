@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo, type ReactNode } from "react";
-import { BackendProvider } from "../backend";
-import { TesterBackendProvider } from "../tester-backend";
+import { BackendProvider } from "../backend-core";
+import { TesterBackendProvider } from "../tester-core";
 import { getStore, useStoreUpkeep } from "./store";
 import { createPreviewBackend } from "./client";
 import { createPreviewTesterBackend } from "./tester";

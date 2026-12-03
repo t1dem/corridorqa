@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ensureBrowserWalletOnCelo, type BrowserWallet } from "../src/lib/firebase";
+import { ensureBrowserWalletOnCelo, type BrowserWallet } from "../src/lib/browser-wallet";
 
 test("wallet chain check adds Celo when the wallet does not know it", async () => {
   let chainId = 1;

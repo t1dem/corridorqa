@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { IconCheck, IconClock, IconCopy, IconExternal, IconPhone, IconPin, IconSignal, IconVerified } from "@/components/icons";
 import { marketByCode } from "@/components/model";
-import { useBackend, type Submission, type TaskDetail, type TaskSummary } from "../data/backend";
+import { useBackend, type Submission, type TaskDetail, type TaskSummary } from "../data/backend-core";
 import { hostOf, marketFor, relativeTime, timeLeft } from "../data/format";
 import { useCorridorRates, useNow } from "../data/live-data";
 import { formatLocal, formatUsd } from "../data/money";

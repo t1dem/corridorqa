@@ -4,10 +4,10 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "re
 import { isAddress } from "viem";
 import type { Id } from "../../../../../../convex/_generated/dataModel";
 import { useAuth } from "@/components/providers/AppProviders";
-import { connectBrowserWallet } from "@/lib/firebase";
+import { connectBrowserWallet } from "@/lib/browser-wallet";
 import { getVerifiedSubmissionFields, MAX_VIDEO_BYTES, MAX_VIDEO_DURATION_SEC, MIN_VIDEO_DURATION_SEC, TESTER_VERIFICATION_HEADER, VIDEO_MIME_TYPES } from "@/lib/tester-verification";
 import { errorMessage, shortAddress, timeLeft } from "../../data/format";
-import { useTesterBackend, type TesterTask } from "../../data/tester-backend";
+import { useTesterBackend, type TesterTask } from "../../data/tester-core";
 import { IconBack } from "@/components/icons";
 import { buttonClass, cx, s } from "../../ui/ui";
 import css from "./flow.module.css";

@@ -10,7 +10,7 @@ import { HOLD_LIMIT, LEVELS, supportsPaymentMethods, taskMismatch } from "@/lib/
 import { PREVIEW_PRODUCT } from "./product-seed";
 import { rewardToUnits } from "@/lib/ledger-money";
 import type { PreviewState, PreviewSubmission } from "./seed";
-import type { ActiveTesterBackend, MyWork, NetworkStatus, TesterTask } from "../tester-backend";
+import type { ActiveTesterBackend, MyWork, NetworkStatus, TesterTask } from "../tester-core";
 import {
   CLAIM_MS, createPreviewTelegramBackend, demoRate, patchTask, previewCommittedUnits, previewTaskFields, settleLater, useSnapshot, type Store,
 } from "./store";

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { CorridorSymbol } from "@/lib/celo-config";
 import { rewardToUnits, unitsToUsdt } from "@/lib/ledger-money";
-import { useBackend, type Me, type Policy } from "../data/backend";
+import { useBackend, type Me, type Policy } from "../data/backend-core";
 import { CORRIDORS, marketFor } from "../data/format";
 import { useCorridorRates } from "../data/live-data";
 import { formatLocal, formatUsd } from "../data/money";

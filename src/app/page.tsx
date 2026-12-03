@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { SampleVideo } from "@/app/app/_client/client/welcome";
+import { SampleVideo } from "@/app/app/_client/client/sample-video";
 import { SiteFooter, SiteNav } from "@/components/SiteNav";
 
 const STEPS = [

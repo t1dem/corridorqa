@@ -7,7 +7,7 @@ import { MARKETS } from "@/components/model";
 import { taskFields } from "@/lib/tester-product";
 import { PREVIEW_PRODUCT } from "./product-seed";
 import { INSUFFICIENT_BALANCE, rewardToUnits, unitsToUsdt } from "@/lib/ledger-money";
-import type { ClientBalance, LedgerEntry, TelegramBackend, TelegramLink, TelegramStatus } from "../backend";
+import type { ClientBalance, LedgerEntry, TelegramBackend, TelegramLink, TelegramStatus } from "../backend-core";
 import { createPreviewSeed, type PreviewState } from "./seed";
 import { registerPreviewLinkSource } from "./link";
 

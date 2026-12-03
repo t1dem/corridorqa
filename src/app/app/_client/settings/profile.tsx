@@ -5,15 +5,15 @@ import { isAddress } from "viem";
 import { IconGitHub, IconGoogle, IconLock, IconSignOut, IconUser } from "@/components/icons";
 import { MARKET_LIST } from "@/components/model";
 import { celoscanAddressUrl } from "@/lib/celo-config";
-import { connectBrowserWallet } from "@/lib/firebase";
-import { useBackend, type Me } from "../data/backend";
+import { connectBrowserWallet } from "@/lib/browser-wallet";
+import { useBackend, type Me } from "../data/backend-core";
 import { errorMessage } from "../data/format";
 import { formatLocal } from "../data/money";
 import {
   LEVELS, osLabel, PAYMENT_METHODS, TRUSTED_AFTER, useEarnings, useTesterProfile,
   type CountryCode, type DeviceOs, type TesterProfile,
 } from "../data/product";
-import { useTesterBackend } from "../data/tester-backend";
+import { useTesterBackend } from "../data/tester-core";
 import { buttonClass, Chip, cx, Dropdown, s, Segmented, Skeleton, useAction } from "../ui/ui";
 import { Email, useHideEmail } from "../ui/private-email";
 import { SettingRow, settingInput, SettingsGroup, type SaveStatus } from "../ui/settings";

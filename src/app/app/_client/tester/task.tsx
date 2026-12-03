@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useTesterBackend } from "../data/tester-backend";
+import { useTesterBackend } from "../data/tester-core";
 import { BackLink, buttonClass } from "../ui/ui";
 import { FlowSkeleton, TesterFlow } from "./flow/flow";
 import css from "./flow/flow.module.css";

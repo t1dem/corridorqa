@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNow } from "../../data/live-data";
-import type { ClaimAccess, ClaimResult, TesterTask } from "../../data/tester-backend";
+import type { ClaimAccess, ClaimResult, TesterTask } from "../../data/tester-core";
 import { cx, Skeleton } from "../../ui/ui";
 import { RecordStep } from "./claim";
 import css from "./flow.module.css";

@@ -7,8 +7,8 @@ import {
   isTransactionHash,
   REPO_SLUG,
   getActiveAttributionTag,
-  getExpectedRepoTag,
 } from "../src/lib/celo-config";
+import { getExpectedRepoTag } from "../src/lib/celo-attribution";
 
 async function main() {
   const expected = getExpectedRepoTag();

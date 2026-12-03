@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useCallback, useState, type ReactNode } from "react";
 import { BrandMark } from "@/components/icons";
-import { LiveConvexSession, useAuth } from "@/components/providers/AppProviders";
+import { useAuth } from "@/components/providers/AppProviders";
 import { usePreviewMode } from "@/components/providers/PreviewProvider";
 import { NetworkProvider } from "../data/pending";
 import { retryPreviewLoad, usePreviewSeedLink, usePreviewTesterProvider } from "../data/preview/lazy";
 import WorkspaceErrorState from "../../error";
 import { previewHasLinkSecret } from "../data/preview/link";
-import { LiveTesterProvider, useTesterBackend, type ClaimAccess, type ClaimResult } from "../data/tester-backend";
+import { useTesterBackend, type ClaimAccess, type ClaimResult } from "../data/tester-core";
+import { useLiveProviders } from "../data/live-providers-loader";
 import { FlowSkeleton, TesterFlow } from "./flow/flow";
 import { buttonClass, cx, s } from "../ui/ui";
 import flowCss from "./flow/flow.module.css";
@@ -79,23 +80,35 @@ export function LinkTaskScreen({ linkSecret }: { linkSecret: string }) {
   const { Provider: PreviewTesterProvider, error: providerError } = usePreviewTesterProvider(preview !== null && usePreview);
   const deciding = preview === null || (preview === true && previewLink === null && auth.isConvexConfigured);
   const mode = deciding ? null : usePreview ? "preview" : "live";
+  const liveProviders = useLiveProviders(mode === "live");
 
   let content;
   const previewError = seedError ?? providerError;
-  if (previewError) {
-    content = <WorkspaceErrorState error={previewError} retry={retryPreviewLoad} />;
-  } else if (mode === null || (mode === "live" && auth.loading)) {
+  if (previewError ?? liveProviders?.error) {
+    content = <WorkspaceErrorState error={previewError ?? liveProviders?.error} retry={retryPreviewLoad} />;
+  } else if (mode === null || (mode === "live" && (auth.loading || !liveProviders?.value))) {
     content = <main className={cx(s.main, css.linkMain)}><FlowSkeleton /></main>;
   } else if (mode === "preview") {
     content = PreviewTesterProvider
       ? <PreviewTesterProvider><LinkNetwork><LinkPage linkSecret={linkSecret} /></LinkNetwork></PreviewTesterProvider>
       : <main className={cx(s.main, css.linkMain)}><FlowSkeleton /></main>;
   } else {
-    const live = <LiveTesterProvider><LinkNetwork><LinkPage linkSecret={linkSecret} /></LinkNetwork></LiveTesterProvider>;
+    const LiveTesterSession = liveProviders!.value.LiveTesterSession;
     // AppProviders keeps Convex out of preview mode, so a real link opened in the demo brings its own session.
-    content = preview === true ? <LiveConvexSession>{live}</LiveConvexSession> : live;
+    content = (
+      <LiveTesterSession alwaysLive={preview === true}>
+        <LiveLinkGate><LinkNetwork><LinkPage linkSecret={linkSecret} /></LinkNetwork></LiveLinkGate>
+      </LiveTesterSession>
+    );
   }
   return <div className={s.root}>{content}</div>;
+}
+
+/** A signed-in tester's profile is created inside the live session; claiming before it exists would fail. */
+function LiveLinkGate({ children }: { children: ReactNode }) {
+  const auth = useAuth();
+  if (auth.loading) return <main className={cx(s.main, css.linkMain)}><FlowSkeleton /></main>;
+  return children;
 }
 
 function LinkPage({ linkSecret }: { linkSecret: string }) {

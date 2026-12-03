@@ -1,6 +1,6 @@
 /** What a check is doing right now, in the client's words. Shared by the Checks grid, the report and the shell. */
 
-import type { Submission, TaskDetail, TaskSummary } from "../data/backend";
+import type { Submission, TaskDetail, TaskSummary } from "../data/backend-core";
 import type { Tone } from "../data/format";
 import type { StepResult } from "../data/product";
 
