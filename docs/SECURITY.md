@@ -2,33 +2,49 @@
 
 > **Core principle:** *An LLM can be tricked. An Altana wallet cannot.*
 
-CorridorQA autonomously pays strangers on the internet based on untrusted text and screenshots. This document explicitly defines what is verified deterministically, what is defended economically, and how onchain Altana session policies bound worst-case loss.
+CorridorQA autonomously pays strangers on the internet based on untrusted text and screen recordings. This document explicitly defines what is verified deterministically, what is defended economically, and how onchain Altana session policies bound worst-case loss.
 
 ---
 
 ## 1. Strict Separation of Authority
 
-Worker-submitted evidence (notes, observed prices, screenshots) is treated strictly as **untrusted data**:
+Worker-submitted evidence (notes, observed prices, screen recordings) is treated strictly as **untrusted data**:
 
 - The Vision / LLM layer **never chooses** the payout amount, token corridor, or recipient wallet.
 - Payout amount (`rewardUsdt`), target corridor (`wBRL / cNGN / IDRX / wCOP / wARS`), and target country come exclusively from the builder's database mission record.
-- The recipient address is bound to the submission and checked by `checkRecipientHygiene()` before any swap is quoted.
+- The recipient address is supplied by the tester with the upload, bound to the signed verification token, stored on the submission, and checked by `checkRecipientHygiene()` before any swap is quoted.
 
 ## 2. Defense-in-Depth Verification Pipeline
 
-Every submission runs through 8 explicit checks before any quote or transaction is built:
+Submissions do not have one fixed-size checklist: hard failures stop the pipeline before later stages. Every submission starts with ten deterministic/context checks:
 
-1. `nonce_ttl` **(hard):** Mission's one-time nonce (`CQ-XXXX-XXXX`) must still be within its expiration window.
-2. `duplicate_hash` **(hard):** SHA-256 digest of the evidence artifact must not match any previously accepted submission (blocks replay attacks).
-3. `asn_datacenter` **(hard):** Blocks cloud hosting & VPN ASNs (`AWS`, `GCP`, `Azure`, `Hetzner`, `DigitalOcean`, `OVH`, `Mullvad`, `NordVPN`, etc.).
-4. `geo_consistency` **(soft):** Compares edge Geo-IP country against target market; mismatches route to `NEEDS_HUMAN_REVIEW`.
-5. `prompt_injection_text` **(hard):** Regex shield scans untrusted text fields for instruction-override / payout-hijack payloads and halts the pipeline immediately (zero Vision call, zero FX quote, zero payout).
-6. `vision_injection` **(hard):** Isolated JSON-only Vision prompt instructs the model to flag adversarial instructions embedded inside screenshots.
-7. `nonce_in_frame` **(hard):** Extracted nonce from evidence must match the mission's active nonce.
-8. `tampering_check` **(hard):** Checks target app visibility and obvious screenshot tampering signals.
+1. `nonce_ttl` **(hard):** the mission's one-time nonce (`CQ-XXXX-XXXX`) must still be within its expiration window.
+2. `video_required` **(hard):** a screen recording is mandatory, and its bytes must parse as the declared MP4, WebM, or QuickTime container.
+3. `video_duration` **(hard/soft):** checks container and declared durations against the 3–60 second bounds and compares them. Out-of-bounds durations are hard failures; missing, unparsed, or mismatched metadata is a soft failure.
+4. `video_continuity_container` **(soft):** flags container evidence of multiple video tracks or edit-list segments.
+5. `duplicate_hash` **(hard):** the video's SHA-256 digest must not match any previously accepted submission.
+6. `asn_datacenter` **(hard):** blocks cloud hosting and VPN ASNs (`AWS`, `GCP`, `Azure`, `Hetzner`, `DigitalOcean`, `OVH`, `Mullvad`, `NordVPN`, etc.).
+7. `network_unverified` **(soft):** requires usable ASN organization and geo-country telemetry before the network can count as attested.
+8. `geo_consistency` **(soft):** compares edge Geo-IP country against the target market.
+9. `mission_context` **(hard):** validates the target URL, nonce format, text sizes, and checklist presence.
+10. `prompt_injection_text` **(hard):** scans untrusted text fields and mission context for instruction-override, payout-hijack, or nonce-disclosure payloads.
+
+If `prompt_injection_text` fails, verification stops before the Vision call and before an FX preview is requested. Otherwise the verify route requests the Textile FX preview in parallel with verification. That preview is not a transaction. Any deterministic hard failure stops verification before the Vision call.
+
+If no deterministic hard check fails, video inspection runs. It always evaluates `step_extraction` **(soft)** for usable per-step results. When the extractor returns a parseable result, the pipeline evaluates:
+
+- `vision_injection` **(hard):** adversarial instructions embedded in the video or extracted text.
+- `vision_confidence` **(soft):** extraction confidence must be at least 0.65.
+- `live_video_authenticity` **(hard):** the footage must show live interaction and must not look like a static or AI-generated fake.
+- `nonce_in_frame` **(hard):** the extracted nonce must exactly match the mission's active nonce.
+- `tampering_check` **(hard):** the target app or URL must be visible, with no obvious video tampering signals.
+
+When extraction is missing or malformed, `vision_unavailable` **(soft)** disables auto-approval instead. When the transcription pass fails, `transcript_unavailable` **(soft)** also disables auto-approval. The independent transcript scan adds `video_transcript_injection` **(hard)** when it detects instruction-like text and rejects the submission.
+
+The settlement transaction is built later, after verification and approval create a payout.
 
 ### Honest Scope (What We Do NOT Claim)
-We do **not** claim Vision models cryptographically prove GPS location. Instead, we raise spoofing cost above the `$1.20` micro-bounty (expiring nonce + photo/in-frame verification + ASN filtering + duplicate lock) and support multi-tester confirmation on critical checkout bugs.
+We do **not** claim Vision models cryptographically prove GPS location. Instead, we raise spoofing cost above the `$1.20` micro-bounty (expiring nonce + in-frame video verification + ASN filtering + duplicate lock) and support multi-tester confirmation on critical checkout bugs.
 
 ## 3. Onchain Enforcement via Altana Smart Wallets
 

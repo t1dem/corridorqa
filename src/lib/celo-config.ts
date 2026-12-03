@@ -132,7 +132,7 @@ export const CORRIDOR_TOKENS: Record<CorridorSymbol, CorridorToken> = {
     address: "0x0DC4F92879B7670e5f4e4e6e3c801D229129D90D",
     decimals: 18,
     tickerId: "USDT_WARS",
-    defaultRecommended: false, // Opt-in only by tester preference
+    defaultRecommended: false, // Not recommended by default; this flag is not currently read by the app.
     ripioSupported: true,
     ripioTokenParam: "WARS",
     cashOut: ripioCashOut("wARS"),
