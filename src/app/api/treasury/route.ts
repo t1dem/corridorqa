@@ -4,8 +4,8 @@ import {
   CELO_CONTRACTS,
   REPO_SLUG,
   getActiveAttributionTag,
-  getExpectedRepoTag,
 } from "@/lib/celo-config";
+import { getExpectedRepoTag } from "@/lib/celo-attribution";
 import { getConfiguredTreasuryWalletAddress } from "@/lib/mainnet-ledger-core";
 import { readCommittedMainnetLedger } from "@/lib/mainnet-ledger-static";
 

@@ -1,6 +1,5 @@
 "use client";
 
-import { FirebaseError } from "firebase/app";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { BrandMark, IconGitHub } from "@/components/icons";
@@ -31,8 +30,15 @@ const FIREBASE_MESSAGES: Record<string, string | null> = {
   "auth/cancelled-popup-request": null,
 };
 
+function firebaseErrorCode(error: unknown) {
+  if (typeof error !== "object" || error === null || !("code" in error)) return undefined;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" ? code : undefined;
+}
+
 function authMessage(error: unknown) {
-  if (error instanceof FirebaseError && error.code in FIREBASE_MESSAGES) return FIREBASE_MESSAGES[error.code];
+  const code = firebaseErrorCode(error);
+  if (code && code in FIREBASE_MESSAGES) return FIREBASE_MESSAGES[code];
   return errorMessage(error);
 }
 

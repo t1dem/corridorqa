@@ -8,7 +8,7 @@ import { useCorridorRates, useNow } from "../data/live-data";
 import { formatLocal } from "../data/money";
 import { useShellNetwork } from "../data/pending";
 import { LEVELS, TRUSTED_AFTER, useTaskMatches, useTesterProfile, type EstMinutes, type TaskKind, type TaskMeta } from "../data/product";
-import { useTesterBackend, type CountryCode, type NetworkStatus, type OpenTask } from "../data/tester-backend";
+import { useTesterBackend, type CountryCode, type NetworkStatus, type OpenTask } from "../data/tester-core";
 import { Button, buttonClass, Dropdown, Segmented, Skeleton } from "../ui/ui";
 import { FilterGroup, FilterMenu, FilterRow } from "./filter-menu";
 import { BlockedTask, KIND_LABEL, TaskCard } from "./task-card";

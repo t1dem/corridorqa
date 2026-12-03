@@ -1,5 +1,4 @@
-import { codeFromRepo } from "@celo/attribution-tags";
-import { zeroAddress, type Address, type Hex } from "viem";
+import type { Address, Hex } from "viem";
 
 export const CELO_CHAIN_ID = 42220 as const;
 export const CELO_RPC_URL = process.env.CELO_RPC_URL || "https://forno.celo.org";
@@ -169,17 +168,13 @@ export function isTransactionHash(value: string): value is Hex {
 }
 
 const RESERVED_SETTLEMENT_ADDRESSES = new Set([
-  zeroAddress,
+  "0x0000000000000000000000000000000000000000" as Address,
   ...Object.values(CELO_CONTRACTS),
   ...Object.values(CORRIDOR_TOKENS).map((token) => token.address),
 ].map((address) => address.toLowerCase()));
 
 export function isReservedSettlementAddress(address: string): boolean {
   return RESERVED_SETTLEMENT_ADDRESSES.has(address.toLowerCase());
-}
-
-export function getExpectedRepoTag(): string {
-  return codeFromRepo(REPO_SLUG);
 }
 
 export function getActiveAttributionTag(): string {

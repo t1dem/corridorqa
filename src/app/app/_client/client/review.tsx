@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IconExternal } from "@/components/icons";
 import { celoscanTxUrl } from "@/lib/celo-config";
-import { useBackend, type Payout, type Submission, type TaskDetail } from "../data/backend";
+import { useBackend, type Payout, type Submission, type TaskDetail } from "../data/backend-core";
 import { errorMessage, shortAddress } from "../data/format";
 import { formatLocal, formatUsd } from "../data/money";
 import { useToast } from "../ui/toast";

@@ -1,9 +1,8 @@
 "use client";
 
-import { ConvexError } from "convex/values";
 import { createContext, useContext, type ReactNode } from "react";
-import { BackendProvider, type ClientBackend } from "./backend";
-import { TesterBackendProvider, type NetworkStatus, type TesterBackend } from "./tester-backend";
+import { BackendProvider, type ClientBackend } from "./backend-core";
+import { TesterBackendProvider, type NetworkStatus, type TesterBackend } from "./tester-core";
 
 /*
  * Before the shell knows whether this is the preview or a signed-in account (the server render, and the
@@ -11,7 +10,7 @@ import { TesterBackendProvider, type NetworkStatus, type TesterBackend } from ".
  * still loading. They render their skeletons, so the page is laid out from the first byte.
  */
 
-const notReady = async (): Promise<never> => { throw new ConvexError("Still loading. Try again in a moment."); };
+const notReady = async (): Promise<never> => { throw new Error("Still loading. Try again in a moment."); };
 const loading = () => undefined;
 
 const pendingClient: ClientBackend = {

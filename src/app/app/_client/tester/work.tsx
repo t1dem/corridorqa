@@ -7,7 +7,7 @@ import { useCorridorRates, useNow } from "../data/live-data";
 import { formatLocal } from "../data/money";
 import { useShellNetwork } from "../data/pending";
 import { useEarnings, useTaskMatches, type Earnings } from "../data/product";
-import { useTesterBackend, type MyWork, type WorkPayout, type WorkSubmission } from "../data/tester-backend";
+import { useTesterBackend, type MyWork, type WorkPayout, type WorkSubmission } from "../data/tester-core";
 import { buttonClass, cx, Skeleton, toneClass } from "../ui/ui";
 import { TaskCard } from "./task-card";
 import { NO_VIDEO_FILTER, VideosFilter, type VideoFilter, type VideoKind } from "./videos-filter";

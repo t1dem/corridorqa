@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { BrandMark } from "./icons";
-import { REPO_URL } from "./model";
+
+const REPO_URL = "https://github.com/t1dem/corridorqa";
 
 export function SiteNav() {
   return (

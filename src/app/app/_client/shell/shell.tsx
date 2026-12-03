@@ -6,13 +6,14 @@ import { Suspense, useCallback, useEffect, useRef, useState, type CSSProperties,
 import { BrandMark, IconContrast, IconGear, IconMonitor, IconMoon, IconPlus, IconSignOut, IconSun, IconSwap, IconWallet } from "@/components/icons";
 import { useAuth } from "@/components/providers/AppProviders";
 import { usePreviewMode } from "@/components/providers/PreviewProvider";
-import { LiveBackendProvider, useBackend, type Me } from "../data/backend";
+import { useBackend, type Me } from "../data/backend-core";
 import { errorMessage } from "../data/format";
 import { NetworkProvider, PendingProvider } from "../data/pending";
 import { retryPreviewLoad, usePreviewBackendProvider } from "../data/preview/lazy";
 import WorkspaceErrorState from "../../error";
 import { SignIn } from "../auth/sign-in";
-import { LiveTesterProvider, useTesterBackend } from "../data/tester-backend";
+import { useTesterBackend } from "../data/tester-core";
+import { useLiveProviders } from "../data/live-providers-loader";
 import { applyTheme, watchSystemTheme } from "./theme";
 import { THEMES, useThemePref } from "./theme-pref";
 import { Email } from "../ui/private-email";
@@ -44,6 +45,8 @@ export function ClientShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { preview, enterPreview, exitPreview: leavePreview } = usePreviewMode();
   const { Provider: PreviewBackendProvider, error: previewError } = usePreviewBackendProvider(preview === true);
+  const needsLiveWorkspace = preview === false && auth.firebaseUser !== null && auth.isConvexConfigured;
+  const liveProviders = useLiveProviders(needsLiveWorkspace);
 
   // The layout script already set the theme on a full load; this covers client-side arrival from the landing.
   useEffect(() => {
@@ -73,16 +76,14 @@ export function ClientShell({ children }: { children: ReactNode }) {
     ) : <PendingProvider><Workspace>{children}</Workspace></PendingProvider>;
   } else if (!auth.firebaseUser || !auth.isConvexConfigured) {
     content = <SignIn onPreview={enterPreview} />;
-  } else if (auth.error) {
-    content = <WorkspaceError message={errorMessage(auth.error)} onSignOut={() => void auth.signOut()} />;
+  } else if (auth.error ?? liveProviders?.error) {
+    const failure = auth.error ?? liveProviders?.error;
+    content = <WorkspaceError message={errorMessage(failure)} onSignOut={() => void auth.signOut()} />;
+  } else if (!liveProviders?.value) {
+    content = <PendingProvider><Workspace>{children}</Workspace></PendingProvider>;
   } else {
-    content = (
-      <LiveBackendProvider>
-        <LiveTesterProvider>
-          <Workspace>{children}</Workspace>
-        </LiveTesterProvider>
-      </LiveBackendProvider>
-    );
+    const Providers = liveProviders.value.LiveWorkspaceProviders;
+    content = <Providers><LiveWorkspace>{children}</LiveWorkspace></Providers>;
   }
 
   return (
@@ -93,6 +94,14 @@ export function ClientShell({ children }: { children: ReactNode }) {
       <ToastProvider>{content}</ToastProvider>
     </div>
   );
+}
+
+/** The shell's own auth can't see the Convex session or the profile, so a signed-in workspace waits for both in here. */
+function LiveWorkspace({ children }: { children: ReactNode }) {
+  const auth = useAuth();
+  if (auth.error) return <WorkspaceError message={errorMessage(auth.error)} onSignOut={() => void auth.signOut()} />;
+  if (auth.loading) return <PendingProvider><Workspace>{children}</Workspace></PendingProvider>;
+  return <Workspace>{children}</Workspace>;
 }
 
 function WorkspaceError({ message, onSignOut }: { message: string; onSignOut(): void }) {

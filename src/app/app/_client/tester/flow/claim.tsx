@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { IconCopy, IconExternal } from "@/components/icons";
 import { hostOf, timeLeft } from "../../data/format";
-import { useTesterBackend, type TesterTask } from "../../data/tester-backend";
+import { useTesterBackend, type TesterTask } from "../../data/tester-core";
 import { buttonClass, cx, useAction } from "../../ui/ui";
 import css from "./flow.module.css";
 import { stepsOf, type HeldClaim } from "./shared";

@@ -12,8 +12,8 @@ import {
   LEVELS, NETWORK_UNKNOWN, OS_LABEL, PAYMENT_METHODS, taskMismatch, TRUSTED_AFTER,
   type CountryCode, type DeviceOs, type EstMinutes, type TaskKind, type TaskRequirements, type TesterLevel,
 } from "@/lib/tester-product";
-import { useBackend } from "./backend";
-import { useTesterBackend } from "./tester-backend";
+import { useBackend } from "./backend-core";
+import { useTesterBackend } from "./tester-core";
 import { PREVIEW_PRODUCT } from "./preview/product-seed";
 
 export type { CountryCode, DeviceOs, EstMinutes, TaskKind, TaskRequirements };

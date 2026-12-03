@@ -8,7 +8,7 @@ import { useCorridorRates } from "../../data/live-data";
 import { formatLocal, formatUsd } from "../../data/money";
 import { useShellNetwork } from "../../data/pending";
 import { osLabel, useTesterProfile } from "../../data/product";
-import { useTesterBackend, type ClaimResult, type TesterTask } from "../../data/tester-backend";
+import { useTesterBackend, type ClaimResult, type TesterTask } from "../../data/tester-core";
 import { buttonClass, cx, useAction } from "../../ui/ui";
 import css from "./flow.module.css";
 import { unavailableReason } from "./flow";

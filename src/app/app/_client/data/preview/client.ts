@@ -11,7 +11,7 @@ import { PREVIEW_PRODUCT } from "./product-seed";
 import { supportsPaymentMethods } from "@/lib/tester-product";
 import { rewardToUnits, unitsToUsdt, walletLinkMessage } from "@/lib/ledger-money";
 import { checklistSteps } from "@/lib/recording-evidence";
-import type { ActiveClientBackend, TaskDetail, TaskSummary } from "../backend";
+import type { ActiveClientBackend, TaskDetail, TaskSummary } from "../backend-core";
 import type { PreviewState } from "./seed";
 import {
   createPreviewTelegramBackend, demoRate, patchTask, previewBalance, previewCommittedUnits, previewHistory, requirePreviewFunds,

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { MARKET_LIST } from "@/components/model";
 import { useAuth } from "@/components/providers/AppProviders";
-import { useBackend, type TaskSummary } from "../data/backend";
+import { useBackend, type TaskSummary } from "../data/backend-core";
 import { marketFor, relativeTime, timeLeft } from "../data/format";
 import { useNow } from "../data/live-data";
 import { formatUsd } from "../data/money";

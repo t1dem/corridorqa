@@ -7,7 +7,7 @@ import { buildCashOutUrl, celoscanTxUrl, CORRIDOR_TOKENS } from "@/lib/celo-conf
 import { checkLabel, hostOf, shortAddress, shortDate } from "../../data/format";
 import { useCorridorRates } from "../../data/live-data";
 import { formatLocal } from "../../data/money";
-import type { ClaimResult, TesterTask } from "../../data/tester-backend";
+import type { ClaimResult, TesterTask } from "../../data/tester-core";
 import { buttonClass, cx } from "../../ui/ui";
 import { usePlayer, VideoPlayer } from "../../ui/video";
 import css from "./flow.module.css";

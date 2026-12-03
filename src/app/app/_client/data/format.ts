@@ -1,4 +1,3 @@
-import { ConvexError } from "convex/values";
 import { CORRIDOR_TOKENS, type CorridorSymbol } from "@/lib/celo-config";
 import { MARKETS, type Market } from "@/components/model";
 
@@ -32,8 +31,12 @@ export function checkLabel(check: { id: string; label: string }) {
   return CHECK_COPY[check.id] ?? check.label;
 }
 
+function isConvexError(error: unknown): error is Error & { data: unknown } {
+  return error instanceof Error && error.name === "ConvexError" && "data" in error;
+}
+
 export function errorMessage(error: unknown) {
-  if (error instanceof ConvexError) return typeof error.data === "string" ? error.data : "Request failed.";
+  if (isConvexError(error)) return typeof error.data === "string" ? error.data : "Request failed.";
   if (error instanceof Error) return error.message;
   return "Something went wrong.";
 }

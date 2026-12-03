@@ -3,7 +3,7 @@ import type { Id } from "../../../../../../convex/_generated/dataModel";
 import type { VerificationVerdict } from "@/lib/fraud-verifier";
 import type { RecipientHygieneReport } from "@/lib/sybil-check";
 import type { TextilePreviewQuote } from "@/lib/textile-fx";
-import type { SubmitResult } from "../../data/tester-backend";
+import type { SubmitResult } from "../../data/tester-core";
 
 export const SAMPLE_VIDEO = "/preview/feira-boa-checkout.mp4";
 /** Preview keeps small videos as data URLs so the client side can still play them after a reload. */
