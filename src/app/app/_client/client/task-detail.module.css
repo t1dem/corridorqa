@@ -81,18 +81,34 @@
   }
 }
 
-/* Verdict and state on one line, a dot between them. */
+/* The verdict is the answer the client came for: the biggest line after the title, with its mark. */
 .verdict {
   display: flex;
-  flex-wrap: wrap;
-  font-size: 17px;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 21px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.verdictIcon {
+  flex: none;
+}
+
+.state {
+  font-size: 15px;
   font-weight: 500;
 }
 
-.verdict > span + span::before {
-  content: "·";
-  padding: 0 8px;
-  color: var(--ink-3);
+/* The agent's summary reads as the explanation of the verdict right above it. */
+.summary {
+  max-width: 60ch;
+  margin-top: 4px;
+  color: var(--ink-2);
+  font-size: 16px;
+  line-height: 1.5;
 }
 
 .verdictAside {
@@ -119,6 +135,66 @@
 
 .prose {
   max-width: 60ch;
+}
+
+/* The tester's note folded to one line; a tap opens the whole quote. */
+.noteFold {
+  min-width: 0;
+}
+
+.noteSummary {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-height: 44px;
+  padding: 10px 0;
+  cursor: pointer;
+  list-style: none;
+}
+
+.noteSummary::-webkit-details-marker {
+  display: none;
+}
+
+.noteSummary::after {
+  content: "";
+  flex: none;
+  align-self: center;
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  border-right: 1.5px solid var(--ink-3);
+  border-bottom: 1.5px solid var(--ink-3);
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 0.2s var(--ease);
+}
+
+.noteFold[open] .noteSummary::after {
+  transform: translateY(2px) rotate(-135deg);
+}
+
+.noteLabel {
+  flex: none;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.notePeek {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-3);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.noteFold[open] .notePeek {
+  visibility: hidden;
+}
+
+@media (hover: hover) {
+  .noteSummary:hover .notePeek {
+    color: var(--ink-2);
+  }
 }
 
 .quote {
@@ -195,7 +271,7 @@
 }
 
 /* Where and on what the video was recorded: icon, label, value, so each fact reads on its own. */
-.facts {
+.factList {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px 24px;
@@ -230,7 +306,7 @@
 }
 
 @media (max-width: 760px) {
-  .facts {
+  .factList {
     gap: 16px;
   }
 }
@@ -368,6 +444,25 @@
 
 .missing p {
   color: var(--ink-2);
+}
+
+/* Wide screens: payment and the decision in a sticky third column, in reach from anywhere on the report. */
+@media (min-width: 1200px) {
+  .report {
+    grid-template-columns: auto minmax(0, 1fr) 272px;
+    gap: 20px 40px;
+  }
+
+  .media {
+    width: min(320px, calc((100vh - 80px - 24px - 44px) * 9 / 19));
+    width: min(320px, calc((100svh - 80px - 24px - 44px) * 9 / 19));
+  }
+
+  .decide {
+    position: sticky;
+    top: 80px;
+    display: grid;
+  }
 }
 
 @media (max-width: 960px) {

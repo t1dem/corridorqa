@@ -25,8 +25,20 @@
   font-variant-numeric: tabular-nums;
 }
 
-.addNote {
-  margin-left: auto;
+/* Docked in the side column: the column is already sticky, so the bar sits in it plainly. */
+.docked {
+  position: static;
+  margin-top: 4px;
+  padding: 20px 0 0;
+  animation: none;
+}
+
+.docked .approve {
+  flex: 1 0 100%;
+}
+
+.docked .buttons > :not(.approve) {
+  flex: 1;
 }
 
 /* The label carries the meaning on desktop; on the phone the bar keeps one row and the pencil stands for it. */

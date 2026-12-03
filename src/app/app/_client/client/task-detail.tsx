@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
-import { IconCheck, IconClock, IconCopy, IconExternal, IconPhone, IconPin, IconSignal, IconVerified } from "@/components/icons";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { IconCheck, IconClock, IconCopy, IconExternal, IconFail, IconOk, IconPhone, IconPin, IconSignal, IconVerified, IconWarn } from "@/components/icons";
 import { marketByCode } from "@/components/model";
 import { useBackend, type Submission, type TaskDetail, type TaskSummary } from "../data/backend-core";
 import { hostOf, marketFor, relativeTime, timeLeft } from "../data/format";
@@ -96,6 +96,21 @@ function videoState(detail: TaskDetail, entry: Submission) {
   return "Superseded";
 }
 
+const WIDE = "(min-width: 1200px)";
+
+function subscribeWide(onChange: () => void) {
+  const query = window.matchMedia(WIDE);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+/** Wide screens have room for a third column, so the payment and the decision move into it. */
+function useWide() {
+  return useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches, () => false);
+}
+
+const VERDICT_ICON = { neutral: IconOk, attention: IconWarn, bad: IconFail } as const;
+
 function localTime(timestamp: number, timeZone: string) {
   return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone }).format(timestamp);
 }
@@ -130,10 +145,21 @@ function Report({ task, detail }: { task: TaskBase; detail: TaskDetail | undefin
   const paymentSubmission = payout
     ? submissions.find((entry) => entry._id === payout.submissionId) ?? null
     : waitingSubmission;
+  const wide = useWide();
   const payment = detail ? (
     <PaymentBlock task={task} submission={paymentSubmission} payout={detail.payout} approving={approving}
       preview={backend.mode === "preview"} rate={rates[task.corridor]} />
   ) : null;
+
+  const decide = (
+    <>
+      {payoutFailed ? null : detail ? payment : <Skeleton height={96} />}
+      {waitingSubmission && shown?._id === waitingSubmission._id ? (
+        <DecisionBar reward={task.rewardUsdt} pending={decision.optimistic !== null} docked={wide}
+          onDecide={(choice, note) => void decision.decide(choice, note)} />
+      ) : null}
+    </>
+  );
 
   // No submission yet: the page is about where the check is, not about a report.
   if (detail ? submissions.length === 0 : NO_VIDEO_YET.includes(task.status)) {
@@ -159,14 +185,18 @@ function Report({ task, detail }: { task: TaskBase; detail: TaskDetail | undefin
       <div className={css.body}>
         <header className={css.head}>
           <h1 className={css.title}>{task.title}</h1>
-          <p className={css.verdict}>
-            {verdict ? <span className={css[`verdict_${verdict.tone}`]}>{verdict.text}</span> : null}
-            {stateShown ? (
-              <span className={toneClass(state.tone)}>
-                {state.text}{state.aside ? <span className={css.verdictAside}> {state.aside}</span> : null}
-              </span>
-            ) : null}
-          </p>
+          {verdict ? (
+            <p className={cx(css.verdict, css[`verdict_${verdict.tone}`])}>
+              <VerdictIcon tone={verdict.tone} />
+              {verdict.text}
+            </p>
+          ) : null}
+          {stateShown ? (
+            <p className={cx(css.state, toneClass(state.tone))}>
+              {state.text}{state.aside ? <span className={css.verdictAside}> {state.aside}</span> : null}
+            </p>
+          ) : null}
+          {shown?.aiSummary ? <p className={css.summary}>{shown.aiSummary}</p> : null}
           <p className={css.facts}>
             <span>{place}</span>
             <a href={task.targetUrl} target="_blank" rel="noreferrer" className={css.site}>
@@ -191,17 +221,7 @@ function Report({ task, detail }: { task: TaskBase; detail: TaskDetail | undefin
 
         {shown ? <RecordedBy submission={shown} report={report} /> : null}
 
-        {shown?.aiSummary ? (
-          <Section title="Agent summary">
-            <p className={css.prose}>{shown.aiSummary}</p>
-          </Section>
-        ) : null}
-
-        {shown?.testerNotes ? (
-          <Section title="Tester’s note">
-            <blockquote className={css.quote}>{shown.testerNotes}</blockquote>
-          </Section>
-        ) : null}
+        {shown?.testerNotes ? <TesterNote key={shown._id} text={shown.testerNotes} /> : null}
 
         {shown?.reviewNote ? (
           <Section title="Your note">
@@ -228,14 +248,29 @@ function Report({ task, detail }: { task: TaskBase; detail: TaskDetail | undefin
           </Section>
         ) : null}
 
-        {payoutFailed ? null : detail ? payment : <Skeleton height={96} />}
-
-        {waitingSubmission && shown?._id === waitingSubmission._id ? (
-          <DecisionBar reward={task.rewardUsdt} pending={decision.optimistic !== null}
-            onDecide={(choice, note) => void decision.decide(choice, note)} />
-        ) : null}
+        {wide ? null : decide}
       </div>
+
+      {wide ? <aside className={css.decide} aria-label="Payment and decision">{decide}</aside> : null}
     </div>
+  );
+}
+
+function VerdictIcon({ tone }: { tone: Tone }) {
+  const Icon = VERDICT_ICON[tone as keyof typeof VERDICT_ICON] ?? IconOk;
+  return <Icon size={22} strokeWidth={1.9} className={css.verdictIcon} />;
+}
+
+/** The summary above already says what the tester saw, so their own words wait behind one line. */
+function TesterNote({ text }: { text: string }) {
+  return (
+    <details className={css.noteFold}>
+      <summary className={css.noteSummary}>
+        <span className={css.noteLabel}>Tester’s note</span>
+        <span className={css.notePeek}>{text}</span>
+      </summary>
+      <blockquote className={css.quote}>{text}</blockquote>
+    </details>
   );
 }
 
@@ -281,7 +316,7 @@ function RecordedBy({ submission, report }: { submission: Submission; report: Ch
         </div>
       </div>
       {facts.length ? (
-        <dl className={css.facts}>
+        <dl className={css.factList}>
           {facts.map(({ label, value, Icon }) => (
             <div key={label} className={css.fact}>
               <Icon size={18} className={css.factIcon} />

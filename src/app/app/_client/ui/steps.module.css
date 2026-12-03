@@ -19,7 +19,7 @@
 
 .row {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto;
+  grid-template-columns: 24px minmax(0, 1fr);
   align-items: start;
   gap: 12px;
   width: 100%;
@@ -87,12 +87,29 @@ button.row:active {
   font-size: 14px;
 }
 
+/* With a video, the timecode is its own column between the mark and the step: a seek button you can see. */
+.timed .row {
+  grid-template-columns: 24px 54px minmax(0, 1fr);
+}
+
 .time {
-  padding-top: 3px;
-  color: var(--ink-3);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  color: var(--ink-2);
   font-family: var(--font-mono), ui-monospace, monospace;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
+}
+
+.playMark {
+  flex: none;
+  color: var(--ink-3);
+}
+
+.current .playMark {
+  color: var(--ink);
 }
 
 .current .time {
@@ -100,7 +117,8 @@ button.row:active {
 }
 
 @media (hover: hover) {
-  button.row:hover .time {
+  button.row:hover .time,
+  button.row:hover .playMark {
     color: var(--ink);
   }
 }

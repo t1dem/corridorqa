@@ -40,9 +40,10 @@ export function StepTimeline({ steps, results, time, playing, onSeek }: {
   const current = time === undefined || (!playing && time === 0)
     ? undefined
     : [...timed].reverse().find((result) => result.atSec! <= time + 0.05)?.step;
+  const hasTimes = timed.length > 0;
 
   return (
-    <ol className={css.steps}>
+    <ol className={cx(css.steps, hasTimes && css.timed)}>
       {steps.map((text, index) => {
         const result = byStep.get(index);
         const mark = markOf(result?.passed);
@@ -55,11 +56,16 @@ export function StepTimeline({ steps, results, time, playing, onSeek }: {
                   : mark === "unclear" ? <span aria-hidden>?</span>
                     : <span aria-hidden>{index + 1}</span>}
             </span>
+            {/* Right before the step's name, so the eye goes from the time to what happened at it. */}
+            {hasTimes ? (
+              <span className={css.time}>
+                {result?.atSec !== undefined ? <><PlayMark />{timecode(result.atSec)}</> : null}
+              </span>
+            ) : null}
             <span className={css.text}>
               <span className={css.title}>{text}</span>
               {result?.note ? <span className={css.note}>{result.note}</span> : null}
             </span>
-            {result?.atSec !== undefined ? <span className={css.time}>{timecode(result.atSec)}</span> : null}
           </>
         );
         return (
@@ -75,6 +81,14 @@ export function StepTimeline({ steps, results, time, playing, onSeek }: {
         );
       })}
     </ol>
+  );
+}
+
+function PlayMark() {
+  return (
+    <svg width={8} height={10} viewBox="0 0 8 10" aria-hidden className={css.playMark}>
+      <path d="M0 0.8v8.4a.6.6 0 0 0 .9.5l6.6-4.2a.6.6 0 0 0 0-1L.9.3A.6.6 0 0 0 0 .8Z" fill="currentColor" />
+    </svg>
   );
 }
 

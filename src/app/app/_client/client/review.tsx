@@ -80,10 +80,12 @@ function typing(target: EventTarget | null) {
  * the decision is pending. A approves and R rejects when focus isn't in a text field.
  * Rejecting needs the note: it is the only way the tester learns why, so Reject without one opens the field.
  */
-export function DecisionBar({ reward, onDecide, pending }: {
+export function DecisionBar({ reward, onDecide, pending, docked }: {
   reward: number;
   onDecide(decision: Decision, note?: string): void;
   pending: boolean;
+  /** In the side column on wide screens: no sticky edge, Approve on its own row. */
+  docked?: boolean;
 }) {
   const [note, setNote] = useState("");
   const [noteOpen, setNoteOpen] = useState(false);
@@ -125,7 +127,7 @@ export function DecisionBar({ reward, onDecide, pending }: {
   }, [note, onDecide, pending, reject]);
 
   return (
-    <div ref={bar} className={css.bar} role="region" aria-label="Your decision">
+    <div ref={bar} className={cx(css.bar, docked && css.docked)} role="region" aria-label="Your decision">
       {noteOpen ? (
         <input ref={field} className={cx(s.input, css.note)} autoFocus value={note} disabled={pending} onChange={(event) => setNote(event.target.value)}
           placeholder={asking ? "Why are you rejecting it? The tester will see this" : "Note to the tester"}
