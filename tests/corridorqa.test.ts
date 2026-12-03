@@ -18,9 +18,10 @@ import {
 import {
   detectPromptInjection,
   generateMissionNonce,
-  parseVisionExtraction,
+  parseVisionJson,
   isDatacenterOrVpnOrg,
   verifyGeoQaSubmission,
+  VisionExtractionSchema,
   type VisionExtraction,
 } from "../src/lib/fraud-verifier";
 import { createDefaultLedger } from "../src/lib/mainnet-ledger";
@@ -296,7 +297,7 @@ describe("Fraud Checklist & Prompt-Injection Shield", () => {
     assert.equal(durationCheck?.severity, "soft");
   });
 
-  it("rejects submissions without video proof (screenshot-only or empty)", async () => {
+  it("rejects submissions without video proof or with invalid video", async () => {
     const nonce = generateMissionNonce();
     const base = {
       missionNonce: nonce,
@@ -311,16 +312,9 @@ describe("Fraud Checklist & Prompt-Injection Shield", () => {
       visionExtractorOverride: async () => liveExtraction(nonce),
     };
 
-    const screenshotOnly = await verifyGeoQaSubmission({
-      ...base,
-      proofImageBase64: Buffer.from("screenshot-bytes").toString("base64"),
-      proofMimeType: "image/jpeg",
-    });
-    assert.equal(screenshotOnly.decision, "REJECTED_FRAUD");
-    assert.equal(screenshotOnly.checks.find((c) => c.id === "video_required")?.passed, false);
-
-    const empty = await verifyGeoQaSubmission({ ...base });
-    assert.equal(empty.decision, "REJECTED_FRAUD");
+    const missing = await verifyGeoQaSubmission({ ...base });
+    assert.equal(missing.decision, "REJECTED_FRAUD");
+    assert.equal(missing.checks.find((c) => c.id === "video_required")?.passed, false);
 
     const badMime = await verifyGeoQaSubmission({
       ...base,
@@ -559,9 +553,9 @@ describe("Fraud Checklist & Prompt-Injection Shield", () => {
       assert.equal(isDatacenterOrVpnOrg(org), true);
     }
     const json = JSON.stringify(liveExtraction(nonce));
-    assert.deepEqual(parseVisionExtraction(`\`\`\`json\n${json}\n\`\`\``), liveExtraction(nonce));
-    assert.throws(() => parseVisionExtraction(`Unexpected prefix ${json}`));
-    assert.throws(() => parseVisionExtraction(JSON.stringify({ ...liveExtraction(nonce), unexpected: true })));
+    assert.deepEqual(VisionExtractionSchema.parse(parseVisionJson(`\`\`\`json\n${json}\n\`\`\``, 64_000)), liveExtraction(nonce));
+    assert.throws(() => VisionExtractionSchema.parse(parseVisionJson(`Unexpected prefix ${json}`, 64_000)));
+    assert.throws(() => VisionExtractionSchema.parse(parseVisionJson(JSON.stringify({ ...liveExtraction(nonce), unexpected: true }), 64_000)));
   });
 
   it("rejects expired mission nonce TTL", async () => {

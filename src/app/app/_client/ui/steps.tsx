@@ -78,7 +78,8 @@ export function StepTimeline({ steps, results, time, playing, onSeek }: {
   );
 }
 
-export interface Proof { label: string; passed: boolean | undefined }
+/** A proof shown because it failed or was not checked; passed proofs are filtered out by the caller. */
+export interface Proof { label: string; passed: false | undefined }
 
 /** The four facts that make a recording trustworthy, one short line each. */
 export function ProofList({ proofs }: { proofs: Proof[] }) {
@@ -86,8 +87,8 @@ export function ProofList({ proofs }: { proofs: Proof[] }) {
     <ul className={css.proofs}>
       {proofs.map((proof) => (
         <li key={proof.label} className={cx(css.proof, proof.passed === false && css.proofFail, proof.passed === undefined && css.proofUnknown)}>
-          <span className={css.proofMark} aria-label={proof.passed === false ? "Failed" : proof.passed ? "Passed" : "Not checked"}>
-            {proof.passed === false ? <IconClose size={16} strokeWidth={2} /> : proof.passed ? <IconCheck size={16} strokeWidth={2} /> : "–"}
+          <span className={css.proofMark} aria-label={proof.passed === false ? "Failed" : "Not checked"}>
+            {proof.passed === false ? <IconClose size={16} strokeWidth={2} /> : "–"}
           </span>
           {proof.label}
         </li>

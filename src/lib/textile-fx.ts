@@ -121,17 +121,6 @@ async function readTextileJson(response: Response): Promise<unknown> {
   }
 }
 
-export interface TextileTicker {
-  ticker_id: string;
-  base_currency: string;
-  target_currency: string;
-  last_price: string;
-  bid: string;
-  ask: string;
-  base_volume: string;
-  target_volume: string;
-}
-
 export interface TextilePreviewQuote {
   corridor: CorridorSymbol;
   status: "preview" | "no_quote";
@@ -204,17 +193,6 @@ export function meetsPreviewPayoutMinimum(
 }
 
 export class TextileQuoteTooLowError extends Error {}
-
-export async function fetchLiveTickers(): Promise<TextileTicker[]> {
-  const res = await fetch(`${TEXTILE_API_BASE}/tickers`, {
-    headers: { Accept: "application/json" },
-    signal: AbortSignal.timeout(12_000),
-  });
-  if (!res.ok) {
-    throw new Error(`Textile /tickers failed: HTTP ${res.status}`);
-  }
-  return (await readTextileJson(res)) as TextileTicker[];
-}
 
 /**
  * Free indicative RFQ preview (no API key, no wallet, no onchain tx).

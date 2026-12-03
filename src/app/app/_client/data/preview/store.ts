@@ -12,8 +12,6 @@ import { createPreviewSeed, type PreviewState } from "./seed";
 import { registerPreviewLinkSource } from "./link";
 
 const STORAGE_KEY = "corridorqa.preview.v1";
-/** Set while the user is in the preview workspace; /t/[linkSecret] reads it too. */
-export const PREVIEW_FLAG = "corridorqa.preview";
 export const TASK_LIFETIME_MS = 48 * 60 * 60 * 1000;
 export const CLAIM_MS = 20 * 60 * 1000;
 const PREVIEW_SETTLEMENT_MS = 2_500;

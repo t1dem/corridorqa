@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { isAddress } from "viem";
-import { IconExternal, IconFail, IconOk, IconWarn } from "@/components/icons";
+import { IconExternal, IconFail, IconWarn } from "@/components/icons";
 import { buildCashOutUrl, celoscanTxUrl, CORRIDOR_TOKENS } from "@/lib/celo-config";
 import { checkLabel, hostOf, shortAddress, shortDate } from "../../data/format";
 import { useCorridorRates } from "../../data/live-data";
@@ -151,13 +151,15 @@ export function ResultStep({ task, lastRun, access, onClaimed }: {
   );
 }
 
-export function CheckList({ checks }: { checks: Check[] }) {
+/** Only checks that didn't pass reach this list: the tester never needs the green ones. */
+function CheckList({ checks }: { checks: Check[] }) {
   return (
     <ul className={css.checkList}>
       {checks.map((check) => {
-        const Icon = check.passed ? IconOk : check.severity === "hard" ? IconFail : IconWarn;
+        const hard = check.severity === "hard";
+        const Icon = hard ? IconFail : IconWarn;
         return (
-          <li key={check.id} className={check.passed ? undefined : check.severity === "hard" ? css.checkBad : css.checkSoft}>
+          <li key={check.id} className={hard ? css.checkBad : css.checkSoft}>
             <Icon size={18} />
             <span>
               {checkLabel(check)}

@@ -4,10 +4,10 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type Reac
 import { isAddress } from "viem";
 import { IconGitHub, IconGoogle, IconLock, IconSignOut, IconUser } from "@/components/icons";
 import { MARKET_LIST } from "@/components/model";
-import { celoscanAddressUrl, CORRIDOR_TOKENS } from "@/lib/celo-config";
+import { celoscanAddressUrl } from "@/lib/celo-config";
 import { connectBrowserWallet } from "@/lib/firebase";
 import { useBackend, type Me } from "../data/backend";
-import { errorMessage, marketFor } from "../data/format";
+import { errorMessage } from "../data/format";
 import { formatLocal } from "../data/money";
 import {
   LEVELS, osLabel, PAYMENT_METHODS, TRUSTED_AFTER, useEarnings, useTesterProfile,
@@ -329,11 +329,6 @@ function PhoneGroup({ me }: { me: Me }) {
       ) : null}
     </SettingsGroup>
   );
-}
-
-function countryName(country: CountryCode) {
-  const token = Object.values(CORRIDOR_TOKENS).find((entry) => entry.countryCode === country);
-  return token ? marketFor(token.symbol).country : country;
 }
 
 /**

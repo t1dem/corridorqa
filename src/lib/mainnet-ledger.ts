@@ -110,16 +110,6 @@ export function updateMainnetLedger(update: (ledger: MainnetLedger) => void): Ma
   }
 }
 
-export function writeMainnetLedger(ledger: MainnetLedger): void {
-  updateMainnetLedger((current) => {
-    const settlements = new Map(current.settlements.map((proof) => [proof.txHash.toLowerCase(), proof]));
-    for (const proof of ledger.settlements) settlements.set(proof.txHash.toLowerCase(), proof);
-    const x402 = new Map(current.x402Calls.map((proof) => [proof.txOrReceipt, proof]));
-    for (const proof of ledger.x402Calls) x402.set(proof.txOrReceipt, proof);
-    Object.assign(current, ledger, { settlements: [...settlements.values()], x402Calls: [...x402.values()] });
-  });
-}
-
 export function recordMainnetSettlement(proof: MainnetSettlementProof): MainnetLedger {
   return updateMainnetLedger((ledger) => {
     const exists = ledger.settlements.some((s) => s.txHash.toLowerCase() === proof.txHash.toLowerCase());

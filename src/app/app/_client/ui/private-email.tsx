@@ -36,10 +36,10 @@ export function useHideEmail() {
 }
 
 /** The address, blurred past reading while "Hide email" is on. */
-export function Email({ value, className }: { value: string; className?: string }) {
+export function Email({ value }: { value: string }) {
   const [hidden] = useHideEmail();
   return (
-    <span className={cx(css.email, hidden && css.hidden, className)} title={hidden ? "Hidden. Turn it back on in Settings." : undefined}>
+    <span className={cx(css.email, hidden && css.hidden)} title={hidden ? "Hidden. Turn it back on in Settings." : undefined}>
       {value}
     </span>
   );

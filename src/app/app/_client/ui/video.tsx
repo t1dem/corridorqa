@@ -131,9 +131,9 @@ export interface Marker { atSec: number; tone: "pass" | "fail" | "unclear"; labe
 const VIDEO_LOAD_ERROR = "The video could not be loaded.";
 
 /** A missing or broken recording, with the same outer shape as the player. */
-export function MediaError({ onRetry, className }: { onRetry(): void; className?: string }) {
+export function MediaError({ onRetry }: { onRetry(): void }) {
   return (
-    <div className={cx(css.player, className)}>
+    <div className={css.player}>
       <div className={css.frame}>
         <p className={s.formError} role="alert">{VIDEO_LOAD_ERROR}</p>
       </div>

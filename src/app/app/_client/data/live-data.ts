@@ -54,36 +54,6 @@ export function useCorridorRates(): RatesState {
   return state;
 }
 
-export interface Treasury {
-  walletAddress: string;
-  usdtBalance: string;
-  celoBalance: string;
-  checkedAt: string;
-}
-
-export type TreasuryState =
-  | { status: "loading" }
-  | { status: "ready"; treasury: Treasury }
-  | { status: "error"; message: string };
-
-export function useTreasury(): TreasuryState {
-  const [state, setState] = useState<TreasuryState>({ status: "loading" });
-  useEffect(() => {
-    let active = true;
-    fetch("/api/treasury")
-      .then((response) => response.json() as Promise<{ onchain?: Treasury; error?: string }>)
-      .then((body) => {
-        if (!active) return;
-        setState(body.onchain
-          ? { status: "ready", treasury: body.onchain }
-          : { status: "error", message: body.error ?? "Could not read the wallet." });
-      })
-      .catch(() => { if (active) setState({ status: "error", message: "Could not reach Celo." }); });
-    return () => { active = false; };
-  }, []);
-  return state;
-}
-
 type NowClock = {
   intervalMs: number;
   timer: number | undefined;

@@ -45,11 +45,6 @@ export const IconWarn = (p: P) => (
     <path d="M12 16.2h.01" />
   </Svg>
 );
-export const IconPending = (p: P) => (
-  <Svg {...p}>
-    <circle cx="12" cy="12" r="8.5" strokeDasharray="3 3" />
-  </Svg>
-);
 export const IconPlus = (p: P) => (
   <Svg {...p}>
     <path d="M12 5v14M5 12h14" />
@@ -66,11 +61,6 @@ export const IconExternal = (p: P) => (
     <path d="M14 4.5h5.5V10" />
     <path d="m19.5 4.5-8 8" />
     <path d="M18 14v4.5a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1H10" />
-  </Svg>
-);
-export const IconArrow = (p: P) => (
-  <Svg {...p}>
-    <path d="M5 12h14M13 6l6 6-6 6" />
   </Svg>
 );
 export const IconBack = (p: P) => (
@@ -100,8 +90,8 @@ export const IconGitHub = ({ size = 16, ...rest }: P) => (
  * Brand mark: a viewfinder framing a phone, the corridor between two corners
  * where the tester's proof is captured. Drawn in currentColor, no badge behind it.
  */
-export const BrandMark = ({ size = 18, className }: { size?: number; className?: string }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden className={className}>
+export const BrandMark = ({ size = 18 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
     <path d="M3 9.5V3h6.5M21 14.5V21h-6.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
     <rect x="8.75" y="6.5" width="6.5" height="11" rx="1.8" fill="currentColor" />
   </svg>
@@ -110,11 +100,6 @@ export const BrandMark = ({ size = 18, className }: { size?: number; className?:
 export const IconPause = (p: P) => (
   <Svg {...p}>
     <path d="M9.5 6.5v11M14.5 6.5v11" />
-  </Svg>
-);
-export const IconShield = (p: P) => (
-  <Svg {...p}>
-    <path d="M12 3.5 19 6v5.5c0 4.3-2.9 7.6-7 9-4.1-1.4-7-4.7-7-9V6z" />
   </Svg>
 );
 export const IconDown = (p: P) => (
@@ -126,30 +111,6 @@ export const IconUser = (p: P) => (
   <Svg {...p}>
     <circle cx="12" cy="8.5" r="3.75" />
     <path d="M4.75 19.5c1.2-3.3 4-5 7.25-5s6.05 1.7 7.25 5" />
-  </Svg>
-);
-export const IconAt = (p: P) => (
-  <Svg {...p}>
-    <circle cx="12" cy="12" r="3.5" />
-    <path d="M15.5 12v1.25a2.75 2.75 0 0 0 5.5 0V12a9 9 0 1 0-3.5 7.1" />
-  </Svg>
-);
-export const IconGlobe = (p: P) => (
-  <Svg {...p}>
-    <circle cx="12" cy="12" r="8.5" />
-    <path d="M3.5 12h17M12 3.5c2.3 2.4 3.4 5.2 3.4 8.5s-1.1 6.1-3.4 8.5c-2.3-2.4-3.4-5.2-3.4-8.5s1.1-6.1 3.4-8.5z" />
-  </Svg>
-);
-export const IconBox = (p: P) => (
-  <Svg {...p}>
-    <path d="M12 3.5 19.5 7.5v9L12 20.5l-7.5-4v-9z" />
-    <path d="M4.5 7.5 12 11.5l7.5-4M12 11.5v9" />
-  </Svg>
-);
-export const IconLink = (p: P) => (
-  <Svg {...p}>
-    <path d="M10 14a4 4 0 0 0 5.66 0l2.83-2.83a4 4 0 0 0-5.66-5.66l-1.06 1.06" />
-    <path d="M14 10a4 4 0 0 0-5.66 0l-2.83 2.83a4 4 0 0 0 5.66 5.66l1.06-1.06" />
   </Svg>
 );
 export const IconLock = (p: P) => (

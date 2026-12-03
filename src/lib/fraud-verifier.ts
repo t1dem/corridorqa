@@ -284,11 +284,7 @@ function inspectVideoContainer(buffer: Buffer, mimeType: string | null): VideoCo
   return null;
 }
 
-export function parseVisionExtraction(raw: string): VisionExtraction {
-  return VisionExtractionSchema.parse(parseVisionJson(raw, 4_096));
-}
-
-function parseVisionJson(raw: string, maxLength: number): unknown {
+export function parseVisionJson(raw: string, maxLength: number): unknown {
   if (raw.length > maxLength) throw new Error("Vision response exceeds the expected size.");
   const text = raw.trim();
   const fenced = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(text);
@@ -306,7 +302,7 @@ function unclearSteps(stepCount: number): StepResult[] {
   return Array.from({ length: stepCount }, (_, step) => ({ step, passed: null }));
 }
 
-function parseStepResults(value: unknown, stepCount: number, duration?: number) {
+export function parseStepResults(value: unknown, stepCount: number, duration?: number) {
   const malformed = { results: unclearSteps(stepCount), wellFormed: false };
   if (!Array.isArray(value) || value.length !== stepCount) return malformed;
   const results: StepResult[] = [];
@@ -324,10 +320,6 @@ function parseStepResults(value: unknown, stepCount: number, duration?: number) 
   return { results, wellFormed: true };
 }
 
-export function validateStepResults(value: unknown, stepCount: number, duration?: number): StepResult[] {
-  return parseStepResults(value, stepCount, duration).results;
-}
-
 export interface VerifySubmissionInput {
   missionNonce: string;
   missionExpiresAt: string;
@@ -338,9 +330,6 @@ export interface VerifySubmissionInput {
   corridor: CorridorSymbol;
   testerNotes: string;
   observedPriceOrText?: string;
-  /** Optional screenshot supplement — never a substitute for video proof. */
-  proofImageBase64?: string;
-  proofMimeType?: string;
   /** Mandatory screen-recording proof bytes. */
   proofVideoBytes?: Buffer;
   /** @deprecated Pass proofVideoBytes; base64 input is only for legacy offline callers. */
@@ -361,9 +350,6 @@ export interface VerifySubmissionInput {
   /** Optional injected transcriber for deterministic testing without live API calls */
   videoTranscriberOverride?: () => Promise<string>;
 }
-
-/** @deprecated Use VerifySubmissionInput. */
-export type SubmissionToVerify = VerifySubmissionInput;
 
 export function screenVerificationText(
   input: Pick<VerifySubmissionInput, "missionNonce" | "targetUrl" | "checklistPrompt" | "testerNotes" | "observedPriceOrText">,

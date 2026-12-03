@@ -140,7 +140,7 @@ async function main() {
   assert.equal(spoof.checks.find((check) => check.id === "duplicate_hash")?.passed, false);
   console.log(`3. Replay + AWS datacenter spoof: ${spoof.decision} (failed: ${spoof.checks.filter((c) => !c.passed).map((c) => c.id).join(", ")})`);
 
-  // 4. Screenshot-only submission without video proof -> hard reject
+  // 4. Submission without video proof -> hard reject
   const noVideo = await verifyGeoQaSubmission({
     missionNonce: nonce,
     missionExpiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
@@ -148,14 +148,12 @@ async function main() {
     targetUrl: "https://example.app",
     checklistPrompt: "Check BR flow",
     corridor: "wBRL",
-    testerNotes: `Screenshot attached, nonce ${nonce} visible.`,
-    proofImageBase64: Buffer.from("static-screenshot-only").toString("base64"),
-    proofMimeType: "image/jpeg",
+    testerNotes: `No video attached, nonce ${nonce} visible.`,
     existingProofHashes: new Set(),
     networkTelemetry: { countryCode: "BR", asnOrg: "Claro Brasil" },
   });
   assert.equal(noVideo.decision, "REJECTED_FRAUD");
-  console.log(`4. Screenshot-only, no video:     ${noVideo.decision} (failed: ${noVideo.checks.filter((c) => !c.passed).map((c) => c.id).join(", ")})`);
+  console.log(`4. Missing video proof:          ${noVideo.decision} (failed: ${noVideo.checks.filter((c) => !c.passed).map((c) => c.id).join(", ")})`);
 
   // 5. AI-generated static clip passed off as a live recording -> hard reject
   const aiFake = await verifyGeoQaSubmission({

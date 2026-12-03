@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test, type TestContext } from "node:test";
+import { test } from "node:test";
 import type { FunctionArgs } from "convex/server";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
@@ -16,7 +16,7 @@ const otherHash = "d".repeat(64);
 
 type Row = { _id: string; _creationTime: number } & Record<string, unknown>;
 
-function fixture(t: TestContext) {
+function fixture() {
   const rows = new Map<string, Row[]>();
   let count = 0;
   const stored = (table: string) => rows.get(table) ?? [];
@@ -84,8 +84,8 @@ function callQuery(ctx: QueryCtx, args: FunctionArgs<typeof api.submissions.isAc
   return registered._handler(ctx, args);
 }
 
-test("the evidence hash query refuses without claim access", async (t) => {
-  const f = fixture(t);
+test("the evidence hash query refuses without claim access", async () => {
+  const f = fixture();
   await seedGuestClaim(f);
   await assert.rejects(callQuery(f.ctx, { claimId, videoSha256: acceptedHash }), /Claim not found/);
   await assert.rejects(
@@ -94,8 +94,8 @@ test("the evidence hash query refuses without claim access", async (t) => {
   );
 });
 
-test("the evidence hash query refuses a claim that can no longer submit", async (t) => {
-  const f = fixture(t);
+test("the evidence hash query refuses a claim that can no longer submit", async () => {
+  const f = fixture();
   await seedGuestClaim(f, now - 1);
   await assert.rejects(
     callQuery(f.ctx, { claimId, claimAccessToken: guestToken, videoSha256: acceptedHash }),
@@ -103,8 +103,8 @@ test("the evidence hash query refuses a claim that can no longer submit", async 
   );
 });
 
-test("the evidence hash query rejects malformed hashes", async (t) => {
-  const f = fixture(t);
+test("the evidence hash query rejects malformed hashes", async () => {
+  const f = fixture();
   await seedGuestClaim(f);
   await assert.rejects(
     callQuery(f.ctx, { claimId, claimAccessToken: guestToken, videoSha256: "C".repeat(64) }),
@@ -116,8 +116,8 @@ test("the evidence hash query rejects malformed hashes", async (t) => {
   );
 });
 
-test("the evidence hash query returns true only for an accepted hash", async (t) => {
-  const f = fixture(t);
+test("the evidence hash query returns true only for an accepted hash", async () => {
+  const f = fixture();
   await seedGuestClaim(f);
   const ask = (videoSha256: string) => callQuery(f.ctx, { claimId, claimAccessToken: guestToken, videoSha256 });
 
@@ -134,8 +134,8 @@ test("the evidence hash query returns true only for an accepted hash", async (t)
   assert.equal(await ask(otherHash), false, "a different hash is not accepted");
 });
 
-test("the evidence hash query ignores pending evidence and counts paid evidence", async (t) => {
-  const f = fixture(t);
+test("the evidence hash query ignores pending evidence and counts paid evidence", async () => {
+  const f = fixture();
   await seedGuestClaim(f);
   const ask = (videoSha256: string) => callQuery(f.ctx, { claimId, claimAccessToken: guestToken, videoSha256 });
 

@@ -68,8 +68,10 @@ function stateOf(task: TaskBase, submission: Submission | null, waiting: boolean
   }
 }
 
+type ProofState = { label: string; passed: boolean | undefined };
+
 /** The four proofs, read from the agent's checks. Missing checks show as not checked rather than passed. */
-function proofsOf(submission: Submission, nonce: string | undefined): Proof[] {
+function proofsOf(submission: Submission, nonce: string | undefined): ProofState[] {
   const check = (...ids: string[]) => {
     const found = submission.verdictChecks.filter((entry) => ids.includes(entry.id));
     return found.length ? found.every((entry) => entry.passed) : undefined;
@@ -122,7 +124,7 @@ function Report({ task, detail }: { task: TaskBase; detail: TaskDetail | undefin
   const stateShown = shown?.verdictStatus !== "pending" && !waiting;
   // Proofs only earn space when one of them didn't pass.
   const doubtful = shown && shown.verdictStatus !== "pending"
-    ? proofsOf(shown, shown.claimNonce).filter((proof) => proof.passed !== true) : [];
+    ? proofsOf(shown, shown.claimNonce).filter((proof): proof is Proof => proof.passed !== true) : [];
   const payout = detail?.payout ?? null;
   const payoutFailed = payout?.status === "failed";
   const paymentSubmission = payout

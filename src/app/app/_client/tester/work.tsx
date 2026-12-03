@@ -2,15 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, ViewTransition } from "react";
-import { IconExternal } from "@/components/icons";
-import { celoscanTxUrl } from "@/lib/celo-config";
-import { checkLabel, shortAddress, shortDate, timeLeft, type Tone } from "../data/format";
+import { checkLabel, shortDate, timeLeft, type Tone } from "../data/format";
 import { useCorridorRates, useNow } from "../data/live-data";
 import { formatLocal } from "../data/money";
 import { useShellNetwork } from "../data/pending";
 import { useEarnings, useTaskMatches, type Earnings } from "../data/product";
 import { useTesterBackend, type MyWork, type WorkPayout, type WorkSubmission } from "../data/tester-backend";
-import { buttonClass, cx, s, Skeleton, toneClass } from "../ui/ui";
+import { buttonClass, cx, Skeleton, toneClass } from "../ui/ui";
 import { TaskCard } from "./task-card";
 import { NO_VIDEO_FILTER, VideosFilter, type VideoFilter, type VideoKind } from "./videos-filter";
 import css from "./work.module.css";

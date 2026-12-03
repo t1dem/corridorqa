@@ -1,54 +1,13 @@
 import { ConvexError } from "convex/values";
-import type { Doc } from "../../../../../convex/_generated/dataModel";
 import { CORRIDOR_TOKENS, type CorridorSymbol } from "@/lib/celo-config";
 import { MARKETS, type Market } from "@/components/model";
 
-export type TaskStatus = Doc<"tasks">["status"];
-export type VerdictStatus = Doc<"submissions">["verdictStatus"];
 export type Tone = "neutral" | "progress" | "attention" | "ok" | "bad" | "muted";
 
 export const CORRIDORS = Object.keys(CORRIDOR_TOKENS) as CorridorSymbol[];
 
 export function marketFor(corridor: CorridorSymbol): Market {
   return MARKETS[corridor];
-}
-
-export function usd(amount: number) {
-  return `$${amount.toFixed(2)}`;
-}
-
-export function localAmount(corridor: CorridorSymbol, amount: number) {
-  const digits = amount >= 1000 ? 0 : 2;
-  const value = amount.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
-  return `${value} ${corridor}`;
-}
-
-export const TASK_STATUS: Record<TaskStatus, { label: string; tone: Tone }> = {
-  open: { label: "Open", tone: "neutral" },
-  claimed: { label: "Tester on it", tone: "progress" },
-  in_review: { label: "In review", tone: "attention" },
-  paid: { label: "Paid", tone: "ok" },
-  cancelled: { label: "Cancelled", tone: "muted" },
-  expired: { label: "Expired", tone: "muted" },
-};
-
-export const VERDICT_TONE: Record<VerdictStatus, Tone> = {
-  pending: "progress",
-  approved: "ok",
-  needs_review: "attention",
-  rejected_fraud: "bad",
-  rejected_injection: "bad",
-};
-
-export function verdictLabel(status: VerdictStatus, checks: { passed: boolean }[]) {
-  const failed = checks.filter((check) => !check.passed).length;
-  switch (status) {
-    case "pending": return "The agent is checking the video";
-    case "approved": return `Passed all ${checks.length} checks`;
-    case "needs_review": return `${failed} of ${checks.length} checks need a look`;
-    case "rejected_fraud": return "Blocked: looks fake";
-    case "rejected_injection": return "Blocked: hidden instructions to the agent";
-  }
 }
 
 /** Plain-language names for the verifier's check ids; unknown ids fall back to the stored label. */

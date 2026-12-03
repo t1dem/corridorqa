@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { IconBack, IconCheck, IconDown } from "@/components/icons";
 import { errorMessage, type Tone } from "../data/format";
@@ -78,44 +78,18 @@ export function Skeleton({ width, height, radius, className }: {
   return <span aria-hidden className={cx(base.skeleton, className)} style={{ width, height, borderRadius: radius }} />;
 }
 
-export function StatusText({ tone, children }: { tone: Tone; children: ReactNode }) {
-  return <span className={cx(s.status, toneClass(tone))}>{children}</span>;
-}
-
-export function Field({ label, hint, htmlFor, className, children }: {
+export function Field({ label, hint, htmlFor, children }: {
   label: string;
   hint?: ReactNode;
   htmlFor?: string;
-  className?: string;
   children: ReactNode;
 }) {
   return (
-    <div className={cx(s.field, className)}>
+    <div className={s.field}>
       <label className={s.label} htmlFor={htmlFor}>{label}</label>
       {children}
       {hint ? <div className={s.hint}>{hint}</div> : null}
     </div>
-  );
-}
-
-type ChoiceProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "title"> & {
-  type?: "radio" | "checkbox";
-  title: ReactNode;
-  text?: ReactNode;
-  extra?: ReactNode;
-};
-
-export function Choice({ type = "radio", title, text, extra, ...input }: ChoiceProps) {
-  return (
-    <label className={s.choice}>
-      <input type={type} {...input} />
-      <span className={cx(s.choiceTick, type === "checkbox" && s.choiceTickSquare)}>
-        <IconCheck size={13} strokeWidth={2.6} />
-      </span>
-      <span className={s.choiceTitle}>{title}</span>
-      {text ? <span className={s.choiceText}>{text}</span> : null}
-      {extra}
-    </label>
   );
 }
 
@@ -140,29 +114,6 @@ export function Segmented<Value extends string>({ label, value, options, onChang
         </button>
       ))}
     </div>
-  );
-}
-
-/** Linear-style status glyph: empty ring = waiting, part-filled = moving, filled = finished. */
-export type StatusKind = "open" | "progress" | "review" | "attention" | "done" | "closed";
-
-export function StatusIcon({ kind }: { kind: StatusKind }) {
-  return (
-    <svg width={16} height={16} viewBox="0 0 16 16" aria-hidden className={cx(s.statusIcon, s[`statusIcon_${kind}`])}>
-      {kind === "done" || kind === "closed" ? (
-        <>
-          <circle cx="8" cy="8" r="7" fill="currentColor" />
-          <path d={kind === "done" ? "m5.2 8.2 1.9 1.9 3.8-4" : "m5.8 5.8 4.4 4.4m0-4.4-4.4 4.4"} fill="none"
-            stroke="var(--surface)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-        </>
-      ) : (
-        <>
-          <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
-          {kind === "progress" ? <path d="M8 4.25a3.75 3.75 0 0 1 0 7.5z" fill="currentColor" /> : null}
-          {kind === "review" || kind === "attention" ? <path d="M8 4.25a3.75 3.75 0 1 1-3.75 3.75H8z" fill="currentColor" /> : null}
-        </>
-      )}
-    </svg>
   );
 }
 

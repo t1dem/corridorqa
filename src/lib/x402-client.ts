@@ -252,7 +252,6 @@ async function readPagePrefix(response: Response): Promise<Uint8Array> {
       const { done, value } = await reader.read(new Uint8Array(buffer, size, MAX_PAGE_BYTES - size));
       if (value) buffer = value.buffer as ArrayBuffer;
       if (done) break;
-      if (!value) continue;
       size += value.byteLength;
     }
     if (size === MAX_PAGE_BYTES) await reader.cancel().catch(() => undefined);

@@ -16,7 +16,7 @@ import { useBackend } from "./backend";
 import { useTesterBackend } from "./tester-backend";
 import { PREVIEW_PRODUCT } from "./preview/product-seed";
 
-export type { CountryCode, DeviceOs, EstMinutes, TaskKind, TaskRequirements, TesterLevel };
+export type { CountryCode, DeviceOs, EstMinutes, TaskKind, TaskRequirements };
 
 /** New task fields: tasks.kind, tasks.estMinutes, tasks.requirements. */
 export interface TaskMeta {
