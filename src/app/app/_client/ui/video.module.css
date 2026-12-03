@@ -79,7 +79,6 @@
   place-items: center;
   width: 56px;
   height: 56px;
-  padding-left: 3px;
   border-radius: 50%;
   /* Opaque fill and a hairline ring: any see-through fill over a busy frame (QR codes, text) lets the
      picture show inside the circle, and with a blur its edge looked ragged. */
