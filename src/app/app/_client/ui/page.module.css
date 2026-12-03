@@ -1,0 +1,29 @@
+/* The page-state block (error, not found). Shared by every screen. */
+
+/* Error, not found, workspace that didn't open: a heading, one sentence, the way out. No box around it. */
+.pageState {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  max-width: 480px;
+  margin: 12vh auto 0;
+}
+
+.pageState h1 {
+  font-size: 22px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.pageState p {
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.pageStateActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}

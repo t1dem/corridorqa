@@ -1,10 +1,5 @@
-import type { Metadata } from "next";
-import WorkspaceShell from "@/components/WorkspaceShell";
+import { ChecksScreen } from "./_client/client/checks";
 
-export const metadata: Metadata = {
-  title: "CorridorQA · Workspace",
-};
-
-export default function AppPage() {
-  return <WorkspaceShell mode="live" />;
+export default function ChecksPage() {
+  return <ChecksScreen />;
 }

@@ -1,0 +1,746 @@
+/*
+ * Tester task flow. One narrow column that reads the same on a 360 px Android and a laptop:
+ * a thin progress line, the screen, and the action at the bottom. On phones the action sticks to the
+ * bottom edge so the one button is always under the thumb. No cards: space and small titles separate blocks.
+ */
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.mono {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: -0.01em;
+}
+
+.flow {
+  display: grid;
+  gap: 24px;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.missing {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding-top: 24px;
+}
+
+.missing p {
+  color: var(--ink-2);
+}
+
+/* ---------- Progress ---------- */
+
+.progress {
+  display: grid;
+  gap: 8px;
+}
+
+.progressText {
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.progressTrack {
+  position: relative;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 1px;
+  background: var(--line);
+}
+
+.progressTrack > span {
+  position: absolute;
+  inset: 0;
+  background: var(--ink);
+  transform-origin: left;
+  transition: transform 0.3s var(--ease);
+}
+
+/* ---------- Screen ---------- */
+
+.screen {
+  display: grid;
+  gap: 32px;
+  min-width: 0;
+}
+
+.head {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pay {
+  display: grid;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.payLocal {
+  font-size: 40px;
+  line-height: 1.05;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+.earned {
+  color: var(--money);
+}
+
+.paySub {
+  color: var(--ink-3);
+  font-size: 14px;
+}
+
+.title {
+  margin-top: 8px;
+  font-size: 22px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+
+.stepTitle {
+  font-size: 22px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.facts {
+  color: var(--ink-2);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.block {
+  display: grid;
+  gap: 12px;
+}
+
+.blockTitle {
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* Numbers share one column as wide as the widest of them, so "10" lines up. At least 18 px, the width of a
+   need mark, so the step text and the "You need" text start on the same line. */
+.steps {
+  display: grid;
+  grid-template-columns: minmax(18px, auto) minmax(0, 1fr);
+  gap: 10px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.steps li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  line-height: 1.45;
+  counter-increment: step;
+}
+
+.steps li::before {
+  content: counter(step);
+  color: var(--ink-3);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.needs {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.needs li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  line-height: 1.45;
+}
+
+.needMark {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+}
+
+.needMet {
+  border-color: transparent;
+  color: var(--money);
+}
+
+.needMiss .needMark {
+  border-color: var(--attention);
+}
+
+.needWhy {
+  display: block;
+  color: var(--attention);
+  font-size: 14px;
+}
+
+.alert {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--attention-soft);
+  color: var(--attention);
+}
+
+.error {
+  color: var(--bad);
+  font-size: 14px;
+}
+
+/* ---------- Action area ---------- */
+
+.action {
+  display: grid;
+  gap: 12px;
+}
+
+.primary {
+  width: 100%;
+}
+
+.unavailable {
+  color: var(--attention);
+  font-weight: 500;
+}
+
+.rule {
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.release {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  margin-top: -20px;
+  gap: 4px 8px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.back {
+  justify-self: center;
+}
+
+/* ---------- Record ---------- */
+
+.big {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+/* Plain text under the code: mono here read like a debug line next to the mono code. */
+.timer {
+  color: var(--ink-2);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.timerLow {
+  color: var(--attention);
+}
+
+/* Code and Copy share one row at every width, so the late swap from the fallback font to the mono font
+   can't push Copy to the next line and shift the page. */
+.codeLine {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: start;
+  align-items: center;
+  gap: 16px;
+}
+
+.code {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 48px;
+  line-height: 1.1;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.copy {
+  min-width: 88px;
+}
+
+/* ---------- Upload ---------- */
+
+.uploadHead {
+  display: grid;
+  gap: 6px;
+}
+
+.pick {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 28px 20px 20px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  text-align: center;
+}
+
+.pick .primary {
+  position: relative;
+}
+
+.pick .primary:focus-within,
+.fileButton:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.pickHint {
+  max-width: 340px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.picked {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.pickedVideo {
+  display: block;
+  width: 96px;
+  aspect-ratio: 9 / 19;
+  border-radius: var(--radius-sm);
+  background: #000;
+  object-fit: cover;
+}
+
+.pickedInfo {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pickedInfo strong {
+  color: var(--ink);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.fileButton {
+  position: relative;
+  margin-top: 8px;
+}
+
+.field {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.fieldLabel {
+  font-weight: 500;
+}
+
+.field textarea {
+  min-height: 88px;
+}
+
+.inputRow {
+  display: flex;
+  gap: 8px;
+}
+
+.prefixInput {
+  position: relative;
+  display: block;
+}
+
+.prefixInput > span {
+  position: absolute;
+  top: 50%;
+  left: 11px;
+  color: var(--ink-3);
+  transform: translateY(-50%);
+}
+
+.prefixInput input {
+  padding-left: 26px;
+}
+
+.payee {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.checking {
+  display: grid;
+  gap: 10px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.checking ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  color: var(--ink-2);
+  font-size: 14px;
+  list-style: none;
+}
+
+.checking li::before {
+  content: "· ";
+  color: var(--ink-3);
+}
+
+.indeterminate {
+  position: relative;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 1px;
+  background: var(--line);
+}
+
+.indeterminate > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 30%;
+  background: var(--ink);
+  animation: slide 1.4s var(--ease) infinite;
+}
+
+@keyframes slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(340%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .indeterminate > span {
+    width: 100%;
+    animation: none;
+    opacity: 0.4;
+  }
+}
+
+/* ---------- Result ---------- */
+
+.result {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+
+/* The recording on the left, in the phone's own proportions; the outcome on the right. */
+.flowResult {
+  max-width: 860px;
+}
+
+.resultPage {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  align-items: start;
+  gap: 64px;
+}
+
+/* The shared player, in the recording's own proportions so the picture lines up with its tile on Earnings. */
+.recording {
+  --frame-ratio: 720 / 1468;
+}
+
+/* The words arrive just after the recording has landed. */
+.resultPage .screen > * {
+  animation: resultIn 0.6s var(--ease) both;
+}
+
+.resultPage .screen > :nth-child(1) { animation-delay: 0.12s; }
+.resultPage .screen > :nth-child(2) { animation-delay: 0.18s; }
+.resultPage .screen > :nth-child(3) { animation-delay: 0.24s; }
+
+@keyframes resultIn {
+  from { opacity: 0; transform: translateY(10px); }
+}
+
+.result {
+  gap: 8px;
+}
+
+.resultState {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.result_waiting .resultState,
+.result_sending .resultState { color: var(--attention); }
+
+.result_paid .resultState { color: var(--money); }
+
+.result_rejected .resultState,
+.result_failed .resultState { color: var(--bad); }
+
+.resultPay {
+  margin: 2px 0 14px;
+  font-size: 68px;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* On a wide page the buttons are as wide as their words, side by side. */
+.resultAction {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.resultAction .primary {
+  width: auto;
+}
+
+.resultText {
+  max-width: 480px;
+  color: var(--ink-2);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* A rejection's reason is the point of the page, so it reads in full ink, a size up. */
+.resultReason {
+  margin-top: 4px;
+  color: var(--ink);
+  font-size: 18px;
+  line-height: 1.45;
+}
+
+.txLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+@media (hover: hover) {
+  .txLink:hover {
+    color: var(--ink);
+  }
+}
+
+.checksTitle {
+  margin: 0 0 12px;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.checkList {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checkList li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 10px;
+  line-height: 1.4;
+}
+
+.checkList li > svg {
+  margin-top: 1px;
+  color: var(--money);
+}
+
+.checkList .checkBad > svg { color: var(--bad); }
+
+.checkList .checkSoft > svg { color: var(--attention); }
+
+.checkDetail {
+  display: block;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+@media (max-width: 760px) {
+  .flow {
+    gap: 20px;
+  }
+
+  .screen {
+    gap: 28px;
+  }
+
+  .payLocal {
+    font-size: 36px;
+  }
+
+  .title,
+  .stepTitle {
+    font-size: 20px;
+  }
+
+  /* Review and Upload: the one button rides the bottom edge, under the thumb. */
+  .sticky {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin: 0 -16px;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    background: var(--bg);
+    box-shadow: 0 -1px 0 var(--line);
+  }
+
+  /* Upload: "back" shrinks to a square icon left of Send, so the bar stays one row tall
+     and covers less of the form. Dense flow pulls it into the Send row. */
+  .sticky:has(.backToCode) {
+    grid-template-columns: 44px minmax(0, 1fr);
+    grid-auto-flow: row dense;
+    gap: 8px;
+  }
+
+  .sticky:has(.backToCode) > * {
+    grid-column: 1 / -1;
+  }
+
+  .sticky:has(.backToCode) > .primary {
+    grid-column: 2;
+  }
+
+  .sticky > .backToCode {
+    grid-column: 1;
+    justify-self: stretch;
+    padding: 0;
+    border: 1px solid var(--line);
+    color: var(--ink);
+  }
+
+  .backLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* 12 characters and Copy fit 320 px of content on a 360 px phone and grow back to 32 px by ~430 px. */
+  .code {
+    font-size: clamp(24px, 7.4vw, 32px);
+    white-space: nowrap;
+  }
+
+  .codeLine {
+    gap: 12px;
+  }
+
+  .copy {
+    min-height: 44px;
+  }
+
+  .inputRow input,
+  .prefixInput input,
+  .field textarea {
+    min-height: 44px;
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 760px) {
+  .resultPage {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+
+  /* The outcome and its button first, then the recording, then what the agent checked. */
+  .resultPage .screen {
+    display: contents;
+  }
+
+  /* Full width for the controls' 44 px targets; the picture itself is about half the screen tall,
+     so the outcome and the agent's checks stay close. */
+  .resultPage .recording {
+    order: 1;
+    width: 100%;
+    --frame-width: min(100%, calc(50svh * 720 / 1468));
+  }
+
+  .resultPage .checks {
+    order: 2;
+  }
+
+  .resultPay {
+    font-size: 52px;
+  }
+
+  .resultAction {
+    display: grid;
+  }
+
+  .resultAction .primary {
+    width: 100%;
+  }
+}
+
+@media (max-width: 760px) {
+  /* 12–13 px meta text is hard to read on a phone; 14 px is the floor there. */
+  .progressText,
+  .blockTitle,
+  .rule,
+  .pickHint,
+  .checking,
+  .checkDetail {
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 760px) {
+  /* With the keyboard up a bottom-pinned bar floats over it and hides the field being typed in.
+     While a field has focus the bar drops back to the end of the form. */
+  form:has(:is(input, textarea, select):focus) .sticky {
+    position: static;
+  }
+}

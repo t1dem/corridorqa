@@ -11,12 +11,24 @@ import { getActiveAttributionTag } from "../src/lib/celo-config";
  */
 async function main() {
   const envPath = path.resolve(process.cwd(), ".env.local");
-  const existing = fs.existsSync(envPath) ? fs.readFileSync(envPath, "utf8") : "";
+  const previous = fs.lstatSync(envPath, { throwIfNoEntry: false });
+  if (previous && (!previous.isFile() || previous.isSymbolicLink())) {
+    throw new Error(".env.local must be a regular file.");
+  }
+  const existing = previous ? fs.readFileSync(envPath, "utf8") : "";
 
-  if (existing.includes("ALTANA_WALLET_ADDRESS=0x")) {
-    const match = existing.match(/ALTANA_WALLET_ADDRESS=(0x[a-fA-F0-9]{40})/);
-    console.log(`Altana wallet already initialized in .env.local: ${match?.[1]}`);
+  const assigned = new Map(
+    Array.from(existing.matchAll(/^\s*(?:export\s+)?([A-Z_][A-Z0-9_]*)[ \t]*=[ \t]*(.*)$/gm), ([, name, value]) => [name, value.trim()]),
+  );
+  const configuredWallet = assigned.get("ALTANA_WALLET_ADDRESS");
+  const hasKeys = assigned.get("ALTANA_ADMIN_PRIVATE_KEY") && assigned.get("ALTANA_SESSION_PRIVATE_KEY");
+  if (configuredWallet && hasKeys) {
+    fs.chmodSync(envPath, 0o600);
+    console.log("Altana wallet already initialized in .env.local.");
     return;
+  }
+  if (configuredWallet || assigned.get("ALTANA_ADMIN_PRIVATE_KEY") || assigned.get("ALTANA_SESSION_PRIVATE_KEY")) {
+    throw new Error(".env.local contains a partial Altana wallet configuration.");
   }
 
   const adminPrivateKey = generatePrivateKey();
@@ -27,8 +39,8 @@ async function main() {
 
   const lines = [
     existing.trim(),
-    existing.includes("CELO_RPC_URL=") ? "" : "CELO_RPC_URL=https://forno.celo.org",
-    existing.includes("CELO_ATTRIBUTION_TAG=") ? "" : `CELO_ATTRIBUTION_TAG=${getActiveAttributionTag()}`,
+    assigned.get("CELO_RPC_URL") ? "" : "CELO_RPC_URL=https://forno.celo.org",
+    assigned.get("CELO_ATTRIBUTION_TAG") ? "" : `CELO_ATTRIBUTION_TAG=${getActiveAttributionTag()}`,
     `ALTANA_ADMIN_PRIVATE_KEY=${adminPrivateKey}`,
     `ALTANA_SESSION_PRIVATE_KEY=${sessionPrivateKey}`,
     `ALTANA_WALLET_ADDRESS=${wallet.address}`,
@@ -36,7 +48,18 @@ async function main() {
     .filter(Boolean)
     .join("\n");
 
-  fs.writeFileSync(envPath, `${lines}\n`, { mode: 0o600 });
+  const temporary = `${envPath}.${process.pid}.tmp`;
+  fs.writeFileSync(temporary, `${lines}\n`, { mode: 0o600, flag: "wx" });
+  try {
+    const current = fs.lstatSync(envPath, { throwIfNoEntry: false });
+    if (current?.ino !== previous?.ino || current?.mtimeMs !== previous?.mtimeMs) {
+      throw new Error(".env.local changed during wallet initialization.");
+    }
+    if (previous) fs.renameSync(temporary, envPath);
+    else fs.linkSync(temporary, envPath);
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
 
   console.log("Initialized fresh Altana Smart Wallet (0.00 CELO spent — offline counterfactual):");
   console.log(`  Wallet Address:  ${wallet.address}`);

@@ -2,32 +2,49 @@ import {
   CELO,
   createClient,
   getKeys,
+  startOfSpendPeriod,
   type Call,
   type CallPermission,
   type Client,
   type SessionPermissions,
 } from "@altananetwork/sdk";
 import {
+  BaseError,
+  ContractFunctionZeroDataError,
+  TransactionReceiptNotFoundError,
   createPublicClient,
+  decodeAbiParameters,
   encodeFunctionData,
   erc20Abi,
   formatUnits,
   http,
   isAddress,
+  maxUint256,
+  parseAbi,
+  parseAbiItem,
+  parseAbiParameters,
+  toFunctionSelector,
   zeroAddress,
   type Address,
   type Hex,
+  type TransactionReceipt,
 } from "viem";
-import { celo } from "viem/chains";
 import {
   ACTIVE_CORRIDORS,
+  CELO_CHAIN_ID,
   CELO_CONTRACTS,
+  CELO_RPC_OPTIONS,
   CELO_RPC_URL,
   CORRIDOR_TOKENS,
   USDT_DECIMALS,
   getActiveAttributionTag,
+  isCorridorSymbol,
+  isReservedSettlementAddress,
+  maxCorridorPayoutRaw,
   type CorridorSymbol,
 } from "./celo-config";
+import { verifySettlementReceipt } from "./settlement";
+import { decodeTextileSwap, meetsPreviewPayoutMinimum } from "./textile-fx";
 
 export interface SpendPolicy {
   maxPerMissionUsdtRaw: bigint;
@@ -65,29 +82,123 @@ export function createCorridorAltanaClient(attributionTag = getActiveAttribution
   });
 }
 
-/**
- * Builds strict onchain Altana SessionPermissions:
- * - Only USD₮ approve() to Textile LimitOrderReactor
- * - Only Textile LimitOrderReactor swap calls
- * - Only ERC-20 transfer() on allowlisted local corridor stablecoins
- * - Strict USD₮ spend cap (6 decimals!) for the session period
- */
+const TEXTILE_SIGNATURES = ["execute((bytes,bytes))", "executeBatch((bytes,bytes)[])"] as const;
+const APPROVE_SIGNATURE = "approve(address,uint256)";
+const TRANSFER_SIGNATURE = "transfer(address,uint256)";
+// Porto's mandatory session wildcard is a sentinel value, not a function signature.
+const ORCHESTRATOR_ANY_SELECTOR = "0x32323232" as Hex;
+const ALTANA_POLICY_ABI = parseAbi([
+  "function ORCHESTRATOR() view returns (address)",
+  "function canExecutePackedInfos(bytes32 keyHash) view returns (bytes32[])",
+  "function spendInfos(bytes32 keyHash) view returns ((address token, uint8 period, uint256 limit, uint256 spent, uint256 lastUpdated, uint256 currentSpent, uint256 current)[])",
+]);
+
+function packCallPermission(target: Address, selector: Hex) {
+  return `${target.toLowerCase()}${"0".repeat(16)}${selector.slice(2).toLowerCase()}`;
+}
+
+function packFunctionCallPermission(target: Address, signature: string) {
+  return packCallPermission(target, toFunctionSelector(signature));
+}
+
+export function validateSettlementCallScope(params: {
+  packedCalls: readonly string[];
+  orchestrator: Address;
+  spend: readonly { token: Address; period: number; limit: bigint }[];
+  weeklyCapUsdtRaw: bigint;
+}) {
+  const permits = new Set(params.packedCalls.map((call) => call.toLowerCase()));
+  const orchestratorWildcard = packCallPermission(params.orchestrator, ORCHESTRATOR_ANY_SELECTOR);
+  const required = [
+    packFunctionCallPermission(CELO_CONTRACTS.USDT, APPROVE_SIGNATURE),
+    ...TEXTILE_SIGNATURES.map((signature) => packFunctionCallPermission(CELO_CONTRACTS.TEXTILE_REACTOR, signature)),
+  ];
+  // The orchestrator wildcard is accepted but not required: the packed view may omit it,
+  // and requiring it would reject sessions that execute fine.
+  const known = new Set([
+    ...required, orchestratorWildcard,
+    ...ACTIVE_CORRIDORS.map((corridor) => packFunctionCallPermission(CORRIDOR_TOKENS[corridor].address, TRANSFER_SIGNATURE)),
+  ]);
+  if (!required.every((call) => permits.has(call)) || [...permits].some((call) => !known.has(call))) {
+    throw new Error("The onchain Altana call scope is outdated. Revoke this session and grant a fresh key.");
+  }
+  return ACTIVE_CORRIDORS.filter((corridor) => {
+    const { address } = CORRIDOR_TOKENS[corridor];
+    const cap = params.spend.find(({ token, period }) => token.toLowerCase() === address.toLowerCase() && period === 3);
+    return permits.has(packFunctionCallPermission(address, TRANSFER_SIGNATURE)) && cap !== undefined &&
+      cap.limit > 0n && cap.limit <= maxCorridorPayoutRaw(corridor, params.weeklyCapUsdtRaw);
+  });
+}
+
+export function currentWeekSpentAmount(spend: { current: bigint; currentSpent: bigint }, nowMs = Date.now()) {
+  const weekStart = startOfSpendPeriod(Math.floor(nowMs / 1_000), "week");
+  return spend.current === BigInt(weekStart) ? spend.currentSpent : 0n;
+}
+
+export async function readSettlementSessionBudget(
+  walletAddress: Address,
+  keyHash: Hex,
+  options?: { verifyCallScope?: boolean },
+) {
+  const client = createPublicClient({ transport: http(CELO_RPC_URL, CELO_RPC_OPTIONS) });
+  const [chainId, keyInfo, spend, packedCalls, orchestrator] = await Promise.all([
+    client.getChainId(),
+    getKeys(client, walletAddress),
+    client.readContract({ address: walletAddress, abi: ALTANA_POLICY_ABI, functionName: "spendInfos", args: [keyHash] }),
+    options?.verifyCallScope
+      ? client.readContract({ address: walletAddress, abi: ALTANA_POLICY_ABI, functionName: "canExecutePackedInfos", args: [keyHash] })
+      : null,
+    options?.verifyCallScope
+      ? client.readContract({ address: walletAddress, abi: ALTANA_POLICY_ABI, functionName: "ORCHESTRATOR" })
+      : null,
+  ]);
+  const index = keyInfo.keyHashes.findIndex((hash) => hash.toLowerCase() === keyHash.toLowerCase());
+  const key = keyInfo.keys[index];
+  if (chainId !== CELO_CHAIN_ID || !key || key.isSuperAdmin || Number(key.expiry) * 1_000 <= Date.now()) {
+    throw new Error("Altana settlement session is unavailable, expired or not scoped.");
+  }
+  const weekly = spend.find(({ token, period }) => token.toLowerCase() === CELO_CONTRACTS.USDT.toLowerCase() && period === 3);
+  if (!weekly || weekly.limit <= 0n) throw new Error("Altana session has no onchain weekly USD₮ cap.");
+  let allowedCorridors = ACTIVE_CORRIDORS;
+  if (packedCalls && orchestrator) {
+    allowedCorridors = validateSettlementCallScope({
+      packedCalls,
+      orchestrator,
+      spend,
+      weeklyCapUsdtRaw: weekly.limit,
+    });
+  }
+  return { weeklyCapUsdtRaw: weekly.limit, spentThisWeekUsdtRaw: currentWeekSpentAmount(weekly), allowedCorridors };
+}
+
 export function buildCorridorSessionPermissions(params: {
   weeklyCapUsdtRaw: bigint;
   corridors?: CorridorSymbol[];
 }): SessionPermissions {
-  const corridors = params.corridors ?? ACTIVE_CORRIDORS;
+  const corridors = [...new Set(params.corridors ?? ACTIVE_CORRIDORS)];
+  if (params.weeklyCapUsdtRaw <= 0n || params.weeklyCapUsdtRaw > maxUint256) {
+    throw new Error("Weekly USD₮ cap must be a positive uint256 amount.");
+  }
+  if (!corridors.length || !corridors.every(isCorridorSymbol)) {
+    throw new Error("A valid corridor allowlist is required.");
+  }
+  const localCaps = corridors.map((corridor) => ({
+    token: CORRIDOR_TOKENS[corridor].address,
+    limit: maxCorridorPayoutRaw(corridor, params.weeklyCapUsdtRaw),
+    period: "week" as const,
+  }));
+  if (localCaps.some(({ limit }) => limit <= 0n || limit > maxUint256)) {
+    throw new Error("Weekly cap is outside the supported range for the selected corridors.");
+  }
   const calls: CallPermission[] = [
     {
       to: CELO_CONTRACTS.USDT,
-      signature: "approve(address,uint256)",
+      signature: APPROVE_SIGNATURE,
     },
-    {
-      to: CELO_CONTRACTS.TEXTILE_REACTOR,
-    },
+    ...TEXTILE_SIGNATURES.map((signature) => ({ to: CELO_CONTRACTS.TEXTILE_REACTOR, signature })),
     ...corridors.map((symbol) => ({
       to: CORRIDOR_TOKENS[symbol].address,
-      signature: "transfer(address,uint256)",
+      signature: TRANSFER_SIGNATURE,
     })),
   ];
 
@@ -99,6 +210,7 @@ export function buildCorridorSessionPermissions(params: {
         limit: params.weeklyCapUsdtRaw,
         period: "week",
       },
+      ...localCaps,
     ],
   };
 }
@@ -139,7 +251,11 @@ export function evaluatePolicyPreFlight(params: {
     };
   }
 
-  if (!policy.allowedCorridors.includes(corridor)) {
+  if (isReservedSettlementAddress(recipient)) {
+    return { allowed: false, code: "INVALID_RECIPIENT", reason: "Recipient cannot be a settlement protocol or token contract." };
+  }
+
+  if (!isCorridorSymbol(corridor) || !policy.allowedCorridors.includes(corridor)) {
     return {
       allowed: false,
       code: "CORRIDOR_NOT_ALLOWED",
@@ -147,7 +263,8 @@ export function evaluatePolicyPreFlight(params: {
     };
   }
 
-  if (amountUsdtRaw <= 0n || amountUsdtRaw > policy.maxPerMissionUsdtRaw) {
+  if (amountUsdtRaw <= 0n || amountUsdtRaw > maxUint256 ||
+      policy.maxPerMissionUsdtRaw > maxUint256 || amountUsdtRaw > policy.maxPerMissionUsdtRaw) {
     return {
       allowed: false,
       code: "EXCEEDS_MISSION_CAP",
@@ -155,11 +272,14 @@ export function evaluatePolicyPreFlight(params: {
     };
   }
 
-  if (policy.spentThisWeekUsdtRaw + amountUsdtRaw > policy.weeklyCapUsdtRaw) {
+  if (policy.spentThisWeekUsdtRaw < 0n || policy.weeklyCapUsdtRaw > maxUint256 ||
+      policy.spentThisWeekUsdtRaw + amountUsdtRaw > policy.weeklyCapUsdtRaw) {
     return {
       allowed: false,
       code: "EXCEEDS_WEEKLY_CAP",
-      reason: `Settlement would exceed weekly Altana session cap of ${formatUnits(policy.weeklyCapUsdtRaw, USDT_DECIMALS)} USD₮.`,
+      reason: amountUsdtRaw > policy.weeklyCapUsdtRaw
+        ? "The shared weekly payout cap is below this payout amount."
+        : "The shared weekly payout budget is used up; it resets Monday 00:00 UTC. You can retry this payout after the reset.",
     };
   }
 
@@ -168,6 +288,116 @@ export function evaluatePolicyPreFlight(params: {
     code: "OK",
     reason: "Passed pre-flight Altana spend cap & allowlist policy.",
   };
+}
+
+export function previewPayoutMinimumFailure(params: {
+  corridor: CorridorSymbol;
+  previewLocalAmount?: number;
+  buyAmountRaw: string | bigint;
+  attempt?: number;
+}): string | undefined {
+  if ((params.attempt ?? 0) > 1 || params.previewLocalAmount === undefined) return undefined;
+  return meetsPreviewPayoutMinimum(params.corridor, params.previewLocalAmount, params.buyAmountRaw)
+    ? undefined
+    : "The rate dropped below the amount shown to the tester. Retry to pay at the current rate.";
+}
+
+const SIGNED_ORDER_ABI = parseAbiParameters(
+  "((address reactor, address swapper, uint256 nonce, uint256 deadline, address validationContract, bytes validationData) info, (address token, uint256 amount, uint256 maxAmount) input, (address token, uint256 amount, address recipient)[] outputs) order",
+);
+
+export function signedSettlementDeadlineMs(swapData: Hex): number {
+  // The entire batch must succeed. The earliest signed deadline bounds it on-chain even if the RFQ expires sooner.
+  const orders = decodeTextileSwap(swapData);
+  const deadlines = orders.map(({ order }) => {
+    const [{ info }] = decodeAbiParameters(SIGNED_ORDER_ABI, order);
+    return Number(info.deadline * 1_000n);
+  });
+  const deadline = Math.min(...deadlines);
+  if (!Number.isSafeInteger(deadline)) throw new Error("The signed Textile deadline is invalid.");
+  return deadline;
+}
+
+const TRANSFER_EVENT = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
+const ORDER_DEADLINE_SAFETY_MS = 120_000;
+const SETTLEMENT_LOG_WINDOW_BLOCKS = 7_200n;
+
+type SettlementBlock = { number: bigint | null; timestamp: bigint };
+type SettlementChainReader = {
+  getBlock(params: { blockTag: "finalized" } | { blockNumber: bigint }): Promise<SettlementBlock>;
+  getLogs(params: {
+    address: Address;
+    event: typeof TRANSFER_EVENT;
+    args: { from: Address; to: Address };
+    fromBlock: bigint;
+    toBlock: bigint;
+  }): Promise<{ args?: { value?: bigint } }[]>;
+  getTransactionReceipt(params: { hash: Hex }): Promise<TransactionReceipt>;
+};
+
+export type PayoutChainCheck =
+  | { kind: "paid"; txHash: Hex; verification: ReturnType<typeof verifySettlementReceipt> }
+  | { kind: "unsent" }
+  | { kind: "pending" };
+
+export async function checkPayoutOnChain(params: {
+  chain: SettlementChainReader;
+  corridor: CorridorSymbol;
+  recipient: Address;
+  treasury: Address;
+  fromBlock: bigint;
+  buyAmountRaw: string;
+  takerPaysRaw: string;
+  orderDeadlineMs: number;
+  knownTxHash?: Hex;
+  now?: number;
+}): Promise<PayoutChainCheck> {
+  const { chain, corridor, recipient, treasury, fromBlock, buyAmountRaw, takerPaysRaw, orderDeadlineMs, knownTxHash } = params;
+  try {
+    if (knownTxHash) {
+      const receipt = await chain.getTransactionReceipt({ hash: knownTxHash }).catch((error: unknown) => {
+        // The relay can report a hash for a dropped transaction. The finalized scan still has to rule out a fill.
+        if (error instanceof TransactionReceiptNotFoundError) return undefined;
+        throw error;
+      });
+      if (receipt) {
+        if (receipt.transactionHash.toLowerCase() !== knownTxHash.toLowerCase() || receipt.blockNumber <= fromBlock) {
+          return { kind: "pending" };
+        }
+        if (receipt.status === "success") {
+          const quote = { taker: treasury, buyAmountRaw, takerPaysRaw };
+          const verification = verifySettlementReceipt({ receipt, quote, corridor, recipient });
+          return { kind: "paid", txHash: knownTxHash, verification };
+        }
+        if (receipt.status !== "reverted") return { kind: "pending" };
+      }
+    }
+
+    if (orderDeadlineMs + ORDER_DEADLINE_SAFETY_MS > (params.now ?? Date.now())) return { kind: "pending" };
+    const finalized = await chain.getBlock({ blockTag: "finalized" });
+    if (finalized.number === null || finalized.number < fromBlock) return { kind: "pending" };
+    const windowEnd = fromBlock + SETTLEMENT_LOG_WINDOW_BLOCKS;
+    const toBlock = finalized.number <= windowEnd ? finalized.number : windowEnd;
+    const lastScanned = toBlock === finalized.number ? finalized : await chain.getBlock({ blockNumber: toBlock });
+    // Wall time and block counts cannot establish that the entire fill window has finalized.
+    if (lastScanned.number !== toBlock || lastScanned.timestamp * 1_000n <= BigInt(orderDeadlineMs)) {
+      return { kind: "pending" };
+    }
+    const logs = await chain.getLogs({
+      address: CORRIDOR_TOKENS[corridor].address,
+      event: TRANSFER_EVENT,
+      args: { from: treasury, to: recipient },
+      fromBlock,
+      toBlock,
+    });
+    const buy = BigInt(buyAmountRaw);
+    // Only the relay links a hash to this attempt. A matching transfer by itself only blocks a resend.
+    return logs.some((log) => log.args?.value === undefined || log.args.value === buy)
+      ? { kind: "pending" }
+      : { kind: "unsent" };
+  } catch {
+    return { kind: "pending" };
+  }
 }
 
 /**
@@ -183,36 +413,29 @@ export function buildAtomicSettlementCalls(params: {
   recipient: Address;
   buyAmountRaw: bigint;
 }): Call[] {
+  if (!isCorridorSymbol(params.corridor) || !isAddress(params.recipient) || isReservedSettlementAddress(params.recipient) ||
+      params.reactor.toLowerCase() !== CELO_CONTRACTS.TEXTILE_REACTOR.toLowerCase() ||
+      params.swapCall.to.toLowerCase() !== CELO_CONTRACTS.TEXTILE_REACTOR.toLowerCase() ||
+      (params.swapCall.value !== undefined && params.swapCall.value !== "0") ||
+      params.currentUsdtAllowance < 0n || params.currentUsdtAllowance > maxUint256 ||
+      params.takerPaysRaw <= 0n || params.takerPaysRaw > maxUint256 ||
+      params.buyAmountRaw <= 0n || params.buyAmountRaw > maxUint256 ||
+      params.buyAmountRaw > maxCorridorPayoutRaw(params.corridor, params.takerPaysRaw)) {
+    throw new Error("Invalid atomic settlement target, allowance or amount.");
+  }
+  if (!decodeTextileSwap(params.swapCall.data).length) throw new Error("Textile swap contains no orders.");
+
   const localToken = CORRIDOR_TOKENS[params.corridor];
   const calls: Call[] = [];
-
-  if (params.currentUsdtAllowance < params.takerPaysRaw) {
-    // USDT-safe allowance reset (prevents non-zero -> non-zero approve revert)
-    if (params.currentUsdtAllowance > 0n) {
-      calls.push({
-        to: CELO_CONTRACTS.USDT,
-        data: encodeFunctionData({
-          abi: erc20Abi,
-          functionName: "approve",
-          args: [params.reactor, 0n],
-        }),
-      });
-    }
-    calls.push({
-      to: CELO_CONTRACTS.USDT,
-      data: encodeFunctionData({
-        abi: erc20Abi,
-        functionName: "approve",
-        args: [params.reactor, params.takerPaysRaw],
-      }),
-    });
-  }
-
-  calls.push({
-    to: params.swapCall.to,
-    data: params.swapCall.data,
-    value: params.swapCall.value ? BigInt(params.swapCall.value) : 0n,
+  const approve = (amount: bigint): Call => ({
+    to: CELO_CONTRACTS.USDT,
+    data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [params.reactor, amount] }),
   });
+
+  // Include a fresh exact approval so Altana tracks the USDT outflow in this batch.
+  if (params.currentUsdtAllowance > 0n) calls.push(approve(0n));
+  calls.push(approve(params.takerPaysRaw));
+  calls.push({ to: params.swapCall.to, data: params.swapCall.data, value: 0n });
 
   calls.push({
     to: localToken.address,
@@ -232,8 +455,7 @@ export function buildAtomicSettlementCalls(params: {
  */
 export async function readOnchainTreasuryProof(walletAddress: Address) {
   const publicClient = createPublicClient({
-    chain: celo,
-    transport: http(CELO_RPC_URL),
+    transport: http(CELO_RPC_URL, CELO_RPC_OPTIONS),
   });
 
   const [celoBalanceWei, usdtBalanceRaw, keyInfo] = await Promise.all([
@@ -244,10 +466,12 @@ export async function readOnchainTreasuryProof(walletAddress: Address) {
       functionName: "balanceOf",
       args: [walletAddress],
     }),
-    getKeys(publicClient as Parameters<typeof getKeys>[0], walletAddress).catch(() => ({
-      keys: [],
-      keyHashes: [],
-    })),
+    getKeys(publicClient, walletAddress).catch((error: unknown) => {
+      if (error instanceof BaseError && error.walk((cause) => cause instanceof ContractFunctionZeroDataError)) {
+        return { keys: [], keyHashes: [] };
+      }
+      throw error;
+    }),
   ]);
 
   return {

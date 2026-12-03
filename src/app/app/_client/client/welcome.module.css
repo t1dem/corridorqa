@@ -1,0 +1,102 @@
+/* Empty client home. Left: what the service does in three lines and the first action. Right: a real recording. */
+
+.welcome {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 64px;
+  align-items: center;
+  padding-top: 24px;
+}
+
+.intro {
+  display: grid;
+  justify-items: start;
+}
+
+.title {
+  max-width: 13em;
+  font-size: 44px;
+  line-height: 1.08;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.steps {
+  display: grid;
+  gap: 12px;
+  margin: 32px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  font-size: 17px;
+}
+
+.steps li {
+  display: flex;
+  gap: 14px;
+  counter-increment: step;
+}
+
+.steps li::before {
+  content: counter(step);
+  flex: none;
+  width: 1ch;
+  color: var(--ink-3);
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 15px;
+  line-height: 1.7;
+}
+
+.cta {
+  margin-top: 32px;
+}
+
+.art {
+  display: grid;
+  gap: 10px;
+  width: 300px;
+  margin: 0;
+}
+
+.video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 9 / 19;
+  border-radius: var(--radius);
+  background: var(--raised);
+  object-fit: cover;
+}
+
+.caption {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+@media (max-width: 760px) {
+  .welcome {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+    padding-top: 0;
+  }
+
+  .title {
+    font-size: 32px;
+  }
+
+  .cta {
+    width: 100%;
+  }
+
+  .art {
+    justify-self: center;
+    width: min(240px, 70%);
+  }
+}
+
+@media (max-width: 760px) {
+  /* 12–13 px meta text is hard to read on a phone; 14 px is the floor there. */
+  .caption {
+    font-size: 14px;
+  }
+}

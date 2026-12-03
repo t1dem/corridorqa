@@ -1,0 +1,539 @@
+/* App shell: one top bar, the page in a centred column; a tab bar instead of the nav on phones. */
+
+.app {
+  min-height: 100vh;
+  min-height: 100svh;
+}
+
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.topInner {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  max-width: var(--page);
+  height: 56px;
+  margin: 0 auto;
+  padding: 0 32px;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+}
+
+.nav {
+  display: flex;
+  align-self: stretch;
+  gap: 8px;
+}
+
+.navLink {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 500;
+  transition: color 0.15s var(--ease);
+}
+
+@media (hover: hover) {
+  .navLink:hover {
+    color: var(--ink);
+  }
+}
+
+.navLinkActive {
+  color: var(--ink);
+}
+
+.navLinkActive::after {
+  content: "";
+  position: absolute;
+  right: 8px;
+  bottom: -1px;
+  left: 8px;
+  height: 2px;
+  background: var(--ink);
+}
+
+/* How many checks need a decision: a plain amber number, seen from any page. */
+.navCount {
+  color: var(--attention);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.topEnd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* Everything on the right of the bar is 32 px tall, so the chip, the button, Balance and the avatar line up. */
+.topEnd .newCheck {
+  min-height: 32px;
+  margin-right: 4px;
+  padding: 0 12px 0 10px;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.iconLink {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  color: var(--ink-2);
+  transition: background-color 0.15s var(--ease), color 0.15s var(--ease);
+}
+
+/* Touch screens keep :hover after a tap, so the highlight is for mice only. */
+@media (hover: hover) {
+  .iconLink:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+}
+
+.iconLinkActive {
+  background: var(--press);
+  color: var(--ink);
+}
+
+.previewChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 999px;
+  background: none;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.previewExit {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.previewChip u {
+  text-underline-offset: 3px;
+}
+
+@media (hover: hover) {
+  .previewButton:hover {
+    border-color: var(--ink-3);
+    color: var(--ink);
+  }
+}
+
+.previewLabel {
+  display: none;
+  cursor: default;
+}
+
+.accountMenu {
+  position: relative;
+}
+
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--raised);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.avatarButton {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  button.avatarButton:hover .avatar {
+    background: var(--line-strong);
+  }
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  display: grid;
+  width: 240px;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--raised);
+  box-shadow: var(--pop);
+  transform-origin: top right;
+  animation: menuIn 0.16s var(--ease);
+}
+
+.menuWho {
+  display: grid;
+  gap: 2px;
+  padding: 8px 8px 6px;
+  line-height: 1.35;
+}
+
+.menuWho strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.menuWho span {
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menuSep {
+  height: 1px;
+  margin: 4px -4px;
+  background: var(--line);
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 34px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menuItem svg {
+  flex: none;
+  color: var(--ink-3);
+}
+
+.menu .menuItem:focus-visible {
+  outline: none;
+  background: var(--hover);
+}
+
+@media (hover: hover) {
+  .menuItem:hover:not(:disabled) {
+    outline: none;
+    background: var(--hover);
+  }
+}
+
+.menuItem:disabled {
+  opacity: 0.45;
+}
+
+/* Theme: the label like any other row, and three icon buttons in one track on the right. */
+.menuTheme {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+  padding: 0 4px 0 8px;
+  font-size: 14px;
+}
+
+.menuThemeLabel {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.menuThemeLabel svg {
+  color: var(--ink-3);
+}
+
+/*
+ * Three icons on a quiet track; the chosen one sits on a thumb shaped like a hovered menu row, and the thumb
+ * slides to the next choice and settles without overshooting the track. --i is the chosen index, --w one option's width.
+ */
+.menuThemeOptions {
+  --w: 30px;
+  position: relative;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.menuThemeThumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: var(--w);
+  height: calc(100% - 4px);
+  border-radius: 6px;
+  background: var(--hover);
+  transform: translateX(calc(var(--i, 0) * (var(--w) + 2px)));
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.menuThemeOption {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--w);
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+  transition: color 0.2s var(--ease);
+}
+
+.menu .menuThemeOption:focus-visible {
+  outline: none;
+  color: var(--ink);
+}
+
+@media (hover: hover) {
+  .menuThemeOption:hover {
+    outline: none;
+    color: var(--ink);
+  }
+}
+
+.menuThemeOn {
+  color: var(--ink);
+}
+
+.menuItemDanger,
+.menuItemDanger svg {
+  color: var(--bad);
+}
+
+.menuError {
+  padding: 6px 8px;
+  color: var(--bad);
+  font-size: 13px;
+}
+
+.pausedBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 16px;
+  padding: 10px 20px;
+  background: var(--attention-soft);
+  color: var(--attention);
+  font-size: 14px;
+}
+
+.pausedBar strong {
+  font-weight: 600;
+}
+
+.tabbar {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  /* Touch: every menu row is a 44 px target. */
+  .menuItem,
+  .menuTheme {
+    min-height: 44px;
+  }
+
+  .menuThemeOptions {
+    --w: 44px;
+  }
+
+  .menuThemeOption {
+    height: 44px;
+  }
+
+  .topInner {
+    gap: 12px;
+    height: 52px;
+    padding: 0 8px 0 16px;
+  }
+
+  .nav {
+    display: none;
+  }
+
+  .topEnd .newCheck {
+    width: 44px;
+    min-height: 44px;
+    margin-right: 0;
+    padding: 0;
+  }
+
+  .iconLink {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* The 44 px targets carry their own space; a wider gap pushes the bar past 390 px. */
+  .topEnd {
+    gap: 0;
+  }
+
+  /* With no gap a lit square would touch New check; the page title already says where you are. */
+  .iconLinkActive {
+    background: none;
+  }
+
+  .newCheck span {
+    display: none;
+  }
+
+  .brand {
+    min-height: 44px;
+  }
+
+  /* Exit preview is in the account menu; on phones the chip only says this is sample data. */
+  .previewButton {
+    display: none;
+  }
+
+  .previewLabel {
+    display: inline-flex;
+  }
+
+  /* Balance is a tab on phones. */
+  .walletLink {
+    display: none;
+  }
+
+  .avatarButton {
+    width: 44px;
+    height: 44px;
+  }
+
+  .tabbar {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 30;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    padding: 0 calc(8px + env(safe-area-inset-right)) env(safe-area-inset-bottom) calc(8px + env(safe-area-inset-left));
+    border-top: 1px solid var(--line);
+    background: var(--bg);
+  }
+
+  .tab {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 2px;
+    min-height: 56px;
+    color: var(--ink-3);
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .tab:active {
+    color: var(--ink-2);
+  }
+
+  .tabIcon {
+    position: relative;
+    display: grid;
+  }
+
+  .tabIcon .navCount {
+    position: absolute;
+    top: -4px;
+    left: calc(100% + 3px);
+    font-size: 12px;
+  }
+
+  .tabActive {
+    color: var(--ink);
+  }
+
+  .detail .tabbar {
+    display: none;
+  }
+}
+
+/* The smallest phones keep the mark and drop the word so the avatar stays on screen. */
+@media (max-width: 359px) {
+  .brand span {
+    display: none;
+  }
+}
+
+@keyframes menuIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@media (max-width: 760px) {
+  /* 12–13 px meta text is hard to read on a phone; 14 px is the floor there. */
+  .menuWho span,
+  .menuError {
+    font-size: 14px;
+  }
+}
+
+/* Touch has no hover, so a tap answers with a press instead. */
+.menuItem:active:not(:disabled),
+.iconLink:active {
+  background: var(--press);
+}
+
+button.avatarButton:active .avatar {
+  background: var(--line-strong);
+}

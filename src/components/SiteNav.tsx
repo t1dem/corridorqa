@@ -2,29 +2,19 @@ import Link from "next/link";
 import { BrandMark } from "./icons";
 import { REPO_URL } from "./model";
 
-/** Top bar for public pages only. /app renders its own full-height workspace without it. */
-export function SiteNav({ minimal = false }: { minimal?: boolean }) {
+export function SiteNav() {
   return (
-    <header className="sitenav">
-      <div className="sitenav-inner">
-        <Link href="/" className="brand">
-          <BrandMark size={18} />
+    <header className="nav">
+      <div className="nav-in">
+        <Link href="/" className="nav-brand">
+          <BrandMark size={19} />
           CorridorQA
         </Link>
-        <nav className="sitenav-links" aria-label="Primary">
-          {!minimal && (
-            <Link href="/#how-it-works" className="hide-sm">
-              How it works
-            </Link>
-          )}
-          <Link href="/try">Try it</Link>
-          <Link href="/proof" className="hide-sm">
-            For judges
+        <nav className="nav-links" aria-label="Primary">
+          <Link href="/#how-it-works" className="hide-sm">
+            How it works
           </Link>
-          <a href={REPO_URL} target="_blank" rel="noreferrer" className="hide-sm">
-            GitHub
-          </a>
-          <Link href="/app" className="btn btn-quiet btn-nav">
+          <Link href="/app" className="btn btn-action btn-sm">
             Open app
           </Link>
         </nav>
@@ -35,15 +25,16 @@ export function SiteNav({ minimal = false }: { minimal?: boolean }) {
 
 export function SiteFooter() {
   return (
-    <footer className="sitefoot">
-      <div className="sitefoot-inner">
-        <span>
-          <BrandMark size={13} /> CorridorQA
+    <footer className="foot">
+      <div className="foot-in">
+        <span className="foot-brand">
+          <BrandMark size={14} /> CorridorQA
         </span>
-        <span className="muted">Celo Mainnet · Textile FX · Altana Smart Wallets</span>
-        <a href={REPO_URL} target="_blank" rel="noreferrer">
-          GitHub
-        </a>
+        <span className="foot-links">
+          <a href={REPO_URL} target="_blank" rel="noreferrer">
+            GitHub
+          </a>
+        </span>
       </div>
     </footer>
   );

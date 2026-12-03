@@ -1,0 +1,183 @@
+.formOk {
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--money) 12%, transparent);
+  color: var(--money);
+  font-size: 14px;
+}
+
+/* ---------- Sign in ---------- */
+
+.auth {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 100vh;
+  min-height: 100svh;
+}
+
+.authMain {
+  display: flex;
+  flex-direction: column;
+  padding: 28px 40px 40px;
+}
+
+.authForm {
+  display: grid;
+  gap: 18px;
+  width: 100%;
+  max-width: 400px;
+  margin: auto;
+  padding: 40px 0;
+}
+
+.authTitle {
+  font-size: 34px;
+  line-height: 1.1;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+
+.providerBtn {
+  width: 100%;
+  min-height: 48px;
+}
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.divider::before,
+.divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.authSwitch {
+  color: var(--ink-2);
+  font-size: 14px;
+  text-align: center;
+}
+
+.demoLine {
+  margin-top: 10px;
+  font-size: 15px;
+}
+
+.connection {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border-radius: var(--radius);
+  background: var(--attention-soft);
+}
+
+.connection p {
+  color: var(--attention);
+  font-size: 14px;
+}
+
+.connRows {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+
+.connRows li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.disabledBlock {
+  display: grid;
+  gap: 12px;
+  opacity: 0.5;
+}
+
+.authAside {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  padding: 48px;
+  background: var(--raised);
+  overflow: hidden;
+}
+
+/* The recording itself, cropped to its own edges: no drawn phone around it. */
+.authVideo {
+  width: min(300px, 62%);
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--surface);
+  aspect-ratio: 390 / 844;
+}
+
+.authVideo video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.authCaption {
+  display: grid;
+  gap: 4px;
+  max-width: 360px;
+  text-align: center;
+}
+
+.authCaption strong {
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+@media (max-width: 760px) {
+  .auth {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .authMain {
+    padding: 20px 20px 32px;
+  }
+
+  .authForm {
+    margin: 0 auto;
+    padding: 28px 0 0;
+  }
+
+  .authTitle {
+    font-size: 30px;
+  }
+
+  .authAside {
+    display: none;
+  }
+
+  /* Text links stay text, but get a thumb-sized target. */
+  .authSwitch button,
+  .demoLine button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 760px) {
+  /* 12–13 px meta text is hard to read on a phone; 14 px is the floor there. */
+  .divider {
+    font-size: 14px;
+  }
+}

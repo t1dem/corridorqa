@@ -1,0 +1,243 @@
+/* Recordings: a poster for cards, a player for the report. Phone recordings are portrait, about 9 : 19. */
+
+.poster {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+.poster img,
+.posterVideo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+/* The video fades in over its own still once frames actually play, so hover never flashes black. */
+.posterVideo {
+  opacity: 0;
+  transition: opacity 0.2s var(--ease);
+}
+
+.posterVideoReady {
+  opacity: 1;
+}
+
+/*
+ * The player: picture and bar in one card. The page can narrow the picture (--frame-width; it sits centred and
+ * the bar keeps the card's full width for its 44 px targets) and give it the recording's exact shape
+ * (--frame-ratio). Under 260 px the time drops out so the track keeps room.
+ */
+.player {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.frame {
+  position: relative;
+  width: var(--frame-width, 100%);
+  margin-inline: auto;
+  aspect-ratio: var(--frame-ratio, 9 / 19);
+  background: var(--raised);
+  cursor: pointer;
+}
+
+.frame video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.frame:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Until it plays: a large button over the picture, so a still reads as a video. */
+.bigPlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.bigPlay > span {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  padding-left: 3px;
+  border-radius: 50%;
+  /* Near-opaque fill and a hairline ring: a light blur over a busy frame (QR codes, text) let the
+     picture bleed through and the circle's edge looked ragged. */
+  background: rgba(16, 16, 18, 0.86);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 2px 12px rgba(0, 0, 0, 0.28);
+  color: #fff;
+}
+
+.full {
+  border: 0;
+  border-radius: 0;
+  background: #000;
+}
+
+.full .frame {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  aspect-ratio: auto;
+  background: #000;
+}
+
+.full .frame video {
+  object-fit: contain;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.control {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: background-color 0.15s var(--ease), color 0.15s var(--ease);
+}
+
+.control:active {
+  background: var(--press);
+}
+
+.clock {
+  flex: none;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+@container (max-width: 260px) {
+  .clock {
+    display: none;
+  }
+}
+
+.scrubber {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  margin: 0 4px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.scrubber:focus-visible {
+  outline-offset: 0;
+  border-radius: 4px;
+}
+
+.track,
+.fill {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  height: 4px;
+  border-radius: 2px;
+  transform: translateY(-50%);
+}
+
+.track {
+  right: 0;
+  background: var(--line-strong);
+}
+
+.fill {
+  background: var(--ink-2);
+}
+
+/* One dot where each step starts: grey when it passed, red when it failed, amber when unclear. */
+.dot {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink-3);
+  box-shadow: 0 0 0 2px var(--surface);
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  transition: transform 0.15s var(--ease);
+}
+
+/* Mice only: a tap would leave the dot stuck large. */
+@media (hover: hover) {
+  .dot:hover {
+    transform: translate(-50%, -50%) scale(1.5);
+  }
+
+  .control:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+}
+
+.pass { background: var(--ink-3); }
+
+.fail { background: var(--bad); }
+
+.unclear { background: var(--attention); }
+
+@media (max-width: 760px) {
+  /* On a phone the picture is narrower than the page; a boxed card would read as black bars beside it.
+     The picture keeps its own rounded edge and the controls sit right under it. */
+  .player:not(.full) {
+    overflow: visible;
+    border: 0;
+    background: none;
+  }
+
+  .player:not(.full) .frame {
+    overflow: hidden;
+    border-radius: var(--radius);
+  }
+
+  .player:not(.full) .bar {
+    padding: 4px 0 0;
+    border-top: 0;
+  }
+
+  .control {
+    width: 44px;
+    height: 44px;
+  }
+
+  .scrubber {
+    height: 44px;
+  }
+}

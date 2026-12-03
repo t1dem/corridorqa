@@ -1,4 +1,5 @@
 allowBuilds:
+  "@firebase/util": false
   esbuild: true
   protobufjs: true
 minimumReleaseAgeExclude:

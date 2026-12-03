@@ -6,16 +6,21 @@ import {
   getActiveAttributionTag,
   getExpectedRepoTag,
 } from "@/lib/celo-config";
-import { getTreasuryWalletAddress, readStore } from "@/lib/store";
+import { getConfiguredTreasuryWalletAddress } from "@/lib/mainnet-ledger-core";
+import { readCommittedMainnetLedger } from "@/lib/mainnet-ledger-static";
 
 export const dynamic = "force-dynamic";
 
+const TREASURY_CACHE_CONTROL = "public, s-maxage=15, stale-while-revalidate=30";
+
+let proofInFlight: ReturnType<typeof readOnchainTreasuryProof> | undefined;
+
 export async function GET() {
-  const store = readStore();
-  const walletAddress = getTreasuryWalletAddress();
+  const walletAddress = getConfiguredTreasuryWalletAddress(readCommittedMainnetLedger());
 
   try {
-    const onchain = await readOnchainTreasuryProof(walletAddress);
+    proofInFlight ??= readOnchainTreasuryProof(walletAddress).finally(() => { proofInFlight = undefined; });
+    const onchain = await proofInFlight;
 
     return NextResponse.json({
       configured: true,
@@ -23,13 +28,12 @@ export async function GET() {
       expectedRepoTag: getExpectedRepoTag(),
       activeAttributionTag: getActiveAttributionTag(),
       contracts: CELO_CONTRACTS,
-      policy: store.policy,
       onchain,
-    });
-  } catch (error) {
+    }, { headers: { "Cache-Control": TREASURY_CACHE_CONTROL } });
+  } catch {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Treasury RPC read failed" },
-      { status: 500 },
+      { error: "Treasury RPC read failed" },
+      { status: 502 },
     );
   }
 }

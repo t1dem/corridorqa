@@ -1,0 +1,165 @@
+/* Linear-style setting rows: what it is and a hint on the left, the control on the right. */
+
+.setGroup + .setGroup {
+  margin-top: 32px;
+}
+
+.setGroupTitle {
+  margin: 0 0 10px 2px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+/* One background step, no border (a container gets one or the other). */
+.setPanel {
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.setRow {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) minmax(0, 320px);
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: 14px 18px;
+}
+
+.setRowPlain {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 320px);
+}
+
+.setText {
+  min-width: 0;
+}
+
+/* A bare line icon; never in a tinted square. */
+.setIcon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--ink-2);
+}
+
+.setLabelLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+}
+
+.setLabel {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.setHint,
+.setError {
+  margin-top: 2px;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.setError {
+  color: var(--bad);
+}
+
+.setHint a {
+  font-weight: 500;
+}
+
+.setControl {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-left: 10px;
+}
+
+/* Doubled up with the row so it beats the shared .input hover and focus states. */
+.setRow .setControl .setInput {
+  min-height: 36px;
+  padding: 0 11px;
+  border-color: var(--line);
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+@media (hover: hover) {
+  .setRow .setControl .setInput:hover {
+    border-color: var(--line-strong);
+  }
+}
+
+.setRow .setControl .setInput:focus {
+  border-color: var(--ink);
+}
+
+.setControl > button {
+  flex: none;
+  min-height: 36px;
+  border-color: var(--line);
+  border-radius: 8px;
+  font-weight: 500;
+}
+
+@media (max-width: 760px) {
+  /* On a phone the fields stack under their labels, so a panel around them is a box around boxes
+     and costs 32 px of field width. Rows go flat, split by a hairline. */
+  .setPanel {
+    background: none;
+    border-radius: 0;
+  }
+
+  .setRow {
+    grid-template-columns: 32px minmax(0, 1fr);
+    gap: 10px 12px;
+    min-height: 0;
+    padding: 16px 0;
+  }
+
+  .setRow + .setRow {
+    border-top: 1px solid var(--line);
+  }
+
+  .setRow:first-child {
+    padding-top: 4px;
+  }
+
+  .setGroupTitle {
+    margin-left: 0;
+  }
+
+  .setRowPlain {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .setControl {
+    grid-column: 1 / -1;
+    justify-content: stretch;
+    margin-left: 0;
+  }
+
+  /* 16px keeps iOS Safari from zooming into the field. */
+  .setRow .setControl .setInput {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .setControl > button {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 760px) {
+  /* 12–13 px meta text is hard to read on a phone; 14 px is the floor there. */
+  .setError {
+    font-size: 14px;
+  }
+}

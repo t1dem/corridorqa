@@ -1,0 +1,166 @@
+/* Decision bar and payment block on the report. */
+
+.bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: grid;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 16px 0 20px;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+  animation: rise 0.2s var(--ease);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.approveAmount {
+  color: color-mix(in srgb, var(--money) 60%, var(--on-ink));
+  font-variant-numeric: tabular-nums;
+}
+
+.addNote {
+  margin-left: auto;
+}
+
+/* The label carries the meaning on desktop; on the phone the bar keeps one row and the pencil stands for it. */
+.noteIcon {
+  display: none;
+}
+
+.note {
+  min-height: 44px;
+}
+
+.sectionTitle {
+  margin-bottom: 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.payment {
+  display: grid;
+}
+
+.amountRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+}
+
+.amount {
+  font-size: 26px;
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.amountAside {
+  color: var(--ink-3);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.paymentState {
+  margin-top: 8px;
+  color: var(--ink-2);
+}
+
+.failed {
+  color: var(--bad);
+}
+
+.paymentMeta {
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.retry {
+  justify-self: start;
+  margin-top: 12px;
+}
+
+/* Three dots that fill in while the payment is on its way. */
+.dots::after {
+  content: "…";
+  display: inline-block;
+  width: 1.2em;
+  animation: dots 1.2s steps(4) infinite;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+
+@keyframes dots {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (max-width: 760px) {
+  /* Report pages hide the tab bar on phones, so the decision bar owns the bottom edge. */
+  .bar {
+    padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
+  }
+
+  .approve {
+    flex: 1;
+  }
+
+  .buttons {
+    flex-wrap: nowrap;
+  }
+
+  .addNote {
+    flex: 0 0 44px;
+    margin-left: 0;
+    padding: 0;
+  }
+
+  .noteIcon {
+    display: block;
+  }
+
+  .addNoteLabel {
+    display: none;
+  }
+
+  .amount {
+    font-size: 24px;
+  }
+}
+
+/* The smallest phones keep the bar on one row; the amount is in Payment just below. */
+@media (max-width: 359px) {
+  .approveAmount {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  /* 12–13 px meta text is hard to read on a phone; 14 px is the floor there. */
+  .paymentMeta {
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 760px) {
+  /* Typing a reject note with the bar pinned over the keyboard hides the note; let it sit in place. */
+  .bar:has(:is(input, textarea):focus) {
+    position: static;
+  }
+}

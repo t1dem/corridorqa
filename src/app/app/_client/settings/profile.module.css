@@ -1,0 +1,157 @@
+/* Profile: who you are (and, for testers, your level) on top, then the setting groups in one narrow column. */
+
+.page {
+  max-width: 720px;
+  margin: 0 auto;
+  font-size: 14px;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 32px;
+}
+
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--raised);
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.headText {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.h1 {
+  font-size: 22px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+
+.headSub {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.headSub strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.headNext {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.skeletonPanel {
+  margin-top: 12px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.saveBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+}
+
+.saveButtons {
+  display: flex;
+  gap: 8px;
+}
+
+/* A plain checkbox drawn as a switch: native semantics, no script beyond onChange. */
+.switch {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 24px;
+  margin: 0;
+  border-radius: 12px;
+  background: var(--line-strong);
+  cursor: pointer;
+  appearance: none;
+  transition: background 0.2s var(--ease);
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--ink);
+  transition: transform 0.2s var(--ease);
+}
+
+.switch:checked {
+  background: var(--money);
+}
+
+.switch:checked::after {
+  background: var(--on-ink);
+  transform: translateX(16px);
+}
+
+@media (max-width: 760px) {
+  .chips {
+    justify-content: flex-start;
+  }
+
+  .chips button {
+    min-height: 44px;
+  }
+
+  /* A bigger thumb target on touch screens. */
+  .switch {
+    width: 48px;
+    height: 28px;
+    border-radius: 14px;
+  }
+
+  .switch::after {
+    width: 22px;
+    height: 22px;
+  }
+
+  .switch:checked::after {
+    transform: translateX(20px);
+  }
+}
+
+@media (max-width: 760px) {
+  /* 12–13 px meta text is hard to read on a phone; 14 px is the floor there. */
+  .headNext {
+    font-size: 14px;
+  }
+}
