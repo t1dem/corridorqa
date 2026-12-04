@@ -15,7 +15,7 @@ export default function WorkspaceError({ error, retry, exitPreview }: {
       <>
         <button type="button" className={buttonClass("primary")} onClick={retry}>Try again</button>
         {exitPreview ? (
-          <button type="button" className={buttonClass()} onClick={exitPreview}>Exit preview</button>
+          <button type="button" className={buttonClass()} onClick={exitPreview}>Exit demo</button>
         ) : (
           <Link href={tester ? "/app/tester" : "/app"} className={buttonClass()}>{tester ? "Back to tasks" : "Back to checks"}</Link>
         )}

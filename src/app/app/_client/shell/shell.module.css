@@ -151,6 +151,10 @@
 
 .previewLabel {
   display: none;
+  color: var(--ink-3);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
   cursor: default;
 }
 
@@ -407,11 +411,19 @@
     display: none;
   }
 
+  /* Drawn at 32 px like the chip and the avatar; the 44 px tap target is an invisible ring around it. */
   .topEnd .newCheck {
-    width: 44px;
-    min-height: 44px;
-    margin-right: 0;
+    position: relative;
+    width: 32px;
+    min-height: 32px;
+    margin: 0 6px;
     padding: 0;
+  }
+
+  .topEnd .newCheck::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
   }
 
   .iconLink {
@@ -442,8 +454,14 @@
     display: none;
   }
 
+  /* A small tag in the top-right corner of the name, so it reads as a note on the brand, not a button. */
   .previewLabel {
     display: inline-flex;
+    margin-left: -9px;
+    font-size: 10px;
+    line-height: 1;
+    letter-spacing: 0.01em;
+    transform: translateY(-7px);
   }
 
   /* Balance is a tab on phones. */

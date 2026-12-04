@@ -61,12 +61,12 @@ export async function verifyPreviewVideo(params: {
 
   if (valid) {
     checks.push(
-      passed("asn_datacenter", "Residential / mobile network check (anti-datacenter ASN)", "Preview uses a local sample network."),
-      passed("network_unverified", "Network telemetry attested (ASN org + geo country present)", "Preview uses a local sample network."),
-      passed("geo_consistency", `Geo-IP region matches target market (${expectedCountryCode})`, "Preview uses the task country."),
-      passed("live_video_authenticity", "Footage shows real live screen interaction (not static/AI fake)", "Preview accepts the local recording."),
-      passed("nonce_in_frame", `One-time nonce ${missionNonce} verified in evidence`, "Preview accepts the local recording."),
-      passed("tampering_check", "No obvious editing/tampering indicators", "Preview accepts the local recording."),
+      passed("asn_datacenter", "Residential / mobile network check (anti-datacenter ASN)", "Demo uses a local sample network."),
+      passed("network_unverified", "Network telemetry attested (ASN org + geo country present)", "Demo uses a local sample network."),
+      passed("geo_consistency", `Geo-IP region matches target market (${expectedCountryCode})`, "Demo uses the task country."),
+      passed("live_video_authenticity", "Footage shows real live screen interaction (not static/AI fake)", "Demo accepts the local recording."),
+      passed("nonce_in_frame", `One-time nonce ${missionNonce} verified in evidence`, "Demo accepts the local recording."),
+      passed("tampering_check", "No obvious editing/tampering indicators", "Demo accepts the local recording."),
     );
   }
 

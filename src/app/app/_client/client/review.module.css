@@ -6,9 +6,7 @@
   z-index: 10;
   display: grid;
   gap: 12px;
-  margin-top: 8px;
   padding: 16px 0 20px;
-  border-top: 1px solid var(--line);
   background: var(--bg);
   animation: rise 0.2s var(--ease);
 }
