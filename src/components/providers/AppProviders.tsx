@@ -8,6 +8,7 @@ import { isFirebaseConfigured } from "@/lib/firebase-config";
 import { getLoadedFirebase, loadFirebase } from "@/lib/firebase-loader";
 import { AuthContext, useAuth } from "./auth-context";
 import { PreviewProvider } from "./PreviewProvider";
+import { saveSignedInHint } from "./signed-in-hint";
 
 export { useAuth };
 
@@ -83,6 +84,11 @@ function useFirebaseSession() {
       unsubscribeIdToken?.();
     };
   }, []);
+
+  // Remembered for the next visit, so the shell can show sign-in at once instead of the workspace skeleton.
+  useEffect(() => {
+    if (!loading && !signingOut) saveSignedInHint(session.firebaseUser !== null);
+  }, [loading, signingOut, session.firebaseUser]);
 
   const markTokenRefreshFailed = useCallback(() => {
     tokenRefreshFailed.current = true;
