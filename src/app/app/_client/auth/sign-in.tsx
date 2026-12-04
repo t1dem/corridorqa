@@ -159,6 +159,9 @@ export function SignIn({ onPreview }: { onPreview(): void }) {
                 </>
               )}
             </p>
+            <p className={css.legal}>
+              By continuing you agree to the <Link href="/terms">terms</Link> and <Link href="/privacy">privacy policy</Link>.
+            </p>
           </div>
         </div>
       </section>

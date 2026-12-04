@@ -64,6 +64,18 @@
   text-align: center;
 }
 
+.legal {
+  color: var(--ink-3);
+  font-size: 13px;
+  text-align: center;
+}
+
+.legal a {
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .connection {
   display: grid;
   gap: 14px;
@@ -157,6 +169,10 @@
 
 @media (max-width: 760px) {
   /* 12–13 px meta text is hard to read on a phone; 14 px is the floor there. */
+  .legal {
+    font-size: 14px;
+  }
+
   .divider {
     font-size: 14px;
   }
