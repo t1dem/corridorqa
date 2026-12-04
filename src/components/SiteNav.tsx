@@ -6,15 +6,14 @@ const REPO_URL = "https://github.com/t1dem/corridorqa";
 export function SiteNav() {
   return (
     <header className="nav">
+      <div className="nav-blur" aria-hidden="true" />
       <div className="nav-in">
         <Link href="/" className="nav-brand">
           <BrandMark size={19} />
           CorridorQA
         </Link>
         <nav className="nav-links" aria-label="Primary">
-          <Link href="/#how-it-works" className="hide-sm">
-            How it works
-          </Link>
+          <Link href="/app?demo">Try the demo</Link>
           <Link href="/app" className="btn btn-action btn-sm">
             Open app
           </Link>

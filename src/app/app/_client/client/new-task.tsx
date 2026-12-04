@@ -13,7 +13,8 @@ import {
   osLabel, PAYMENT_METHODS, useMatchingTesters,
   type DeviceOs, type EstMinutes, type TaskKind, type TaskMeta, type TaskRequirements,
 } from "../data/product";
-import { KIND_LABEL } from "../tester/task-card";
+import { IconDown } from "@/components/icons";
+import { KIND_LABEL, TaskCard } from "../tester/task-card";
 import { BackLink, buttonClass, Chip, cx, Field, s, Segmented, Skeleton, useAction } from "../ui/ui";
 import css from "./new-task.module.css";
 
@@ -21,13 +22,16 @@ type Visibility = "public" | "link_only";
 type PayoutMode = "auto" | "manual";
 type OsChoice = "any" | DeviceOs;
 
-// Shown greyed in the fields until the client types their own.
+// Shown greyed in the fields, and in the tester preview, until the client types their own.
 const EXAMPLE_TITLE = "Pay with Pix at checkout";
-const STEP_EXAMPLES = ["Add any product to the cart", "Enter a local address", "Pay and reach the confirmation page"];
+const STEP_EXAMPLES = ["Add any product to the cart", "Enter a local address", "Pay and see the confirmation"];
 const MAX_CHECKLIST_STEPS = 10;
 const MAX_CHECKLIST_STEP_LENGTH = 240;
 const MAX_CHECKLIST_LENGTH = 4_096;
 const MAX_TARGET_URL_LENGTH = 2_048;
+const MAX_TITLE_LENGTH = 80;
+const EXAMPLE_URL = "https://your-site.com";
+const LISTED_FOR = 48 * 3_600_000;
 
 function canonicalHttpsUrl(value: string) {
   const input = value.trim();
@@ -46,6 +50,14 @@ const OS_OPTIONS: { value: OsChoice; label: string }[] = [
   { value: "any", label: "Any phone" },
   { value: "android", label: "Android" },
   { value: "ios", label: "iPhone" },
+];
+const VISIBILITY_OPTIONS: { value: Visibility; label: string }[] = [
+  { value: "public", label: "Listed" },
+  { value: "link_only", label: "Link only" },
+];
+const PAYOUT_OPTIONS: { value: PayoutMode; label: string }[] = [
+  { value: "manual", label: "I review first" },
+  { value: "auto", label: "Pay automatically" },
 ];
 
 export function NewTaskScreen() {
@@ -85,6 +97,8 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
   const leftThisWeekUnits = Math.max(0, rewardToUnits(policy.weeklyCapUsdt) - rewardToUnits(policy.spentThisWeekUsdt));
   const leftThisWeek = unitsToUsdt(leftThisWeekUnits);
   const filled = steps.map((step) => step.trim()).filter(Boolean);
+  // Name is optional: the first step says what the check is about well enough.
+  const name = title.trim() || (filled[0] ?? "").slice(0, MAX_TITLE_LENGTH);
   const meta: Omit<TaskMeta, "taskId"> = { kind, estMinutes: Number(minutes) as EstMinutes, requirements };
   const blocked = policy.paused ? "paused" : balance === undefined ? "loading"
     : rewardToUnits(balance.availableUsdt) < rewardUnits ? "balance" : rewardUnits > leftThisWeekUnits ? "week" : null;
@@ -103,16 +117,15 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
   function validateInput() {
     const targetUrl = canonicalHttpsUrl(url);
     if (!targetUrl) return { error: "Enter a valid HTTPS URL." } as const;
-    const trimmedTitle = title.trim();
     const checklistPrompt = filled.join("\n").trim();
-    if (!trimmedTitle || !checklistPrompt) return { error: "Enter a title and checklist." } as const;
+    if (!checklistPrompt) return { error: "Add at least one step." } as const;
     if (checklistPrompt.length > MAX_CHECKLIST_LENGTH || targetUrl.length > MAX_TARGET_URL_LENGTH) {
       return { error: "Use at most 4,096 characters for the checklist and 2,048 for the target URL." } as const;
     }
     if (filled.length > MAX_CHECKLIST_STEPS || filled.some((step) => step.length > MAX_CHECKLIST_STEP_LENGTH)) {
       return { error: "Use at most 10 steps of 240 characters each." } as const;
     }
-    return { error: null, title: trimmedTitle, checklistPrompt, targetUrl } as const;
+    return { error: null, title: name, checklistPrompt, targetUrl } as const;
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -162,25 +175,15 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
                 placeholder="https://your-site.com/checkout" value={url}
                 onChange={(event) => setUrl(event.target.value)} />
             </Field>
-            <Field label="Name" htmlFor="task-title">
-              <input id="task-title" className={s.input} required maxLength={80}
-                placeholder={EXAMPLE_TITLE} value={title}
-                onChange={(event) => setTitle(event.target.value)} />
-            </Field>
             <div className={s.field}>
               <span className={s.label} id="steps-label">Steps</span>
               <StepList steps={steps} onChange={setSteps} />
             </div>
-            <div className={css.row}>
-              <div className={s.field}>
-                <span className={s.label}>Kind</span>
-                <Segmented label="Kind" value={kind} options={KINDS} onChange={setKind} />
-              </div>
-              <div className={s.field}>
-                <span className={s.label}>Time needed</span>
-                <Segmented label="Time needed" value={minutes} options={MINUTES} onChange={setMinutes} />
-              </div>
-            </div>
+            <Field label="Name" htmlFor="task-title" hint="Optional. Testers see it as the title; without it they see step 1.">
+              <input id="task-title" className={s.input} maxLength={MAX_TITLE_LENGTH}
+                placeholder={filled[0] ?? EXAMPLE_TITLE} value={title}
+                onChange={(event) => setTitle(event.target.value)} />
+            </Field>
           </Section>
 
           <Section title="Who records it">
@@ -203,20 +206,6 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
                 <MatchingLine count={matching} country={market.country} os={os} methods={methods} visibility={visibility} />
               ) : null}
             </div>
-            <div className={css.row}>
-              <div className={s.field}>
-                <span className={s.label}>Phone</span>
-                <Segmented label="Phone" value={os} options={OS_OPTIONS} onChange={setOs} />
-              </div>
-              <div className={s.field}>
-                <span className={s.label} id="methods-label">Must pay with</span>
-                <div className={css.chips} role="group" aria-labelledby="methods-label">
-                  {PAYMENT_METHODS[market.code].map((method) => (
-                    <Chip key={method} selected={methods.includes(method)} onClick={() => toggleMethod(method)}>{method}</Chip>
-                  ))}
-                </div>
-              </div>
-            </div>
             <div className={s.field}>
               <span className={s.label} id="reward-label">Reward</span>
               <div className={css.rewards} role="radiogroup" aria-labelledby="reward-label">
@@ -231,23 +220,63 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
             </div>
           </Section>
 
-          <Section title="Rules">
-            <div className={css.pair} role="radiogroup" aria-label="Who can take it">
-              <Option on={visibility === "public"} onClick={() => setVisibility("public")}
-                title={`Any tester in ${market.country}`} text="Listed for 48 hours." />
-              <Option on={visibility === "link_only"} onClick={() => setVisibility("link_only")}
-                title="Only people with the link" text="Not listed." />
+          {/* Everything here has a sensible default, so it stays one line until the client wants to change it. */}
+          <details className={css.more}>
+            <summary className={css.moreSummary}>
+              <span className={css.moreTitle}>Settings</span>
+              <span className={css.moreText}>
+                {[
+                  KIND_LABEL[kind], `${minutes} min`, os === "any" ? "Any phone" : osLabel(os),
+                  methods.length ? methods.join(", ") : "Any way to pay",
+                  visibility === "public" ? "Listed 48 h" : "Link only",
+                  payoutMode === "manual" ? "You approve the payment" : "Paid automatically",
+                ].join(" · ")}
+              </span>
+              <IconDown size={16} className={css.moreIcon} aria-hidden />
+            </summary>
+            <div className={css.moreBody}>
+              <div className={css.row}>
+                <Setting label="Kind">
+                  <Segmented label="Kind" value={kind} options={KINDS} onChange={setKind} />
+                </Setting>
+                <Setting label="Time needed">
+                  <Segmented label="Time needed" value={minutes} options={MINUTES} onChange={setMinutes} />
+                </Setting>
+              </div>
+              <div className={css.row}>
+                <Setting label="Phone">
+                  <Segmented label="Phone" value={os} options={OS_OPTIONS} onChange={setOs} />
+                </Setting>
+                <Setting label="Must pay with" id="methods-label">
+                  <div className={css.chips} role="group" aria-labelledby="methods-label">
+                    <Chip selected={methods.length === 0} onClick={() => setMethods([])}>Any</Chip>
+                    {PAYMENT_METHODS[market.code].map((method) => (
+                      <Chip key={method} selected={methods.includes(method)} onClick={() => toggleMethod(method)}>{method}</Chip>
+                    ))}
+                  </div>
+                </Setting>
+              </div>
+              <div className={css.row}>
+                <Setting label="Who can take it"
+                  hint={visibility === "public" ? `Any tester in ${market.country}, for 48 hours.` : "Not listed. You send the link."}>
+                  <Segmented label="Who can take it" value={visibility} options={VISIBILITY_OPTIONS} onChange={setVisibility} />
+                </Setting>
+                <Setting label="When the video arrives"
+                  hint={payoutMode === "manual" ? "You approve each payment." : "Paid when the video passes."}>
+                  <Segmented label="When the video arrives" value={payoutMode} options={PAYOUT_OPTIONS} onChange={setPayoutMode} />
+                </Setting>
+              </div>
             </div>
-            <div className={css.pair} role="radiogroup" aria-label="When the video arrives">
-              <Option on={payoutMode === "manual"} onClick={() => setPayoutMode("manual")}
-                title="I review first" text="You approve each payment." />
-              <Option on={payoutMode === "auto"} onClick={() => setPayoutMode("auto")}
-                title="Pay automatically" text="Paid when the video passes." />
-            </div>
-          </Section>
+          </details>
         </div>
 
         <aside className={css.aside}>
+          <TesterPreview country={market.country} rate={rates[corridor]} meta={meta} task={{
+            corridor, rewardUsdt: reward,
+            title: name || EXAMPLE_TITLE,
+            targetUrl: canonicalHttpsUrl(url) ?? EXAMPLE_URL,
+            checklistPrompt: (filled.length ? filled : STEP_EXAMPLES).join("\n"),
+          }} />
           {action.error ? <div className={s.formError} role="alert">{action.error}</div> : null}
           {blocked && blocked !== "loading" ? (
             <p className={css.blocked} role="status">
@@ -319,7 +348,7 @@ function FormSkeleton() {
   );
 }
 
-/** One input per step: Enter adds the next one, Backspace on an empty step removes it, a pasted list splits into steps. */
+/** One block, a row per step: Enter adds the next one, Backspace on an empty step removes it, a pasted list splits into steps. */
 function StepList({ steps, onChange }: { steps: string[]; onChange(steps: string[]): void }) {
   const refs = useRef<(HTMLInputElement | null)[]>([]);
 
@@ -361,7 +390,7 @@ function StepList({ steps, onChange }: { steps: string[]; onChange(steps: string
     <div className={css.steps}>
       <ol className={css.stepList} aria-labelledby="steps-label">
         {steps.map((step, index) => (
-          <li key={index} className={css.step}>
+          <li key={index} className={cx(css.step, step !== "" && css.stepFilled)}>
             <span className={css.stepNumber} aria-hidden>{index + 1}</span>
             <input ref={(node) => { refs.current[index] = node; }} className={css.stepInput}
               aria-label={`Step ${index + 1}`} value={step} required={index === 0} maxLength={MAX_CHECKLIST_STEP_LENGTH}
@@ -369,31 +398,58 @@ function StepList({ steps, onChange }: { steps: string[]; onChange(steps: string
               onChange={(event) => update(index, event.target.value)}
               onKeyDown={(event) => onKeyDown(event, index)}
               onPaste={(event) => onPaste(event, index)} />
-            {steps.length > 1 ? (
+            {/* Only filled rows get ×: an empty example row is skipped on publish, and Backspace clears it. */}
+            {step !== "" && steps.length > 1 ? (
               <button type="button" className={css.stepRemove} aria-label={`Remove step ${index + 1}`}
                 onClick={() => onChange(steps.filter((_, i) => i !== index))}>×</button>
             ) : null}
           </li>
         ))}
       </ol>
-      <button type="button" className={css.addStep} disabled={steps.length >= MAX_CHECKLIST_STEPS}
-        onClick={() => {
-          if (steps.length >= MAX_CHECKLIST_STEPS) return;
-          onChange([...steps, ""]);
-          focus(steps.length);
-        }}>
-        <span aria-hidden>+</span>Add step
-      </button>
+      {steps.length < MAX_CHECKLIST_STEPS ? (
+        <button type="button" className={css.addStep}
+          onClick={() => {
+            onChange([...steps, ""]);
+            focus(steps.length);
+          }}>
+          <span aria-hidden>+</span>Add step
+        </button>
+      ) : null}
     </div>
   );
 }
 
-function Option({ on, title, text, onClick }: { on: boolean; title: ReactNode; text: string; onClick(): void }) {
+function Setting({ label, id, hint, children }: { label: string; id?: string; hint?: string; children: ReactNode }) {
   return (
-    <button type="button" role="radio" aria-checked={on} className={cx(css.tile, css.option, on && css.on)} onClick={onClick}>
-      <span className={css.radio} aria-hidden />
-      <span className={css.tileTitle}>{title}</span>
-      <span className={css.tileText}>{text}</span>
-    </button>
+    <div className={s.field}>
+      <span className={s.label} id={id}>{label}</span>
+      {children}
+      {hint ? <span className={css.settingHint}>{hint}</span> : null}
+    </div>
+  );
+}
+
+/**
+ * The card testers will get, drawn live from the form inside a phone: the reward in their money, the name, the steps.
+ * Decorative for screen readers: everything on it is already in the fields.
+ */
+function TesterPreview({ country, rate, meta, task }: {
+  country: string;
+  rate: number;
+  meta: Omit<TaskMeta, "taskId">;
+  task: { corridor: CorridorSymbol; rewardUsdt: number; title: string; targetUrl: string; checklistPrompt: string };
+}) {
+  // Far from expiry, so the card shows no countdown; fixed so the preview doesn't re-render on a clock.
+  const [now] = useState(() => Date.now());
+  return (
+    <figure className={css.preview} aria-hidden>
+      <div className={css.phone}>
+        <div className={css.screen}>
+          <p className={css.screenTitle}>Tasks in {country}</p>
+          <TaskCard task={{ _id: "preview", expiresAt: now + LISTED_FOR, ...task }} rate={rate} now={now}
+            meta={{ taskId: "preview", ...meta }} />
+        </div>
+      </div>
+    </figure>
   );
 }

@@ -140,7 +140,7 @@ function LinkPage({ linkSecret }: { linkSecret: string }) {
     <>
       {backend.mode === "preview" ? (
         <div className={css.previewBar}>
-          <span>Preview<span className={css.wideOnly}>: this task lives in this browser’s sample workspace</span></span>
+          <span>Demo<span className={css.wideOnly}>: this task lives in this browser’s sample workspace</span></span>
           <Link href="/app">Back to workspace</Link>
         </div>
       ) : null}

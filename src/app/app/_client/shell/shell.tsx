@@ -247,7 +247,7 @@ function AccountMenu({ me, role, onExitPreview }: { me: Me; role: Role; onExitPr
           <div className={css.menuSep} />
           <button type="button" role="menuitem" className={cx(css.menuItem, css.menuItemDanger)} disabled={signOut.pending}
             onClick={() => onExitPreview ? onExitPreview() : void signOut.run(() => backend.signOut())}>
-            <IconSignOut size={16} />{onExitPreview ? "Exit preview" : "Sign out"}
+            <IconSignOut size={16} />{onExitPreview ? "Exit demo" : "Sign out"}
           </button>
           {error || signOut.error ? <div className={css.menuError} role="alert">{error ?? signOut.error}</div> : null}
         </div>
@@ -302,6 +302,8 @@ function Workspace({ children, onExitPreview }: { children: ReactNode; onExitPre
             <BrandMark size={18} />
             <span>CorridorQA</span>
           </Link>
+          {/* Phones get a plain note by the logo: Exit lives in the account menu, so nothing here can wipe the demo. */}
+          {onExitPreview ? <span className={css.previewLabel} title={previewHint}>Demo</span> : null}
           <nav className={css.nav} aria-label="Workspace">
             {nav.map((item) => (
               <Link key={item.href} href={item.href}
@@ -317,10 +319,8 @@ function Workspace({ children, onExitPreview }: { children: ReactNode; onExitPre
               <>
                 <button type="button" className={`${css.previewChip} ${css.previewButton}`} onClick={onExitPreview}
                   title={previewHint}>
-                  Preview<span className={css.previewExit}><span aria-hidden>·</span><u>Exit</u></span>
+                  Demo<span className={css.previewExit}><span aria-hidden>·</span><u>Exit</u></span>
                 </button>
-                {/* Phones get a plain label: Exit lives in the account menu, so nothing here can wipe the demo. */}
-                <span className={`${css.previewChip} ${css.previewLabel}`} title={previewHint}>Preview</span>
               </>
             ) : null}
             {role === "client" && pathname !== "/app/new" ? (

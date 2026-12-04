@@ -72,7 +72,8 @@ export function TaskCard({ task, rate, now, meta, match, href }: {
   now: number;
   meta?: TaskMeta;
   match?: TaskMatch;
-  href: string;
+  /** No link: the client's New check shows the card as a live preview. */
+  href?: string;
 }) {
   const requirements = meta ? [
     ...(meta.requirements.os ? [osLabel(meta.requirements.os)] : []),
@@ -80,8 +81,8 @@ export function TaskCard({ task, rate, now, meta, match, href }: {
   ] : [];
   const steps = (task.checklistPrompt ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
 
-  return (
-    <Link href={href} className={css.card}>
+  const body = (
+    <>
       <span className={css.top}>
         <Pay task={task} rate={rate} />
         {task.expiresAt - now < SOON ? <span className={cx(css.end, css.soon)}>{endsIn(task.expiresAt, now)}</span> : null}
@@ -101,8 +102,9 @@ export function TaskCard({ task, rate, now, meta, match, href }: {
           </span>
         ))}
       </span>
-    </Link>
+    </>
   );
+  return href ? <Link href={href} className={css.card}>{body}</Link> : <div className={css.card}>{body}</div>;
 }
 
 /** A task the tester can't take yet: the same row dimmed, the one reason at full ink where time left would be. Not a link. */

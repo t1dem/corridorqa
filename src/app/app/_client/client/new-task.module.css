@@ -1,4 +1,4 @@
-/* New check: one column of fields in three titled sections, and Publish that stays in reach. */
+/* New check: what to check and who records it, settings folded to one line, and the tester's card beside Publish. */
 
 .title {
   display: block;
@@ -64,23 +64,37 @@
   color: var(--attention);
 }
 
+#task-title::placeholder {
+  opacity: 0.75;
+}
+
 .layout :global(input) {
   min-height: 42px;
   padding: 0 12px;
   font-size: 15px;
 }
 
-/* Steps: numbered rows that read like the checklist the tester gets. */
+/* Steps: one field, a row per step, numbered like the checklist the tester gets. */
 .steps {
-  display: grid;
-  justify-items: start;
-  gap: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease);
+}
+
+@media (hover: hover) {
+  .steps:hover {
+    border-color: var(--ink-3);
+  }
+}
+
+.steps:focus-within {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--hover);
 }
 
 .stepList {
   display: grid;
-  width: 100%;
-  gap: 6px;
   list-style: none;
 }
 
@@ -88,6 +102,7 @@
   position: relative;
   display: flex;
   align-items: center;
+  border-bottom: 1px solid var(--line);
 }
 
 .stepNumber {
@@ -104,28 +119,23 @@
 
 .layout .stepInput {
   width: 100%;
-  padding: 0 40px 0 38px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
+  padding: 0 12px 0 38px;
+  border: 0;
+  background: none;
   color: var(--ink);
+}
 
+.layout .stepFilled .stepInput {
+  padding-right: 40px;
 }
 
 .stepInput::placeholder {
   color: var(--ink-3);
-}
-
-@media (hover: hover) {
-  .stepInput:hover {
-    border-color: var(--ink-3);
-  }
+  opacity: 0.75;
 }
 
 .stepInput:focus {
-  border-color: var(--ink);
   outline: none;
-  box-shadow: 0 0 0 3px var(--hover);
 }
 
 .stepRemove {
@@ -152,25 +162,26 @@
   .step:hover .stepRemove {
     opacity: 1;
   }
-}
 
-@media (hover: hover) {
   .stepRemove:hover {
     color: var(--ink);
   }
 }
 
+/* The last row of the same block, so adding a step reads as continuing the list. */
 .addStep {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 32px;
+  gap: 10px;
+  width: 100%;
+  min-height: 42px;
   padding: 0;
   border: 0;
   background: none;
-  color: var(--ink-2);
+  color: var(--ink-3);
   font-size: 14px;
   font-weight: 500;
+  text-align: left;
   transition: color 0.15s var(--ease);
 }
 
@@ -257,35 +268,117 @@
   font-weight: 400;
 }
 
-.pair {
+/* Settings: defaults in one line; open to change them. */
+.more {
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.moreSummary {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 16px;
+  padding: 16px 0;
+  list-style: none;
+  cursor: pointer;
 }
 
-.option {
+.moreSummary::-webkit-details-marker {
+  display: none;
+}
+
+.moreTitle {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.moreText {
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.moreIcon {
+  align-self: center;
+  color: var(--ink-3);
+  transition: transform 0.25s var(--ease), color 0.15s var(--ease);
+}
+
+@media (hover: hover) {
+  .moreSummary:hover .moreIcon {
+    color: var(--ink);
+  }
+}
+
+.more[open] .moreIcon {
+  transform: rotate(180deg);
+}
+
+.more[open] .moreText {
+  visibility: hidden;
+}
+
+.moreBody {
+  display: grid;
+  gap: 24px;
+  padding: 4px 0 24px;
+}
+
+.settingHint {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+/* The tester's card in a phone, cut off below the card so it reads as their screen, not a second form. */
+.preview {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+}
+
+.phone {
+  width: 100%;
+  height: 420px;
+  padding: 10px 10px 0;
+  border-radius: 48px 48px 0 0;
+  background: #050506;
+  box-shadow: 0 0 0 1.5px #3b3b41, 0 0 0 4px #17171a;
+  -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent);
+  mask-image: linear-gradient(to bottom, #000 70%, transparent);
+}
+
+.screen {
   position: relative;
-  padding: 14px 44px 14px 16px;
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  height: 100%;
+  padding: 58px 12px 0;
+  border-radius: 38px 38px 0 0;
+  background: var(--bg);
+  overflow: hidden;
 }
 
-.option .tileText {
-  white-space: normal;
-}
-
-.radio {
+/* Dynamic Island. */
+.screen::before {
+  content: "";
   position: absolute;
-  top: 15px;
-  right: 14px;
-  width: 18px;
-  height: 18px;
-  border: 0;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1.5px var(--line-strong);
-  transition: box-shadow 0.15s var(--ease);
+  top: 11px;
+  left: 50%;
+  width: 92px;
+  height: 27px;
+  border-radius: 14px;
+  background: #050506;
+  transform: translateX(-50%);
 }
 
-.on .radio {
-  box-shadow: inset 0 0 0 5.5px var(--ink);
+.screenTitle {
+  padding: 0 6px;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
 }
 
 .aside {
@@ -321,6 +414,11 @@
   .aside {
     position: static;
   }
+
+  /* One column: the phone would sit below the whole form, far from the fields it mirrors. */
+  .preview {
+    display: none;
+  }
 }
 
 @media (max-width: 760px) {
@@ -332,9 +430,16 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .pair,
   .row {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .moreSummary {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .moreText {
+    grid-row: 2;
   }
 
   .reward {
@@ -348,7 +453,7 @@
     font-size: 16px;
   }
 
-  .layout .stepInput {
+  .layout .stepFilled .stepInput {
     padding-right: 44px;
   }
 
@@ -361,6 +466,10 @@
 
   .addStep {
     min-height: 44px;
+  }
+
+  .settingHint {
+    font-size: 14px;
   }
 
   /* Publish rides the bottom edge, so it is in reach from any field. */
@@ -395,5 +504,20 @@
      While a field has focus Publish drops back to the end of the form. */
   .layout:has(:is(input, textarea, select):focus) .aside {
     position: static;
+  }
+}
+
+@media (max-width: 360px) {
+  /* Three tiles a row cut city names and wrap the local amounts at 320 px. */
+  .countries {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .reward {
+    padding: 12px 10px;
+  }
+
+  .rewardLocal {
+    white-space: nowrap;
   }
 }

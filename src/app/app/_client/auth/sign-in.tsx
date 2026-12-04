@@ -98,12 +98,6 @@ export function SignIn({ onPreview }: { onPreview(): void }) {
             <p className={s.lede}>
               Real people in Brazil, Nigeria, Indonesia, Colombia and Argentina test your site on their phones.
             </p>
-            {/* Up here so a first-time visitor sees it without scrolling past the whole form on a phone. */}
-            {ready ? (
-              <p className={css.demoLine}>
-                <button type="button" className={s.textLink} onClick={onPreview}>Try the demo, no account</button>
-              </p>
-            ) : null}
           </div>
 
           {!ready ? <ConnectionStatus onPreview={onPreview} /> : null}
@@ -201,7 +195,7 @@ function ConnectionStatus({ onPreview }: { onPreview(): void }) {
         ))}
       </ul>
       <button type="button" className={cx(s.btn, s.btnPrimary, s.btnBlock)} onClick={onPreview}>
-        Open preview workspace
+        Open demo workspace
       </button>
       {signedIn ? (
         <button type="button" className={s.textLink} onClick={() => void auth.signOut()}>Sign out</button>
@@ -210,6 +204,7 @@ function ConnectionStatus({ onPreview }: { onPreview(): void }) {
   );
 }
 
+/** One real recording, large and running off the bottom edge, under the one sentence that explains it. */
 function ProofAside() {
   const video = useRef<HTMLVideoElement>(null);
 
@@ -223,16 +218,8 @@ function ProofAside() {
 
   return (
     <aside className={css.authAside} aria-label="Example of a tester's recording">
-      <div className={css.authVideo}>
-        <video ref={video} src="/preview/feira-boa-checkout.mp4"
-          poster="/preview/feira-boa-checkout.jpg" muted loop playsInline preload="none" />
-      </div>
-      <div className={css.authCaption}>
-        <strong>Every task comes back as a screen recording</strong>
-        <span className={s.muted}>
-          The agent checks the one-time code, the network and the country before you pay.
-        </span>
-      </div>
+      <video ref={video} className={css.proofVideo} src="/preview/feira-boa-pix.mp4" poster="/preview/feira-boa-pix-poster.jpg"
+        muted loop playsInline preload="none" />
     </aside>
   );
 }

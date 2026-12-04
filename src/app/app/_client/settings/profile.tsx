@@ -476,7 +476,7 @@ function SignInRow({ me }: { me: Me }) {
       <button type="button" className={buttonClass("danger", "small")} disabled={action.pending}
         onClick={() => void action.run(() => backend.signOut())}>
         <IconSignOut size={15} />
-        {preview ? "Exit preview" : action.pending ? "Signing out…" : "Sign out"}
+        {preview ? "Exit demo" : action.pending ? "Signing out…" : "Sign out"}
       </button>
     </SettingRow>
   );
