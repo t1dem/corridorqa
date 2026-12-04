@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { BrandMark, IconContrast, IconGear, IconMonitor, IconMoon, IconPlus, IconSignOut, IconSun, IconSwap, IconWallet } from "@/components/icons";
 import { useAuth } from "@/components/providers/AppProviders";
 import { usePreviewMode } from "@/components/providers/PreviewProvider";
+import { readSignedInHint } from "@/components/providers/signed-in-hint";
 import { useBackend, type Me } from "../data/backend-core";
 import { errorMessage } from "../data/format";
 import { NetworkProvider, PendingProvider } from "../data/pending";
@@ -24,6 +25,8 @@ import { validTaskLinkReturn } from "./return-path";
 import css from "./shell.module.css";
 
 type Role = Me["activeRole"];
+
+const useClientLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 function SignInReturn({ active }: { active: boolean }) {
   const router = useRouter();
@@ -47,6 +50,9 @@ export function ClientShell({ children }: { children: ReactNode }) {
   const { Provider: PreviewBackendProvider, error: previewError } = usePreviewBackendProvider(preview === true);
   const needsLiveWorkspace = preview === false && auth.firebaseUser !== null && auth.isConvexConfigured;
   const liveProviders = useLiveProviders(needsLiveWorkspace);
+  // Read before paint, like the preview flag, so a signed-out visitor goes straight to sign-in.
+  const [wasSignedIn, setWasSignedIn] = useState<boolean | null>(null);
+  useClientLayoutEffect(() => setWasSignedIn(readSignedInHint()), []);
 
   // The layout script already set the theme on a full load; this covers client-side arrival from the landing.
   useEffect(() => {
@@ -64,8 +70,11 @@ export function ClientShell({ children }: { children: ReactNode }) {
   }, [leavePreview, router]);
 
   let content: ReactNode;
-  if (preview === null || (!preview && auth.loading)) {
-    content = <PendingProvider><Workspace>{children}</Workspace></PendingProvider>;
+  if (preview === false && auth.loading && wasSignedIn === false && !auth.firebaseUser) {
+    content = <SignIn onPreview={enterPreview} />;
+  } else if (preview === null || (!preview && auth.loading)) {
+    // Hidden by the layout script until hydration if this browser wasn't signed in (html[data-signed-out]).
+    content = <div className={css.authPending}><PendingProvider><Workspace>{children}</Workspace></PendingProvider></div>;
   } else if (previewError) {
     content = <WorkspaceErrorState error={previewError} retry={retryPreviewLoad} exitPreview={exitPreview} />;
   } else if (preview) {

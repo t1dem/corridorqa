@@ -555,3 +555,12 @@
 button.avatarButton:active .avatar {
   background: var(--line-strong);
 }
+
+/* The workspace skeleton while auth is unknown. A visitor who wasn't signed in gets sign-in instead, so it stays blank. */
+.authPending {
+  display: contents;
+}
+
+:global(html[data-signed-out]) .authPending {
+  visibility: hidden;
+}
