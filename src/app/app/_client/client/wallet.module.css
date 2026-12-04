@@ -84,9 +84,21 @@
   font-weight: 400;
 }
 
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 48px;
+}
+
 .add {
   min-width: 140px;
-  margin-bottom: 48px;
+}
+
+.pending {
+  max-width: 720px;
+  margin-bottom: 20px;
+  color: var(--ink-2);
 }
 
 /* ---------- Add funds ---------- */
@@ -294,6 +306,11 @@
   color: var(--ink-2);
 }
 
+.amountVoid {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+
 /* ---------- Limits ---------- */
 
 .limits {
@@ -453,9 +470,12 @@
     font-size: 15px;
   }
 
-  .add {
-    width: 100%;
+  .actions {
     margin-bottom: 36px;
+  }
+
+  .add {
+    flex: 1 1 140px;
   }
 
   .funds {

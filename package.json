@@ -16,6 +16,7 @@
     "session:grant": "tsx --env-file=.env.local scripts/session-grant.ts",
     "session:revoke": "tsx --env-file=.env.local scripts/session-revoke.ts",
     "settle": "tsx --env-file=.env.local scripts/settle-mission.ts",
+    "float:sweep": "tsx --env-file=.env.local scripts/float-sweep.ts",
     "x402:check": "tsx --env-file=.env.local scripts/x402-check.ts",
     "redteam": "tsx scripts/redteam-demo.ts",
     "dev:vinext": "vite dev --port 3001",

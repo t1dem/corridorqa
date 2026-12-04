@@ -1,14 +1,27 @@
 import { ConvexError, v } from "convex/values";
+import { formatUnits } from "viem";
+import { USDT_DECIMALS } from "../src/lib/celo-config";
 import { unitsToUsdt } from "../src/lib/ledger-money";
-import { internalMutation, internalQuery, query } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import { internalMutation, internalQuery, mutation, query, type QueryCtx } from "./_generated/server";
 import { requireUser } from "./lib/auth";
 import {
   ensureDepositCursor, findDepositCursor, findVerifiedWallet, recordDepositTransfers, requireTreasury, treasuryAddress,
 } from "./lib/deposits";
 import { applyEntry, EMPTY_BALANCE, findBalance, recordEntry, validBalance } from "./lib/ledger";
+import { scheduleOperatorAlert, scheduleTelegram } from "./lib/telegram";
 
 const HISTORY_LIMIT = 50;
 const CHECK_INTERVAL_MS = 60_000;
+// $1: below this a manual on-chain send costs more attention than it returns.
+export const MIN_WITHDRAW_UNITS = 1_000_000n;
+
+function findOpenWithdrawal(ctx: QueryCtx, ownerId: Id<"users">) {
+  return ctx.db.query("withdrawals").withIndex("by_owner", (q) => q.eq("ownerId", ownerId))
+    .filter((q) => q.eq(q.field("status"), "requested")).first();
+}
+
+const usdt = (units: bigint) => formatUnits(units, USDT_DECIMALS);
 
 export const balance = query({
   args: {},
@@ -16,12 +29,14 @@ export const balance = query({
     const user = await requireUser(ctx);
     const [row, wallet] = await Promise.all([findBalance(ctx, user._id), findVerifiedWallet(ctx, user._id)]);
     const { availableUnits, reservedUnits, spentUnits } = row ?? EMPTY_BALANCE;
+    const open = await findOpenWithdrawal(ctx, user._id);
     return {
       availableUsdt: unitsToUsdt(availableUnits),
       reservedUsdt: unitsToUsdt(reservedUnits),
       spentUsdt: unitsToUsdt(spentUnits),
       linkedWalletAddress: wallet?.address ?? null,
       treasuryAddress: treasuryAddress(),
+      pendingWithdrawal: open ? { amountUsdt: unitsToUsdt(open.amountUnits), toAddress: open.toAddress } : null,
     };
   },
 });
@@ -30,14 +45,18 @@ export const history = query({
   args: {},
   handler: async (ctx) => {
     const user = await requireUser(ctx);
-    const kinds = { deposit: "deposit", spend: "payout", release: "return" } as const;
-    const groups = await Promise.all((["deposit", "spend", "release"] as const).map(async (kind) => {
+    const kinds = { deposit: "deposit", spend: "payout", release: "return", withdraw: "withdrawal" } as const;
+    const groups = await Promise.all((["deposit", "spend", "release", "withdraw"] as const).map(async (kind) => {
       const entries = await ctx.db.query("ledgerEntries").withIndex("by_owner_kind", (q) =>
         q.eq("ownerId", user._id).eq("kind", kind),
       ).order("desc").take(HISTORY_LIMIT);
-      return entries.map(({ _id, _creationTime, amountUnits, taskId, taskTitle, txHash, recordedAt }) => ({
-        id: _id as string, kind: kinds[kind], amountUsdt: unitsToUsdt(amountUnits), taskId, taskTitle, txHash, recordedAt,
-        creationTime: _creationTime,
+      return Promise.all(entries.map(async ({ _id, _creationTime, amountUnits, taskId, taskTitle, txHash, withdrawalId, recordedAt }) => {
+        const withdrawal = withdrawalId ? await ctx.db.get("withdrawals", withdrawalId) : null;
+        return {
+          id: _id as string, kind: kinds[kind], amountUsdt: unitsToUsdt(amountUnits), taskId, taskTitle,
+          txHash: withdrawal?.txHash ?? txHash, recordedAt, creationTime: _creationTime,
+          ...(withdrawal ? { withdrawalStatus: withdrawal.status } : {}),
+        };
       }));
     }));
     return groups.flat().sort((a, b) => b.creationTime - a.creationTime).slice(0, HISTORY_LIMIT)
@@ -64,6 +83,7 @@ export const checkConsistency = internalQuery({
       computed = applyEntry(computed, entry);
       validSequence &&= validBalance(computed);
       if (entry.kind === "deposit" || entry.kind === "adjustment") netFundingUnits += entry.amountUnits;
+      if (entry.kind === "withdraw") netFundingUnits -= entry.amountUnits;
     }
     const { availableUnits, reservedUnits, spentUnits } = computed;
     const consistent = validSequence && validBalance(computed) &&
@@ -127,5 +147,71 @@ export const recordDepositBatch = internalMutation({
     if (advanceToBlock === undefined || cursor.nextBlock !== fromBlock) return cursor.nextBlock - 1n;
     await ctx.db.patch("depositCursors", cursor._id, { nextBlock: advanceToBlock + 1n });
     return advanceToBlock;
+  },
+});
+
+/** Takes the whole available balance off the books at once, so it can't fund a task while the operator sends it. */
+export const requestWithdrawal = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const user = await requireUser(ctx);
+    const [wallet, row, open] = await Promise.all([
+      findVerifiedWallet(ctx, user._id), findBalance(ctx, user._id), findOpenWithdrawal(ctx, user._id),
+    ]);
+    if (!wallet) throw new ConvexError("Link a wallet before withdrawing.");
+    if (open) throw new ConvexError("Your last withdrawal is still being sent.");
+    const amountUnits = row?.availableUnits ?? 0n;
+    if (amountUnits < MIN_WITHDRAW_UNITS) throw new ConvexError("You can withdraw from $1 of available balance.");
+    const withdrawalId = await ctx.db.insert("withdrawals", {
+      ownerId: user._id, amountUnits, toAddress: wallet.address, status: "requested", requestedAt: Date.now(),
+    });
+    await recordEntry(ctx, user._id, { kind: "withdraw", amountUnits, withdrawalId }, Promise.resolve(row));
+    await scheduleOperatorAlert(ctx, `Withdrawal ${withdrawalId}: send ${usdt(amountUnits)} USDT to ${wallet.address}.`);
+  },
+});
+
+export const pendingWithdrawals = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const open = await ctx.db.query("withdrawals").withIndex("by_status", (q) => q.eq("status", "requested")).collect();
+    return open.map(({ _id, ownerId, amountUnits, toAddress, requestedAt }) => ({
+      withdrawalId: _id, ownerId, amountUsdt: usdt(amountUnits), amountUnits, toAddress, requestedAt,
+    }));
+  },
+});
+
+export const getWithdrawal = internalQuery({
+  args: { withdrawalId: v.id("withdrawals") },
+  handler: (ctx, { withdrawalId }) => ctx.db.get("withdrawals", withdrawalId),
+});
+
+// Called by celoDeposits.confirmWithdrawal after it has found the matching transfer on Celo.
+export const markWithdrawalPaid = internalMutation({
+  args: { withdrawalId: v.id("withdrawals"), txHash: v.string() },
+  handler: async (ctx, { withdrawalId, txHash }) => {
+    const withdrawal = await ctx.db.get("withdrawals", withdrawalId);
+    if (!withdrawal || withdrawal.status !== "requested") throw new ConvexError("This withdrawal is not waiting to be sent.");
+    const used = await ctx.db.query("withdrawals").withIndex("by_tx", (q) => q.eq("txHash", txHash)).first();
+    if (used) throw new ConvexError("This transaction already settled another withdrawal.");
+    await ctx.db.patch("withdrawals", withdrawalId, { status: "paid", txHash, settledAt: Date.now() });
+    await scheduleTelegram(ctx, {
+      userId: withdrawal.ownerId, role: "client", text: `Withdrawal sent: ${usdt(withdrawal.amountUnits)} USDT.`,
+      path: "/app/wallet", txHash,
+    });
+  },
+});
+
+/** For a request that can't be sent: the amount goes back to the client's available balance. */
+export const cancelWithdrawal = internalMutation({
+  args: { withdrawalId: v.id("withdrawals") },
+  handler: async (ctx, { withdrawalId }) => {
+    const withdrawal = await ctx.db.get("withdrawals", withdrawalId);
+    if (!withdrawal || withdrawal.status !== "requested") throw new ConvexError("This withdrawal is not waiting to be sent.");
+    await ctx.db.patch("withdrawals", withdrawalId, { status: "cancelled", settledAt: Date.now() });
+    await recordEntry(ctx, withdrawal.ownerId, { kind: "adjustment", amountUnits: withdrawal.amountUnits, withdrawalId });
+    await scheduleTelegram(ctx, {
+      userId: withdrawal.ownerId, role: "client",
+      text: `Withdrawal cancelled: ${usdt(withdrawal.amountUnits)} USDT is back in your balance.`, path: "/app/wallet",
+    });
   },
 });

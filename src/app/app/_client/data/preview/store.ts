@@ -215,6 +215,7 @@ export function previewBalance(state: PreviewWorkspace): ClientBalance {
     spentUsdt: unitsToUsdt(spent),
     linkedWalletAddress: state.ledger.linkedWalletAddress ?? null,
     treasuryAddress: null,
+    pendingWithdrawal: null,
   };
 }
 

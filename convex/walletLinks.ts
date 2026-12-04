@@ -3,10 +3,18 @@ import { walletLinkMessage } from "../src/lib/ledger-money";
 import { internalMutation, internalQuery, mutation, type QueryCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { generateLinkSecret, requireUser, validateEvmAddress } from "./lib/auth";
-import { ensureDepositCursor, findVerifiedWallet, findWalletByAddress, requireTreasury } from "./lib/deposits";
+import {
+  ensureDepositCursor, findVerifiedWallet, findWalletByAddress, payoutWalletAddress, requireTreasury,
+} from "./lib/deposits";
 import { findWalletPolicy } from "./lib/policy";
 
 const CHALLENGE_MS = 5 * 60_000;
+
+function rejectPlatformWallet(address: string) {
+  if (address === requireTreasury() || address === payoutWalletAddress()) {
+    throw new ConvexError("A CorridorQA wallet cannot be linked.");
+  }
+}
 
 function findChallenge(ctx: QueryCtx, ownerId: Id<"users">) {
   return ctx.db.query("walletLinkChallenges").withIndex("by_owner", (q) => q.eq("ownerId", ownerId)).unique();
@@ -21,7 +29,7 @@ async function requireChallenge(ctx: QueryCtx, ownerId: Id<"users">, nonce: stri
 }
 
 async function checkLink(ctx: QueryCtx, ownerId: Id<"users">, address: string) {
-  if (address === requireTreasury()) throw new ConvexError("The treasury wallet cannot be linked.");
+  rejectPlatformWallet(address);
   const [linked, owner] = await Promise.all([
     findVerifiedWallet(ctx, ownerId), findWalletByAddress(ctx, address),
   ]);
@@ -35,7 +43,7 @@ export const requestChallenge = mutation({
   handler: async (ctx, { address: input }) => {
     const user = await requireUser(ctx);
     const address = validateEvmAddress(input).toLowerCase();
-    if (address === requireTreasury()) throw new ConvexError("The treasury wallet cannot be linked.");
+    rejectPlatformWallet(address);
     const linked = await findVerifiedWallet(ctx, user._id);
     if (linked && linked.address !== address) throw new ConvexError("Your account already has a linked wallet.");
     const previous = await findChallenge(ctx, user._id);

@@ -29,7 +29,8 @@ function setEnv(t: TestContext, key: string, value: string | undefined) {
 }
 
 function configure(t: TestContext) {
-  setEnv(t, "ALTANA_WALLET_ADDRESS", treasury);
+  setEnv(t, "CLIENT_DEPOSIT_ADDRESS", treasury);
+  setEnv(t, "ALTANA_WALLET_ADDRESS", "0x7777777777777777777777777777777777777777");
   setEnv(t, "FIREBASE_PROJECT_ID", "ledger-test");
   setEnv(t, "CELO_DEPOSIT_START_BLOCK", undefined);
 }

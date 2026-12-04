@@ -21,7 +21,7 @@ export function WalletScreen() {
   const balance = backend.useBalance();
   const tasks = backend.useTasks();
   const me = backend.useMe();
-  const [adding, setAdding] = useState(false);
+  const [panel, setPanel] = useState<"add" | "withdraw" | null>(null);
   const holding = me && tasks ? tasks.filter((task) => task.ownerId === me._id && holds(task)).length : undefined;
 
   return (
@@ -51,16 +51,61 @@ export function WalletScreen() {
           </div>
         </dl>
       </section>
-      <Button variant={adding ? "secondary" : "primary"} size="large" className={css.add} aria-expanded={adding}
-        onClick={() => setAdding((value) => !value)}>
-        {adding ? "Close" : "Add funds"}
-      </Button>
+      {balance?.pendingWithdrawal ? (
+        <p className={css.pending} role="status">
+          Sending {formatUsd(balance.pendingWithdrawal.amountUsdt)} to <span className={s.mono}>{shortAddress(balance.pendingWithdrawal.toAddress)}</span>.
+          Withdrawals are sent by hand; the transaction shows in the history once it’s on Celo.
+        </p>
+      ) : null}
+      <div className={css.actions}>
+        <Button variant={panel === "add" ? "secondary" : "primary"} size="large" className={css.add} aria-expanded={panel === "add"}
+          onClick={() => setPanel((value) => value === "add" ? null : "add")}>
+          {panel === "add" ? "Close" : "Add funds"}
+        </Button>
+        {balance && canWithdraw(balance) ? (
+          <Button variant="secondary" size="large" className={css.add} aria-expanded={panel === "withdraw"}
+            onClick={() => setPanel((value) => value === "withdraw" ? null : "withdraw")}>
+            {panel === "withdraw" ? "Close" : "Withdraw"}
+          </Button>
+        ) : null}
+      </div>
 
-      {adding && balance ? <AddFunds balance={balance} /> : null}
+      {panel === "add" && balance ? <AddFunds balance={balance} /> : null}
+      {panel === "withdraw" && balance && canWithdraw(balance) ? <Withdraw balance={balance} onDone={() => setPanel(null)} /> : null}
 
       <History />
       {policy ? <Limits policy={policy} /> : null}
     </>
+  );
+}
+
+/** The server takes the whole available balance, from $1, back to the linked wallet, one request at a time. */
+function canWithdraw(balance: ClientBalance) {
+  return balance.linkedWalletAddress !== null && balance.availableUsdt >= 1 && !balance.pendingWithdrawal;
+}
+
+function Withdraw({ balance, onDone }: { balance: ClientBalance; onDone(): void }) {
+  const backend = useBackend();
+  const action = useAction();
+  const amount = formatUsd(balance.availableUsdt);
+  return (
+    <section className={cx(css.funds, css.fundsSigned)} aria-label="Withdraw">
+      <div className={css.fundAction}>
+        <h2 className={css.sendTitle}>Withdraw {amount} to {shortAddress(balance.linkedWalletAddress!)}</h2>
+        <p>
+          Your whole available balance goes back to the wallet you deposit from. Money held for open checks stays.
+          Withdrawals are sent by hand, so it can take a while.
+        </p>
+        <div className={s.formActions}>
+          <Button variant="primary" size="large" disabled={action.pending}
+            onClick={() => void action.run(async () => { await backend.requestWithdrawal(); onDone(); })}>
+            {action.pending ? "Requesting…" : `Withdraw ${amount}`}
+          </Button>
+          <Button variant="quiet" disabled={action.pending} onClick={onDone}>Cancel</Button>
+        </div>
+        {action.error ? <p className={css.error} role="alert">{action.error}</p> : null}
+      </div>
+    </section>
   );
 }
 
@@ -213,7 +258,16 @@ function Deposit({ from, to }: { from: string; to: string | null }) {
   );
 }
 
-const KIND_TEXT: Record<LedgerEntry["kind"], string> = { deposit: "Deposit", payout: "Paid to tester", return: "Returned" };
+const KIND_TEXT: Record<LedgerEntry["kind"], string> = {
+  deposit: "Deposit", payout: "Paid to tester", return: "Returned", withdrawal: "Withdrawn",
+};
+
+function kindText(entry: LedgerEntry) {
+  if (entry.kind !== "withdrawal") return KIND_TEXT[entry.kind];
+  if (entry.withdrawalStatus === "requested") return "Withdrawal, sending";
+  if (entry.withdrawalStatus === "cancelled") return "Withdrawal cancelled";
+  return KIND_TEXT.withdrawal;
+}
 
 function History() {
   const backend = useBackend();
@@ -232,7 +286,7 @@ function History() {
             <li key={entry.id} className={css.entry}>
               <span className={css.date}>{shortDate(entry.recordedAt)}</span>
               <span className={css.what}>
-                <span className={css.kind}>{KIND_TEXT[entry.kind]}</span>
+                <span className={css.kind}>{kindText(entry)}</span>
                 {entry.taskId && entry.taskTitle ? (
                   <Link href={`/app/tasks/${entry.taskId}`} className={css.task}>{entry.taskTitle}</Link>
                 ) : null}
@@ -244,9 +298,14 @@ function History() {
                   </a>
                 ) : null}
               </span>
-              <span className={cx(css.amount, entry.kind !== "payout" && css.amountIn)}>
-                {entry.kind === "payout" ? "−" : "+"}{formatUsd(entry.amountUsdt)}
-              </span>
+              {entry.withdrawalStatus === "cancelled" ? (
+                // The money came back to the balance, so the row nets to nothing.
+                <span className={cx(css.amount, css.amountVoid)}>{formatUsd(entry.amountUsdt)}</span>
+              ) : (
+                <span className={cx(css.amount, entry.kind !== "payout" && entry.kind !== "withdrawal" && css.amountIn)}>
+                  {entry.kind === "payout" || entry.kind === "withdrawal" ? "−" : "+"}{formatUsd(entry.amountUsdt)}
+                </span>
+              )}
             </li>
           ))}
         </ul>

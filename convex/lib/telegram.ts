@@ -58,6 +58,20 @@ export async function scheduleTelegram(
   }
 }
 
+/** Money events the operator must act on. Off unless OPERATOR_TELEGRAM_CHAT_ID is set. */
+export async function scheduleOperatorAlert(ctx: Pick<MutationCtx, "scheduler">, text: string) {
+  const chatId = process.env.OPERATOR_TELEGRAM_CHAT_ID?.trim();
+  if (!chatId) {
+    console.warn(`Operator alert not sent, OPERATOR_TELEGRAM_CHAT_ID is unset: ${text}`);
+    return;
+  }
+  try {
+    await ctx.scheduler.runAfter(0, internal.telegramSender.send, { reply: { chatId, text } });
+  } catch {
+    console.warn("Could not schedule an operator alert.");
+  }
+}
+
 export async function scheduleTaskOpened(ctx: MutationCtx, taskId: Id<"tasks">, openedAt: number) {
   try {
     await ctx.scheduler.runAfter(0, internal.telegram.notifyTaskOpened, { taskId, openedAt, cursor: null });

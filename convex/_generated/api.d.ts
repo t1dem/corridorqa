@@ -24,6 +24,8 @@ import type * as lib_telegram from "../lib/telegram.js";
 import type * as lib_testerStats from "../lib/testerStats.js";
 import type * as lib_validators from "../lib/validators.js";
 import type * as payoutSettlement from "../payoutSettlement.js";
+import type * as payoutWatch from "../payoutWatch.js";
+import type * as payoutWatchState from "../payoutWatchState.js";
 import type * as payouts from "../payouts.js";
 import type * as submissions from "../submissions.js";
 import type * as tasks from "../tasks.js";
@@ -57,6 +59,8 @@ declare const fullApi: ApiFromModules<{
   "lib/testerStats": typeof lib_testerStats;
   "lib/validators": typeof lib_validators;
   payoutSettlement: typeof payoutSettlement;
+  payoutWatch: typeof payoutWatch;
+  payoutWatchState: typeof payoutWatchState;
   payouts: typeof payouts;
   submissions: typeof submissions;
   tasks: typeof tasks;

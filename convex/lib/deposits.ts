@@ -18,15 +18,29 @@ export type ScannedDepositTransfer = {
   amountUnits: bigint;
 };
 
-export function treasuryAddress(): Address | null {
-  const address = process.env.ALTANA_WALLET_ADDRESS?.trim().toLowerCase();
+function envAddress(name: string): Address | null {
+  const address = process.env[name]?.trim().toLowerCase();
   if (!address || !/^0x[0-9a-f]{40}$/.test(address) || /^0x0{40}$/.test(address)) return null;
   return address as Address;
 }
 
+/** The Altana wallet that pays testers. Its session key lives on the server, so it holds only a small float. */
+export function payoutWalletAddress() {
+  return envAddress("ALTANA_WALLET_ADDRESS");
+}
+
+/**
+ * Where clients deposit and what the scanner watches: a separate wallet whose key is never on a server.
+ * It must differ from the payout wallet, or a leaked session key could reach every client's money.
+ */
+export function treasuryAddress(): Address | null {
+  const address = envAddress("CLIENT_DEPOSIT_ADDRESS");
+  return address && address !== payoutWalletAddress() ? address : null;
+}
+
 export function requireTreasury() {
   const address = treasuryAddress();
-  if (!address) throw new ConvexError("The treasury wallet is missing or invalid.");
+  if (!address) throw new ConvexError("The client deposit wallet is missing, invalid or the same as the payout wallet.");
   return address;
 }
 

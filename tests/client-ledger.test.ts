@@ -9,7 +9,8 @@ import type { ActionCtx, MutationCtx } from "../convex/_generated/server";
 import { claimTask, expireClaim, releaseClaim } from "../convex/claims";
 import { checkMyDeposit, scanCron, verifyWalletLink } from "../convex/celoDeposits";
 import {
-  allowDepositCheck, balance, checkConsistency, creditLiveTestClient, getNextBlock, history, recordDepositBatch,
+  allowDepositCheck, balance, cancelWithdrawal, checkConsistency, creditLiveTestClient, getNextBlock, history,
+  markWithdrawalPaid, recordDepositBatch, requestWithdrawal,
 } from "../convex/clientLedger";
 import http from "../convex/http";
 import { hashAccessToken } from "../convex/lib/auth";
@@ -64,7 +65,9 @@ const handlers = {
 
 function configure(t: TestContext) {
   for (const [key, value] of Object.entries({
-    ALTANA_WALLET_ADDRESS: treasury,
+    CLIENT_DEPOSIT_ADDRESS: treasury,
+    OPERATOR_TELEGRAM_CHAT_ID: "100",
+    ALTANA_WALLET_ADDRESS: "0x7777777777777777777777777777777777777777",
     FIREBASE_PROJECT_ID: "ledger-test",
     CELO_DEPOSIT_START_BLOCK: "50",
     TESTER_VERIFICATION_SECRET: testSecret,
@@ -618,6 +621,42 @@ test("the consistency query includes signed adjustments and detects a stale bala
   assert.equal((await audit()).consistent, true);
   await f.patch("clientBalances", f.all("clientBalances")[0]._id, { reservedUnits: 1n });
   assert.equal((await audit()).consistent, false);
+});
+
+test("a withdrawal takes the available balance, leaves reserves, and a cancel puts it back", async (t) => {
+  const f = fixture(t);
+  await credit(f, 3_000_000n);
+  await f.call(api.tasks.create, create, taskArgs);
+  const audit = async () => (await f.call(internal.clientLedger.checkConsistency, checkConsistency, { ownerId: owner })).consistent;
+  const withdraw = () => f.call(api.clientLedger.requestWithdrawal, requestWithdrawal, {});
+
+  await withdraw();
+  const after = await f.call(api.clientLedger.balance, balance, {});
+  assertBalance([0, 1.5, 0], after);
+  assert.deepEqual(after.pendingWithdrawal, { amountUsdt: 1.5, toAddress: signer.address.toLowerCase() });
+  assert.equal(await audit(), true);
+  await assert.rejects(withdraw(), /still being sent/);
+
+  const [first] = f.all("withdrawals");
+  await f.call(internal.clientLedger.cancelWithdrawal, cancelWithdrawal, { withdrawalId: first._id });
+  assertBalance([1.5, 1.5, 0], await f.call(api.clientLedger.balance, balance, {}));
+  assert.equal(await audit(), true);
+  assert.equal((await f.call(api.clientLedger.history, history, {}))
+    .find((entry) => entry.kind === "withdrawal")?.withdrawalStatus, "cancelled");
+
+  await withdraw();
+  const second = f.all("withdrawals").find(({ status }) => status === "requested")!;
+  await f.call(internal.clientLedger.markWithdrawalPaid, markWithdrawalPaid, { withdrawalId: second._id, txHash });
+  await assert.rejects(f.call(internal.clientLedger.cancelWithdrawal, cancelWithdrawal, { withdrawalId: second._id }), /not waiting/);
+  assert.equal((await f.call(api.clientLedger.balance, balance, {})).pendingWithdrawal, null);
+  assert.equal(await audit(), true);
+  await assert.rejects(withdraw(), /from \$1/);
+});
+
+test("a deposit address equal to the payout wallet is treated as missing", async (t) => {
+  const f = fixture(t);
+  process.env.CLIENT_DEPOSIT_ADDRESS = process.env.ALTANA_WALLET_ADDRESS;
+  assert.equal((await f.call(api.clientLedger.balance, balance, {})).treasuryAddress, null);
 });
 
 test("live test credit is gated, restricted to test accounts and applied only once", async (t) => {

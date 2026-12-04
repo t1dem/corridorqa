@@ -7,7 +7,7 @@ const MAX_UNITS = (1n << 63n) - 1n;
 export const EMPTY_BALANCE = { availableUnits: 0n, reservedUnits: 0n, spentUnits: 0n };
 
 type Balance = typeof EMPTY_BALANCE;
-type Entry = Pick<Doc<"ledgerEntries">, "kind" | "amountUnits" | "taskId" | "taskTitle" | "txHash">;
+type Entry = Pick<Doc<"ledgerEntries">, "kind" | "amountUnits" | "taskId" | "taskTitle" | "txHash" | "withdrawalId">;
 type Task = Pick<Doc<"tasks">, "_id" | "ownerId" | "title" | "rewardUsdt" | "rewardReserved">;
 
 export function findBalance(ctx: QueryCtx, ownerId: Id<"users">) {
@@ -29,6 +29,8 @@ export function applyEntry(balance: Balance, { kind, amountUnits }: Entry): Bala
       return { availableUnits: availableUnits + amountUnits, reservedUnits: reservedUnits - amountUnits, spentUnits };
     case "spend":
       return { availableUnits, reservedUnits: reservedUnits - amountUnits, spentUnits: spentUnits + amountUnits };
+    case "withdraw":
+      return { availableUnits: availableUnits - amountUnits, reservedUnits, spentUnits };
   }
 }
 
