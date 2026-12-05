@@ -9,7 +9,7 @@ import type { ActionCtx, MutationCtx } from "../convex/_generated/server";
 import { claimTask, expireClaim, releaseClaim } from "../convex/claims";
 import { checkMyDeposit, scanCron, verifyWalletLink } from "../convex/celoDeposits";
 import {
-  allowDepositCheck, balance, cancelWithdrawal, checkConsistency, creditLiveTestClient, getNextBlock, history,
+  allowDepositCheck, balance, cancelWithdrawal, checkConsistency, creditLiveTestClient, getNextBlock, history, recordOperatorFunding,
   markWithdrawalPaid, recordDepositBatch, requestWithdrawal,
 } from "../convex/clientLedger";
 import http from "../convex/http";
@@ -658,6 +658,18 @@ test("a deposit address equal to the payout wallet is treated as missing", async
   const f = fixture(t);
   process.env.CLIENT_DEPOSIT_ADDRESS = process.env.ALTANA_WALLET_ADDRESS;
   assert.equal((await f.call(api.clientLedger.balance, balance, {})).treasuryAddress, null);
+});
+
+test("operator funding credits a client once per transaction and keeps the books consistent", async (t) => {
+  const f = fixture(t);
+  const fund = (ownerId: typeof owner) =>
+    f.call(internal.clientLedger.recordOperatorFunding, recordOperatorFunding, { ownerId, txHash, amountUnits: 4_000_000n });
+  await fund(owner);
+  await assert.rejects(fund(owner), /already on the books/);
+  await assert.rejects(fund(other), /already on the books/);
+  assertBalance([4, 0, 0], await f.call(api.clientLedger.balance, balance, {}));
+  assert.equal((await f.call(internal.clientLedger.checkConsistency, checkConsistency, { ownerId: owner })).consistent, true);
+  assert.equal((await f.call(api.clientLedger.history, history, {}))[0].kind, "deposit");
 });
 
 test("live test credit is gated, restricted to test accounts and applied only once", async (t) => {

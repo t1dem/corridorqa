@@ -140,7 +140,8 @@ export default defineSchema({
     recordedAt: v.number(),
   })
     .index("by_owner", ["ownerId"])
-    .index("by_owner_kind", ["ownerId", "kind"]),
+    .index("by_owner_kind", ["ownerId", "kind"])
+    .index("by_tx", ["txHash"]),
 
   // A client asking for their unspent balance back. The deposit wallet's key is offline, so the operator
   // sends the money by hand and the app checks that transfer on Celo before marking it paid.

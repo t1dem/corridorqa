@@ -1,13 +1,15 @@
 "use node";
 
 import { ConvexError, v } from "convex/values";
-import { createPublicClient, http, isHash, parseAbiItem, parseEventLogs, recoverMessageAddress, type Address } from "viem";
+import {
+  createPublicClient, formatUnits, http, isHash, parseAbiItem, parseEventLogs, parseUnits, recoverMessageAddress, type Address,
+} from "viem";
 import { celo } from "viem/chains";
-import { CELO_CHAIN_ID, CELO_CONTRACTS, CELO_RPC_OPTIONS, CELO_RPC_URL } from "../src/lib/celo-config";
+import { CELO_CHAIN_ID, CELO_CONTRACTS, CELO_RPC_OPTIONS, CELO_RPC_URL, USDT_DECIMALS } from "../src/lib/celo-config";
 import { internal } from "./_generated/api";
 import { action, internalAction, type ActionCtx } from "./_generated/server";
 import {
-  DEPOSIT_CONFIRMATIONS, MIN_DEPOSIT_AMOUNT_UNITS, requireTreasury, type ScannedDepositTransfer,
+  DEPOSIT_CONFIRMATIONS, MIN_DEPOSIT_AMOUNT_UNITS, payoutWalletAddress, requireTreasury, type ScannedDepositTransfer,
 } from "./lib/deposits";
 
 const TRANSFER = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
@@ -176,5 +178,39 @@ export const confirmWithdrawal = internalAction({
       throw new ConvexError("That transaction does not send the requested USDT from the deposit wallet to the client.");
     }
     await ctx.runMutation(internal.clientLedger.markWithdrawalPaid, { withdrawalId, txHash });
+  },
+});
+
+/**
+ * For a client who can't link a browser wallet, e.g. one paying from an exchange: they send USDT straight to the
+ * payout wallet, and the operator credits it to their balance:
+ * `npx convex run celoDeposits:creditOperatorFunding '{"ownerId":"…","txHash":"0x…","amountUsdt":"4"}'`.
+ * The transaction must have moved at least that much USDT into the payout wallet, and it can be credited once.
+ * Credit less than was sent when part of it pays for the session grant.
+ */
+export const creditOperatorFunding = internalAction({
+  args: { ownerId: v.id("users"), txHash: v.string(), amountUsdt: v.string() },
+  handler: async (ctx, { ownerId, txHash: input, amountUsdt }): Promise<void> => {
+    const txHash = input.trim().toLowerCase();
+    if (!isHash(txHash)) throw new ConvexError("Enter a Celo transaction hash.");
+    if (!/^\d+(\.\d{1,6})?$/.test(amountUsdt.trim())) throw new ConvexError("Enter the amount in USDT, like 4 or 4.50.");
+    const amountUnits = parseUnits(amountUsdt.trim(), USDT_DECIMALS);
+    if (amountUnits <= 0n) throw new ConvexError("The amount must be above zero.");
+    const wallet = payoutWalletAddress();
+    if (!wallet) throw new ConvexError("The payout wallet is missing or invalid.");
+    const [receipt, { confirmedThrough }] = await Promise.all([
+      client.getTransactionReceipt({ hash: txHash }), getConfirmedThrough(),
+    ]);
+    if (receipt.status !== "success") throw new ConvexError("That transaction failed on Celo.");
+    if (receipt.blockNumber > confirmedThrough) {
+      throw new ConvexError("Celo hasn't posted that block to Ethereum yet. Run this again in a few minutes.");
+    }
+    const received = parseEventLogs({ abi: [TRANSFER], logs: receipt.logs, eventName: "Transfer" })
+      .filter((log) => log.address.toLowerCase() === CELO_CONTRACTS.USDT.toLowerCase() && log.args.to.toLowerCase() === wallet)
+      .reduce((sum, log) => sum + log.args.value, 0n);
+    if (received < amountUnits) {
+      throw new ConvexError(`That transaction moved ${formatUnits(received, USDT_DECIMALS)} USDT into the payout wallet.`);
+    }
+    await ctx.runMutation(internal.clientLedger.recordOperatorFunding, { ownerId, txHash, amountUnits });
   },
 });
