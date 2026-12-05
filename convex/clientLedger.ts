@@ -108,6 +108,20 @@ export const creditLiveTestClient = internalMutation({
   },
 });
 
+// Called by celoDeposits.creditOperatorFunding after it has found the transfer into the payout wallet on Celo.
+export const recordOperatorFunding = internalMutation({
+  args: { ownerId: v.id("users"), txHash: v.string(), amountUnits: v.int64() },
+  handler: async (ctx, { ownerId, txHash, amountUnits }) => {
+    if (!await ctx.db.get("users", ownerId)) throw new ConvexError("User not found.");
+    const used = await ctx.db.query("ledgerEntries").withIndex("by_tx", (q) => q.eq("txHash", txHash)).first();
+    if (used) throw new ConvexError("This transaction is already on the books.");
+    await recordEntry(ctx, ownerId, { kind: "deposit", amountUnits, txHash });
+    await scheduleTelegram(ctx, {
+      userId: ownerId, role: "client", text: `Deposit credited: ${usdt(amountUnits)} USDT.`, path: "/app/wallet",
+    });
+  },
+});
+
 export const allowDepositCheck = internalMutation({
   args: {},
   handler: async (ctx) => {

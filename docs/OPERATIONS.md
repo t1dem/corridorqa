@@ -32,6 +32,16 @@ The deposit scanner keeps one cursor per deposit address. A new one starts at th
 
 Send `USD₮` from the deposit wallet to the payout wallet. You get a Telegram alert when the float drops below `PAYOUT_FLOAT_ALERT_USDT`; it repeats every 6 hours while the float stays low.
 
+## A client without a browser wallet
+
+Linking needs MetaMask or another browser wallet, and an exchange can't sign the link message. Such a client sends `USD₮` on Celo straight to the payout wallet, and you credit it once the block is safe:
+
+```sh
+npx convex run celoDeposits:creditOperatorFunding '{"ownerId":"…","txHash":"0x…","amountUsdt":"4"}'
+```
+
+It checks that the transaction moved at least that much `USD₮` into the payout wallet, and each transaction can be credited once. Credit less than was sent if part of it pays the relay fee for the session grant. The money stays in the payout wallet, so it counts toward the float.
+
 ## Withdrawals
 
 A client presses Withdraw on the Balance page. The amount leaves their balance at once and you get a Telegram alert with the amount and address.
