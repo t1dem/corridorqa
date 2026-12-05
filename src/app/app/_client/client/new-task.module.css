@@ -49,21 +49,6 @@
   gap: 8px;
 }
 
-.matching {
-  color: var(--ink-2);
-  font-size: 14px;
-}
-
-.matching strong {
-  color: var(--ink);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.matchingNone {
-  color: var(--attention);
-}
-
 #task-title::placeholder {
   opacity: 0.75;
 }
