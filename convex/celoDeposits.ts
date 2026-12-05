@@ -21,6 +21,22 @@ async function getCeloHead() {
   return head;
 }
 
+/**
+ * Celo is an OP-stack L2: blocks near the head are "unsafe" until their data is posted to Ethereum, and the
+ * sequencer can still replace them. Money moves on the books only from "safe" blocks, about two minutes behind.
+ */
+async function getSafeBlockNumber() {
+  const { number } = await client.getBlock({ blockTag: "safe" });
+  if (number === null) throw new Error("Celo did not return a safe block.");
+  return number;
+}
+
+async function getConfirmedThrough() {
+  const [head, safe] = await Promise.all([getCeloHead(), getSafeBlockNumber()]);
+  const deep = head - DEPOSIT_CONFIRMATIONS;
+  return { head, confirmedThrough: safe < deep ? safe : deep };
+}
+
 function depositLogKey(transfer: ScannedDepositTransfer) {
   return JSON.stringify([
     transfer.txHash.toLowerCase(), transfer.logIndex, transfer.blockNumber.toString(),
@@ -91,9 +107,8 @@ function scanResult(scannedThrough: bigint | null, confirmedThrough: bigint): Sc
 
 async function scan(ctx: ActionCtx): Promise<ScanResult> {
   const treasury = requireTreasury();
-  const head = await getCeloHead();
+  const { head, confirmedThrough } = await getConfirmedThrough();
   const fromBlock = await ctx.runMutation(internal.clientLedger.getNextBlock, { treasury, head });
-  const confirmedThrough = head - DEPOSIT_CONFIRMATIONS;
   if (fromBlock > confirmedThrough) return scanResult(fromBlock > 0n ? fromBlock - 1n : null, confirmedThrough);
 
   const maxBlock = fromBlock + BLOCKS_PER_SCAN - 1n;
@@ -146,10 +161,12 @@ export const confirmWithdrawal = internalAction({
     const withdrawal = await ctx.runQuery(internal.clientLedger.getWithdrawal, { withdrawalId });
     if (!withdrawal || withdrawal.status !== "requested") throw new ConvexError("This withdrawal is not waiting to be sent.");
     const treasury = requireTreasury();
-    const [receipt, head] = await Promise.all([client.getTransactionReceipt({ hash: txHash }), getCeloHead()]);
+    const [receipt, { confirmedThrough }] = await Promise.all([
+      client.getTransactionReceipt({ hash: txHash }), getConfirmedThrough(),
+    ]);
     if (receipt.status !== "success") throw new ConvexError("That transaction failed on Celo.");
-    if (head - receipt.blockNumber < DEPOSIT_CONFIRMATIONS) {
-      throw new ConvexError(`Wait for ${DEPOSIT_CONFIRMATIONS} confirmations, then run this again.`);
+    if (receipt.blockNumber > confirmedThrough) {
+      throw new ConvexError("Celo hasn't posted that block to Ethereum yet. Run this again in a few minutes.");
     }
     const transfers = parseEventLogs({ abi: [TRANSFER], logs: receipt.logs, eventName: "Transfer" })
       .filter((log) => log.address.toLowerCase() === CELO_CONTRACTS.USDT.toLowerCase());

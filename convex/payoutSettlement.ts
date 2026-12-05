@@ -4,14 +4,14 @@ import { CELO, isAltanaError, keyHashForSessionOrKey, type SerializedSession } f
 import { verifyTx } from "@celo/attribution-tags";
 import { v } from "convex/values";
 import { setTimeout } from "node:timers/promises";
-import { createClient, createPublicClient, erc20Abi, http, isAddress, rpcSchema, zeroAddress, type Hex } from "viem";
+import { createClient, createPublicClient, erc20Abi, formatUnits, http, isAddress, rpcSchema, zeroAddress, type Hex } from "viem";
 import { celo } from "viem/chains";
 import {
   buildAtomicSettlementCalls, checkPayoutOnChain, createCorridorAltanaClient, evaluatePolicyPreFlight,
   previewPayoutMinimumFailure, readSettlementSessionBudget, signedSettlementDeadlineMs,
 } from "../src/lib/altana-policy";
 import {
-  CELO_CONTRACTS, CELO_RPC_OPTIONS, CELO_RPC_URL, getActiveAttributionTag, isTransactionHash,
+  celoscanTxUrl, CELO_CONTRACTS, CELO_RPC_OPTIONS, CELO_RPC_URL, getActiveAttributionTag, isTransactionHash,
   MAX_PER_MISSION_USDT_RAW, MAX_RELAY_FEE_USDT_RAW,
 } from "../src/lib/celo-config";
 import { restoreSettlementSession, verifySettlementReceipt } from "../src/lib/settlement";
@@ -20,7 +20,8 @@ import {
   assertTextileQuoteFresh, requestFirmQuote, submitFirmQuoteTx, TextileQuoteTooLowError, usdtToRaw,
 } from "../src/lib/textile-fx";
 import { internal } from "./_generated/api";
-import { internalAction } from "./_generated/server";
+import { internalAction, type ActionCtx } from "./_generated/server";
+import { scheduleOperatorAlert } from "./lib/telegram";
 import { EXPIRED_QUOTE, MAX_SETTLEMENT_QUEUE_STEPS, reconcileRetryDelay, SETTLEMENT_QUEUE_DELAY_MS } from "./payouts";
 
 type RelayStatus = {
@@ -66,6 +67,13 @@ async function waitForRelay(callsId: string, recordHash: (txHash: Hex) => Promis
 }
 
 class SettlementFailure extends Error {}
+
+// Altana's execute re-quotes the relay fee, so the pre-send cap can't bind what is charged. The session's weekly
+// cap is the hard bound; anything above the per-payout cap is for the operator to look at.
+function alertRelayFee(ctx: ActionCtx, txHash: string, relayFeeUsdt: string) {
+  return scheduleOperatorAlert(ctx, `Payout ${celoscanTxUrl(txHash)} paid a relay fee of ${relayFeeUsdt} USDT, ` +
+    `above the ${formatUnits(MAX_RELAY_FEE_USDT_RAW, 6)} USDT cap.`);
+}
 
 export const settle = internalAction({
   args: { payoutId: v.id("payouts"), attempt: v.number() },
@@ -215,9 +223,7 @@ export const settle = internalAction({
         throw new Error("Celo returned a receipt for a different transaction.");
       }
       const { humanLocal, spentUsdt, relayFeeUsdt, relayFeeRaw, ripioUrl } = verifySettlementReceipt({ receipt, quote, corridor, recipient });
-      if (relayFeeRaw > MAX_RELAY_FEE_USDT_RAW) {
-        console.error("Confirmed payout exceeded the relay fee safety cap", txHash, relayFeeUsdt);
-      }
+      if (relayFeeRaw > MAX_RELAY_FEE_USDT_RAW) await alertRelayFee(ctx, txHash, relayFeeUsdt);
       const tag = await verifyTx({ client: publicClient, hash: txHash }).catch(() => null);
       const paid = await ctx.runMutation(internal.payouts.finishPaid, {
         ...args, txHash, localAmount: Number(humanLocal), spentUsdt: Number(spentUsdt),
@@ -283,9 +289,7 @@ export const reconcile = internalAction({
 
     if (result.kind === "paid") {
       const { humanLocal, spentUsdt, relayFeeUsdt, relayFeeRaw, ripioUrl } = result.verification;
-      if (relayFeeRaw > MAX_RELAY_FEE_USDT_RAW) {
-        console.error("Confirmed payout exceeded the relay fee safety cap", result.txHash, relayFeeUsdt);
-      }
+      if (relayFeeRaw > MAX_RELAY_FEE_USDT_RAW) await alertRelayFee(ctx, result.txHash, relayFeeUsdt);
       const attributionTag = getActiveAttributionTag();
       const tag = await verifyTx({ client: publicClient, hash: result.txHash }).catch(() => null);
       await ctx.runMutation(internal.payouts.finishPaid, {
