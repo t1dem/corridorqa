@@ -185,7 +185,7 @@ function AccountMenu({ me, role, onExitPreview }: { me: Me; role: Role; onExitPr
   const ref = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const other: Role = role === "client" ? "tester" : "client";
-  const avatar = me.avatarUrl ? <img src={me.avatarUrl} alt="" /> : me.name.slice(0, 1).toUpperCase();
+  const avatar = me.avatarUrl ? <img src={me.avatarUrl} alt="" referrerPolicy="no-referrer" /> : me.name.slice(0, 1).toUpperCase();
 
   useEffect(() => setOpen(false), [pathname]);
 

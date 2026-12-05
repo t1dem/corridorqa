@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import type { UserIdentity } from "convex/server";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { LAST_SEEN_INTERVAL_MS, supportsPaymentMethods } from "../src/lib/tester-product";
 import { EMPTY_TESTER_STATS, recomputeStats } from "./lib/testerStats";
@@ -15,6 +16,12 @@ export const me = query({
   handler: getCurrentUser,
 });
 
+// Firebase tokens come in as a customJwt, so Convex keeps the photo under its claim name, `picture`, not `pictureUrl`.
+function pictureFrom(identity: UserIdentity) {
+  const url = identity.pictureUrl ?? identity.picture;
+  return typeof url === "string" && url.startsWith("https://") ? url : undefined;
+}
+
 export const ensureCurrentUser = mutation({
   args: {},
   handler: async (ctx) => {
@@ -27,7 +34,7 @@ export const ensureCurrentUser = mutation({
     if (user) {
       // Keep user-edited fields intact when Firebase refreshes its identity.
       const email = identity.email ?? user.email;
-      const avatarUrl = identity.pictureUrl ?? user.avatarUrl;
+      const avatarUrl = pictureFrom(identity) ?? user.avatarUrl;
       if (user.email !== email || user.authProvider !== authProvider || user.avatarUrl !== avatarUrl) {
         await ctx.db.patch("users", user._id, { email, avatarUrl, authProvider, updatedAt: now });
       }
@@ -44,7 +51,7 @@ export const ensureCurrentUser = mutation({
       tokenIdentifier: identity.tokenIdentifier,
       email,
       name,
-      avatarUrl: identity.pictureUrl,
+      avatarUrl: pictureFrom(identity),
       authProvider,
       activeRole: "client",
       testerStats: EMPTY_TESTER_STATS,

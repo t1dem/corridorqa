@@ -90,7 +90,7 @@ export function ProfileScreen() {
 function Avatar({ me }: { me: Me }) {
   return (
     <span className={css.avatar} aria-hidden>
-      {me.avatarUrl ? <img src={me.avatarUrl} alt="" /> : me.name.slice(0, 1).toUpperCase()}
+      {me.avatarUrl ? <img src={me.avatarUrl} alt="" referrerPolicy="no-referrer" /> : me.name.slice(0, 1).toUpperCase()}
     </span>
   );
 }
