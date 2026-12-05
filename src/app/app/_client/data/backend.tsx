@@ -63,6 +63,7 @@ export function LiveBackendProvider({ children }: { children: ReactNode }) {
   const requestWalletLink = useMutation(api.walletLinks.requestChallenge);
   const linkWallet = useAction(api.celoDeposits.verifyWalletLink);
   const checkDeposit = useAction(api.celoDeposits.checkMyDeposit);
+  const requestWithdrawal = useMutation(api.clientLedger.requestWithdrawal);
   const telegram = useLiveTelegramBackend();
 
   const backend = useMemo<ActiveClientBackend>(() => ({
@@ -80,8 +81,9 @@ export function LiveBackendProvider({ children }: { children: ReactNode }) {
     requestWalletLink: (address) => requestWalletLink({ address }),
     linkWallet,
     checkDeposit: () => checkDeposit({}),
+    requestWithdrawal: async () => { await requestWithdrawal({}); },
     signOut,
-  }), [cancel, cancelPayout, checkDeposit, create, linkWallet, reopen, requestWalletLink, retry, review, signOut, telegram, updatePolicy, updateProfile]);
+  }), [cancel, cancelPayout, checkDeposit, create, linkWallet, reopen, requestWalletLink, requestWithdrawal, retry, review, signOut, telegram, updatePolicy, updateProfile]);
 
   return <BackendProvider value={backend}>{children}</BackendProvider>;
 }

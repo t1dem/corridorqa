@@ -41,6 +41,7 @@ interface ClientLedgerBackend {
   requestWalletLink(address: string): Promise<WalletLinkChallenge>;
   linkWallet(args: WalletLinkSignature): Promise<WalletLinkResult>;
   checkDeposit(): Promise<DepositCheck>;
+  requestWithdrawal(): Promise<void>;
 }
 
 interface ClientProductBackend {
@@ -84,6 +85,7 @@ const pendingLedger: ClientLedgerBackend = {
   requestWalletLink: notReady,
   linkWallet: notReady,
   checkDeposit: notReady,
+  requestWithdrawal: notReady,
 };
 
 const pendingProduct: ClientProductBackend = {

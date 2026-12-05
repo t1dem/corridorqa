@@ -31,6 +31,8 @@ export function SiteFooter() {
           <BrandMark size={14} /> CorridorQA
         </span>
         <span className="foot-links">
+          <Link href="/terms">Terms</Link>
+          <Link href="/privacy">Privacy</Link>
           <a href={REPO_URL} target="_blank" rel="noreferrer">
             GitHub
           </a>

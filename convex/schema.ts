@@ -130,15 +130,39 @@ export default defineSchema({
     ownerId: v.id("users"),
     kind: v.union(
       v.literal("deposit"), v.literal("reserve"), v.literal("release"), v.literal("spend"), v.literal("adjustment"),
+      v.literal("withdraw"),
     ),
     amountUnits: v.int64(),
     taskId: v.optional(v.id("tasks")),
     taskTitle: v.optional(v.string()),
     txHash: v.optional(v.string()),
+    withdrawalId: v.optional(v.id("withdrawals")),
     recordedAt: v.number(),
   })
     .index("by_owner", ["ownerId"])
     .index("by_owner_kind", ["ownerId", "kind"]),
+
+  // A client asking for their unspent balance back. The deposit wallet's key is offline, so the operator
+  // sends the money by hand and the app checks that transfer on Celo before marking it paid.
+  withdrawals: defineTable({
+    ownerId: v.id("users"),
+    amountUnits: v.int64(),
+    toAddress: v.string(),
+    status: v.union(v.literal("requested"), v.literal("paid"), v.literal("cancelled")),
+    requestedAt: v.number(),
+    txHash: v.optional(v.string()),
+    settledAt: v.optional(v.number()),
+  })
+    .index("by_owner", ["ownerId"])
+    .index("by_status", ["status"])
+    .index("by_tx", ["txHash"]),
+
+  // Watching the payout wallet: how far the approval scan got and when the low-float alert last fired.
+  payoutWatch: defineTable({
+    wallet: v.string(),
+    nextBlock: v.int64(),
+    lowFloatAlertAt: v.optional(v.number()),
+  }).index("by_wallet", ["wallet"]),
 
   tasks: defineTable({
     ownerId: v.id("users"),

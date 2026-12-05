@@ -24,7 +24,8 @@ function setEnv(t: TestContext, key: string, value: string | undefined) {
 }
 
 function configure(t: TestContext, verifyRpcUrl?: string) {
-  setEnv(t, "ALTANA_WALLET_ADDRESS", treasury);
+  setEnv(t, "CLIENT_DEPOSIT_ADDRESS", treasury);
+  setEnv(t, "ALTANA_WALLET_ADDRESS", "0x7777777777777777777777777777777777777777");
   setEnv(t, "CELO_RPC_VERIFY_URL", verifyRpcUrl);
 }
 

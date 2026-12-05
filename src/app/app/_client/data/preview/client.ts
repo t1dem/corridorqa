@@ -178,6 +178,9 @@ export function createPreviewBackend(store: Store, onExit: () => void): ActiveCl
       }));
       return { address };
     },
+    async requestWithdrawal() {
+      throw new ConvexError("The demo has no real money to withdraw.");
+    },
     async checkDeposit() {
       const state = store.get();
       if (!state.ledger.linkedWalletAddress) throw new ConvexError("Link a wallet before checking for deposits.");

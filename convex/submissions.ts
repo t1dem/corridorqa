@@ -11,6 +11,7 @@ import { getCurrentUser, requireOwnedTask, requireUser, validateEvmAddress } fro
 import {
   canAccessClaim, claimAccessArgs, isActiveOrSubmissionGraceClaim, requireSubmittableClaim,
 } from "./lib/claims";
+import { treasuryAddress } from "./lib/deposits";
 import { consumeEvidenceLimit } from "./lib/evidenceLimits";
 import { finishTaskReserve, reserveTaskReward, tryReserveTaskReward } from "./lib/ledger";
 import {
@@ -41,7 +42,8 @@ async function hasAcceptedEvidence(ctx: QueryCtx | MutationCtx, hash: string, ex
 
 function validateRecipient(wallet: string) {
   const recipient = validateEvmAddress(wallet);
-  if (recipient.toLowerCase() === process.env.ALTANA_WALLET_ADDRESS?.trim().toLowerCase()) {
+  const lower = recipient.toLowerCase();
+  if (lower === process.env.ALTANA_WALLET_ADDRESS?.trim().toLowerCase() || lower === treasuryAddress()) {
     throw new ConvexError("Payouts to the treasury wallet are prohibited.");
   }
   if (isReservedSettlementAddress(recipient)) throw new ConvexError("This payout address is unavailable.");

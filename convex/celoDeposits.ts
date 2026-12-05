@@ -1,7 +1,7 @@
 "use node";
 
 import { ConvexError, v } from "convex/values";
-import { createPublicClient, http, parseAbiItem, recoverMessageAddress, type Address } from "viem";
+import { createPublicClient, http, isHash, parseAbiItem, parseEventLogs, recoverMessageAddress, type Address } from "viem";
 import { celo } from "viem/chains";
 import { CELO_CHAIN_ID, CELO_CONTRACTS, CELO_RPC_OPTIONS, CELO_RPC_URL } from "../src/lib/celo-config";
 import { internal } from "./_generated/api";
@@ -130,5 +130,34 @@ export const checkMyDeposit = action({
       console.error("Celo deposit scan failed", error);
       throw new ConvexError("Could not check for deposits. Try again in a minute.");
     }
+  },
+});
+
+/**
+ * The operator records a withdrawal they sent by hand from the deposit wallet:
+ * `npx convex run celoDeposits:confirmWithdrawal '{"withdrawalId":"…","txHash":"0x…"}'`.
+ * It is marked paid only if that transaction moved exactly the requested USDT from the deposit wallet to the client.
+ */
+export const confirmWithdrawal = internalAction({
+  args: { withdrawalId: v.id("withdrawals"), txHash: v.string() },
+  handler: async (ctx, { withdrawalId, txHash: input }): Promise<void> => {
+    const txHash = input.trim().toLowerCase();
+    if (!isHash(txHash)) throw new ConvexError("Enter a Celo transaction hash.");
+    const withdrawal = await ctx.runQuery(internal.clientLedger.getWithdrawal, { withdrawalId });
+    if (!withdrawal || withdrawal.status !== "requested") throw new ConvexError("This withdrawal is not waiting to be sent.");
+    const treasury = requireTreasury();
+    const [receipt, head] = await Promise.all([client.getTransactionReceipt({ hash: txHash }), getCeloHead()]);
+    if (receipt.status !== "success") throw new ConvexError("That transaction failed on Celo.");
+    if (head - receipt.blockNumber < DEPOSIT_CONFIRMATIONS) {
+      throw new ConvexError(`Wait for ${DEPOSIT_CONFIRMATIONS} confirmations, then run this again.`);
+    }
+    const transfers = parseEventLogs({ abi: [TRANSFER], logs: receipt.logs, eventName: "Transfer" })
+      .filter((log) => log.address.toLowerCase() === CELO_CONTRACTS.USDT.toLowerCase());
+    const match = transfers.some(({ args }) => args.from.toLowerCase() === treasury &&
+      args.to.toLowerCase() === withdrawal.toAddress && args.value === withdrawal.amountUnits);
+    if (!match) {
+      throw new ConvexError("That transaction does not send the requested USDT from the deposit wallet to the client.");
+    }
+    await ctx.runMutation(internal.clientLedger.markWithdrawalPaid, { withdrawalId, txHash });
   },
 });
