@@ -38,7 +38,8 @@ function configure(t: TestContext) {
 function mockRpc(t: TestContext, head: bigint) {
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const { id, method } = await new Request(input, init).json();
-    const result = method === "eth_chainId" ? "0xa4ec" : method === "eth_blockNumber" ? numberToHex(head) : [];
+    const result = method === "eth_chainId" ? "0xa4ec" : method === "eth_blockNumber" ? numberToHex(head)
+      : method === "eth_getBlockByNumber" ? { number: numberToHex(head), timestamp: "0x0" } : [];
     return Response.json({ jsonrpc: "2.0", id, result });
   });
 }

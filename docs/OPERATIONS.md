@@ -40,7 +40,7 @@ A client presses Withdraw on the Balance page. The amount leaves their balance a
 npx convex run clientLedger:pendingWithdrawals
 ```
 
-Send exactly `amountUsdt` `USD₮` from the deposit wallet to `toAddress`. Wait about two minutes (24 confirmations), then:
+Send exactly `amountUsdt` `USD₮` from the deposit wallet to `toAddress`. Wait two or three minutes, until Celo marks the block safe (its data is posted to Ethereum), then:
 
 ```sh
 npx convex run celoDeposits:confirmWithdrawal '{"withdrawalId":"…","txHash":"0x…"}'
@@ -61,6 +61,11 @@ The amount goes back to the client's balance.
 | Withdrawal request | Send it as above. |
 | `USD₮` approval to an unknown spender, or above one mission's maximum | Assume the session key leaked. Revoke it with `pnpm session:revoke -- --execute`, then set the allowance to zero from the admin wallet. |
 | Low float | Top up from the deposit wallet. |
+| Relay fee above the cap | Altana re-quotes the fee when it sends, so the per-payout cap can't stop it in advance. Check the fee on Celoscan. If it keeps happening, revoke the session until the relay fees are back to normal. |
+
+## A payout that says "check manually"
+
+If the relay replaces a payout transaction, the app keeps the first hash and won't take the new one. The payout stays failed with "The payout may have been sent", the money isn't sent twice, and retry stays blocked. Find the payout's `callsId` in the `payouts` table, look up its transaction on Celoscan from the payout wallet around `sendStartedAt`, and if the tester got the local token, tell the client and settle the task by hand.
 
 ## Dry run before opening to clients
 

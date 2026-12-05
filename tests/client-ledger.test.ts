@@ -230,7 +230,8 @@ type Fixture = ReturnType<typeof fixture>;
 function mockRpc(t: TestContext, head: bigint, fetchLogs: (params: unknown[]) => unknown[] = () => []) {
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const { id, method, params = [] } = await new Request(input, init).json();
-    const result = method === "eth_chainId" ? "0xa4ec" : method === "eth_blockNumber" ? numberToHex(head) : fetchLogs(params);
+    const result = method === "eth_chainId" ? "0xa4ec" : method === "eth_blockNumber" ? numberToHex(head)
+      : method === "eth_getBlockByNumber" ? { number: numberToHex(head), timestamp: "0x0" } : fetchLogs(params);
     return Response.json({ jsonrpc: "2.0", id, result });
   });
 }

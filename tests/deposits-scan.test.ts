@@ -32,11 +32,13 @@ function configure(t: TestContext, verifyRpcUrl?: string) {
 function mockRpc(
   t: TestContext, head: bigint,
   fetchLogs: (params: unknown[], url: string) => unknown[] | Promise<unknown[]> = () => [],
+  safe = head,
 ) {
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
     const { id, method, params = [] } = await request.json();
     const result = method === "eth_chainId" ? "0xa4ec" : method === "eth_blockNumber" ? numberToHex(head)
+      : method === "eth_getBlockByNumber" ? { number: numberToHex(safe), timestamp: "0x0" }
       : method === "eth_getLogs" ? await fetchLogs(params, request.url) : [];
     return Response.json({ jsonrpc: "2.0", id, result });
   });
@@ -67,6 +69,17 @@ function callAction<Args, Result>(definition: unknown, ctx: ActionCtx, args: Arg
   const registered = definition as { _handler(context: ActionCtx, input: Args): Promise<Result> };
   return registered._handler(ctx, args);
 }
+
+test("the deposit scan stops at Celo's safe block, not at the unsafe head", async (t) => {
+  configure(t);
+  mockRpc(t, 3_000n, () => [], 2_900n);
+  const cursor = { nextBlock: 2_500n };
+
+  const result = await callAction<Record<string, never>, ScanResult>(scanCron, scanContext(cursor), {});
+
+  assert.deepEqual(result, { scannedThroughBlock: 2900, caughtUp: true, blocksBehind: 0 });
+  assert.equal(cursor.nextBlock, 2_901n);
+});
 
 test("checkMyDeposit reports when a bounded scan is still catching up", async (t) => {
   configure(t);
