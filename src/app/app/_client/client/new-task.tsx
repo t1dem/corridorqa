@@ -10,7 +10,7 @@ import { CORRIDORS, marketFor } from "../data/format";
 import { useCorridorRates } from "../data/live-data";
 import { formatLocal, formatUsd } from "../data/money";
 import {
-  osLabel, PAYMENT_METHODS, useMatchingTesters,
+  osLabel, PAYMENT_METHODS,
   type DeviceOs, type EstMinutes, type TaskKind, type TaskMeta, type TaskRequirements,
 } from "../data/product";
 import { IconDown } from "@/components/icons";
@@ -92,7 +92,6 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
 
   const market = marketFor(corridor);
   const requirements: TaskRequirements = { ...(os !== "any" && { os }), ...(methods.length && { paymentMethods: methods }) };
-  const matching = useMatchingTesters(market.code, requirements);
   const rewardUnits = rewardToUnits(reward);
   const leftThisWeekUnits = Math.max(0, rewardToUnits(policy.weeklyCapUsdt) - rewardToUnits(policy.spentThisWeekUsdt));
   const leftThisWeek = unitsToUsdt(leftThisWeekUnits);
@@ -202,9 +201,6 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
                   );
                 })}
               </div>
-              {matching !== undefined ? (
-                <MatchingLine count={matching} country={market.country} os={os} methods={methods} visibility={visibility} />
-              ) : null}
             </div>
             <div className={s.field}>
               <span className={s.label} id="reward-label">Reward</span>
@@ -295,27 +291,6 @@ function NewTaskForm({ me, policy }: { me: Me; policy: Policy }) {
         </aside>
       </form>
     </>
-  );
-}
-
-/** "14 testers in Brazil have Android and Pix". Zero says so and how to get past it. */
-function MatchingLine({ count, country, os, methods, visibility }: {
-  count: number;
-  country: string;
-  os: OsChoice;
-  methods: string[];
-  visibility: Visibility;
-}) {
-  const needs = [...(os !== "any" ? [osLabel(os)] : []), ...methods];
-  const have = needs.length ? ` have ${needs.length > 1 ? `${needs.slice(0, -1).join(", ")} and ${needs.at(-1)}` : needs[0]}` : " match these requirements";
-  if (count > 0) {
-    return <p className={css.matching}><strong>{count} {count === 1 ? "tester" : "testers"}</strong> in {country}{have}</p>;
-  }
-  return (
-    <p className={cx(css.matching, css.matchingNone)}>
-      No testers in {country}{have} right now.{" "}
-      {visibility === "public" ? "Ask for less, or send your own tester a direct link." : "Your link still works for anyone you send it to."}
-    </p>
   );
 }
 
