@@ -77,7 +77,8 @@ export function createCorridorAltanaClient(attributionTag = getActiveAttribution
       name: "CorridorQA",
       description:
         "Autonomous Geo-QA & local-currency settlement agent on Celo using Altana bounded session keys and Textile FX.",
-      endpoint: process.env.NEXT_PUBLIC_APP_URL || "https://corridorqa.vercel.app",
+      // Written into the public ERC-8004 record, so it must be the live site even when a script runs locally.
+      endpoint: "https://corridorqa.neptunescodm.workers.dev",
     },
   });
 }

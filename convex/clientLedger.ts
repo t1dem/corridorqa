@@ -46,14 +46,18 @@ export const history = query({
   handler: async (ctx) => {
     const user = await requireUser(ctx);
     const kinds = { deposit: "deposit", spend: "payout", release: "return", withdraw: "withdrawal" } as const;
-    const groups = await Promise.all((["deposit", "spend", "release", "withdraw"] as const).map(async (kind) => {
-      const entries = await ctx.db.query("ledgerEntries").withIndex("by_owner_kind", (q) =>
+    const groups = await Promise.all((["deposit", "spend", "release", "withdraw", "adjustment"] as const).map(async (kind) => {
+      const rows = await ctx.db.query("ledgerEntries").withIndex("by_owner_kind", (q) =>
         q.eq("ownerId", user._id).eq("kind", kind),
       ).order("desc").take(HISTORY_LIMIT);
+      // Only negative adjustments are shown: they are network fees taken from the balance (chargeNetworkFee).
+      // Positive ones are test credits and withdrawal refunds, which the other rows already explain.
+      const entries = kind === "adjustment" ? rows.filter((row) => row.amountUnits < 0n) : rows;
       return Promise.all(entries.map(async ({ _id, _creationTime, amountUnits, taskId, taskTitle, txHash, withdrawalId, recordedAt }) => {
         const withdrawal = withdrawalId ? await ctx.db.get("withdrawals", withdrawalId) : null;
         return {
-          id: _id as string, kind: kinds[kind], amountUsdt: unitsToUsdt(amountUnits), taskId, taskTitle,
+          id: _id as string, kind: kind === "adjustment" ? "fee" as const : kinds[kind],
+          amountUsdt: unitsToUsdt(amountUnits < 0n ? -amountUnits : amountUnits), taskId, taskTitle,
           txHash: withdrawal?.txHash ?? txHash, recordedAt, creationTime: _creationTime,
           ...(withdrawal ? { withdrawalStatus: withdrawal.status } : {}),
         };
@@ -119,6 +123,18 @@ export const recordOperatorFunding = internalMutation({
     await scheduleTelegram(ctx, {
       userId: ownerId, role: "client", text: `Deposit credited: ${usdt(amountUnits)} USDT.`, path: "/app/wallet",
     });
+  },
+});
+
+// The operator's own deposit also pays the CELO that Altana charges to register a payout session key.
+// Taking that cost off the balance keeps client balances covered by the USD₮ actually in the wallet.
+export const chargeNetworkFee = internalMutation({
+  args: { ownerId: v.id("users"), txHash: v.string(), amountUnits: v.int64() },
+  handler: async (ctx, { ownerId, txHash, amountUnits }) => {
+    if (amountUnits <= 0n) throw new ConvexError("Fee must be positive.");
+    const used = await ctx.db.query("ledgerEntries").withIndex("by_tx", (q) => q.eq("txHash", txHash)).first();
+    if (used) throw new ConvexError("This transaction is already on the books.");
+    await recordEntry(ctx, ownerId, { kind: "adjustment", amountUnits: -amountUnits, txHash });
   },
 });
 
