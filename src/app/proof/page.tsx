@@ -9,7 +9,6 @@ import {
   celoscanTxUrl,
   getActiveAttributionTag,
 } from "@/lib/celo-config";
-import { getExpectedRepoTag } from "@/lib/celo-attribution";
 import { getConfiguredTreasuryWalletAddress } from "@/lib/mainnet-ledger-core";
 import { readCommittedMainnetLedger } from "@/lib/mainnet-ledger-static";
 import { mergeSettlementProofs, readProductPayoutProofs } from "@/lib/public-proof";
@@ -41,7 +40,6 @@ export default async function ProofPage() {
   const ledger = readCommittedMainnetLedger();
   const walletAddress = getConfiguredTreasuryWalletAddress(ledger);
   const activeTag = getActiveAttributionTag();
-  const expectedTag = getExpectedRepoTag();
 
   const [treasury, product] = await Promise.all([
     readOnchainTreasuryProof(walletAddress).catch(() => null),
@@ -76,10 +74,7 @@ export default async function ProofPage() {
           <h2 className="set-title">Onchain identity</h2>
           <ul className="set-card">
             <Row k="Attribution tag (ERC-8021)">
-              <span className={`mono ${activeTag === expectedTag ? "tone-ok" : ""}`}>{activeTag}</span>
-            </Row>
-            <Row k="codeFromRepo()">
-              <span className="mono">{expectedTag}</span>
+              <span className="mono">{activeTag}</span>
             </Row>
             <Row k="Repository">
               <Ext href={`https://github.com/${REPO_SLUG}`}>{REPO_SLUG}</Ext>
@@ -137,9 +132,6 @@ export default async function ProofPage() {
             </Row>
             <Row k="Allowed corridors">
               <span>{ACTIVE_CORRIDORS.map((c) => `${MARKETS[c].code} ${c}`).join(" · ")}</span>
-            </Row>
-            <Row k="usebuy.ai x402 calls">
-              <span className="num">{ledger.x402Calls.length}</span>
             </Row>
             <Row k="Revoke proof">
               {revokeTxHash ? <Ext href={celoscanTxUrl(revokeTxHash)}>{short(revokeTxHash, 10, 8)}</Ext> : <span className="muted">Not recorded yet</span>}
