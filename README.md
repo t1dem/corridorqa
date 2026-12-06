@@ -61,6 +61,18 @@ Testers get new checks in their country through a Telegram bot. Clients get the 
 | Altana KeyStore | `0x83b30935f36d6ccf9B1ec3b5E47F2866b97cd27c` |
 | ERC-8004 identity registry | `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432` |
 
+Transactions so far:
+
+| What | Transaction |
+|---|---|
+| ERC-8004 identity, agent #10299 | [`0x7ed43ad8…f1e7`](https://celoscan.io/tx/0x7ed43ad8771005f723d4d0ca00efc91f330c60bb487bce1ec1ce9a9f4109f1e7) |
+| First session key granted | [`0xfea492fc…b8a8`](https://celoscan.io/tx/0xfea492fc0e3cbfaa580af6d397b594c4c1fec3f96407868b6bfb9fdbd062b8a8) |
+| First payout: 1 USD₮ → 5.87 wBRL to a tester in Brazil, tagged `celo_15daba53aafd` | [`0x4dbed855…911c`](https://celoscan.io/tx/0x4dbed8551d669c637f2c95f4719311baa3cd7c25cdda4132aaff3627c797911c) |
+| First session key revoked | [`0x159cb20a…990f`](https://celoscan.io/tx/0x159cb20a6413cef3ba2dc9035a203e65f3cb7aee289bfe7c9245e6c52160990f) |
+| New session key granted, in use now | [`0x99e5c2b4…6908`](https://celoscan.io/tx/0x99e5c2b4aca16855874e256b26987c30595b741b6cd67e4cee091b2b550d6908) |
+
+New payouts appear on [/proof](https://corridorqa.neptunescodm.workers.dev/proof) with their Celoscan links.
+
 ## Run it
 
 ```sh
@@ -87,7 +99,6 @@ Stack: Next.js on Cloudflare Workers, Convex for data and jobs, Firebase sign-in
 
 ## Limits
 
-- **Not live on mainnet yet.** The settlement path is tested and Textile quotes are live, but the agent wallet hasn't been funded. Its session grant, which also registers the ERC-8004 identity, and its first payout come next. Each payout will show up on [/proof](https://corridorqa.neptunescodm.workers.dev/proof) with its Celoscan link.
 - **Location isn't proven cryptographically.** The country comes from the tester's network, checked against datacenter and VPN lists, plus what the video shows. That raises the cost of faking above a $1–2 reward. It doesn't make faking impossible.
 - **A bare `approve` can't be limited by arguments.** Altana permissions bind a contract and a function, not the spender, so a stolen session key could approve someone other than the reactor. Client deposits go to a separate wallet, and the payout wallet keeps only a small float. Details in [docs/SECURITY.md](docs/SECURITY.md#3-onchain-enforcement-via-altana-smart-wallets).
 - **A payout counts as paid after one confirmation**, so the tester sees it at once. If a reorg drops that block, we settle it by hand.
