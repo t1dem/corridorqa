@@ -4,7 +4,7 @@ import { test, type TestContext } from "node:test";
 import { POST } from "../src/app/api/tester/verify/route";
 import type { VerificationVerdict } from "../src/lib/fraud-verifier";
 
-const video = new Uint8Array(readFileSync(new URL("../public/preview/feira-boa-checkout.mp4", import.meta.url)));
+const video = new Uint8Array(readFileSync(new URL("../public/preview/feira-boa-pix.mp4", import.meta.url)));
 const mission = {
   missionNonce: "CQ-TEST-2345",
   expectedCountryCode: "BR",
@@ -14,7 +14,7 @@ const mission = {
   rewardUsdt: "1.25",
   testerWallet: "0x1111111111111111111111111111111111111111",
   testerNotes: "Checked the checkout flow and confirmed the Pix price.",
-  videoDurationSec: "11.04",
+  videoDurationSec: "11.77",
 };
 const claim = {
   claimId: "convex-claim-one",

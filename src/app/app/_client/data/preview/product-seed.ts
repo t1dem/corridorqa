@@ -3,7 +3,7 @@ import type { CheckReport, CountryCode, TaskMeta, TesterCard, TesterProfile } fr
 /*
  * Preview values for the product contract in ../product.ts, keyed by the ids in ./seed.ts.
  * Everything here is made up, like the rest of the seed: handles, phones, reputations, counts.
- * Timecodes point at real moments in /preview/feira-boa-pix.mp4 and /preview/feira-boa-checkout.mp4.
+ * Timecodes point at real moments in /preview/feira-boa-pix.mp4.
  */
 
 const meta = (taskId: string, kind: TaskMeta["kind"], estMinutes: TaskMeta["estMinutes"], requirements: TaskMeta["requirements"] = {}): TaskMeta =>
@@ -58,10 +58,10 @@ const reports: Record<string, CheckReport> = {
     tester: testers.lu,
     recording: lu,
     steps: [
-      { step: 0, passed: true, atSec: 1.6 },
-      { step: 1, passed: true, atSec: 4.8 },
-      { step: 2, passed: false, atSec: 7.2, note: "The cookie bar sits over Pagar com Pix until Aceitar is tapped" },
-      { step: 3, passed: true, atSec: 10.1 },
+      { step: 0, passed: true, atSec: 4.6 },
+      { step: 1, passed: true, atSec: 7.8 },
+      { step: 2, passed: false, atSec: 8.4, note: "The cookie bar sits over Pagar com Pix until Aceitar is tapped" },
+      { step: 3, passed: true, atSec: 10.4 },
     ],
   },
   demo_submission_10: {
