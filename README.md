@@ -2,7 +2,7 @@
 
 **A person in São Paulo, Lagos or Jakarta opens your site on their own phone and records the screen. An agent checks the recording, and the tester is paid $1–2 in local stablecoin on Celo.**
 
-[Live app](https://corridorqa.t1demdev.workers.dev) · [Demo, no account](https://corridorqa.t1demdev.workers.dev/app?demo) · [Onchain proof](https://corridorqa.t1demdev.workers.dev/proof) · [Security model](docs/SECURITY.md)
+[Live app](https://corridorqa.t1demdev.workers.dev) · [Demo, no account](https://corridorqa.t1demdev.workers.dev/app?demo) · [Onchain proof](https://corridorqa.t1demdev.workers.dev/proof) · [Video, 2 min](https://www.youtube.com/watch?v=8oQs_d_w3D0) · [Security model](docs/SECURITY.md)
 
 <img src="docs/review.png" width="700" alt="A finished check in the demo: the tester's phone recording of a Pix checkout on the left, four passed steps with timecodes in the middle, Approve and pay $1.50 on the right">
 
