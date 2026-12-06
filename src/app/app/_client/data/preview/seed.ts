@@ -26,7 +26,6 @@ const DAY = 24 * HOUR;
 
 /* Two real screen recordings of the mock shop; each check's poster is a still from its own key moment. */
 const PIX = { url: "/preview/feira-boa-pix.mp4", mime: "video/mp4", size: 588_502, duration: 12 };
-const CHECKOUT = { url: "/preview/feira-boa-checkout.mp4", mime: "video/mp4", size: 51_389, duration: 11 };
 const poster = (name: string) => `/preview/feira-boa-${name}.jpg`;
 const ANA_WALLET: Address = "0x7a1F3c0b9E2d54A8C6f1B0e3D9a2C4f6E8b1D3a5";
 const RAFA_WALLET: Address = "0x2c9B44e1A07d3F5b8E61c0D2a9F4e7B3c8D15f60";
@@ -418,12 +417,6 @@ export function createPreviewSeed(now: number): PreviewState {
     videoUrl: PIX.url,
   } as const;
 
-  const checkoutVideo = {
-    videoSizeBytes: CHECKOUT.size,
-    videoDurationSec: CHECKOUT.duration,
-    videoUrl: CHECKOUT.url,
-  } as const;
-
   const submissions: PreviewSubmission[] = [
     {
       ...baseSubmission,
@@ -442,7 +435,6 @@ export function createPreviewSeed(now: number): PreviewState {
     },
     {
       ...baseSubmission,
-      ...checkoutVideo,
       _id: submission(9),
       taskId: task(9),
       claimId: claim(9),
@@ -454,7 +446,7 @@ export function createPreviewSeed(now: number): PreviewState {
       verdictChecks: cleanChecks("CQ-7KQM-X3PA"),
       aiSummary: "Cart and CEP work. When the cart opens, the cookie bar covers Pagar com Pix on a 6.5-inch screen; the button is only reachable after tapping Aceitar. Payment then completes and the QR code appears.",
       asnOrg: "TIM Brasil",
-      screenshotUrl: poster("checkout-cookie"),
+      screenshotUrl: poster("pix-cookie"),
       createdAt: now - 2 * HOUR,
     },
     {
@@ -476,7 +468,6 @@ export function createPreviewSeed(now: number): PreviewState {
     },
     {
       ...baseSubmission,
-      ...checkoutVideo,
       _id: submission(11),
       taskId: task(11),
       claimId: claim(11),
@@ -486,7 +477,7 @@ export function createPreviewSeed(now: number): PreviewState {
       videoSha256: "f0b9b1f0c7e2a4d6f8b3e5a7c9d1f2b4e6a8c0d2f4b6e8a1c3d5f7b9e2a4c6d8",
       verdictStatus: "pending",
       verdictChecks: [],
-      screenshotUrl: poster("checkout"),
+      screenshotUrl: poster("pix"),
       createdAt: now - 2 * MIN,
     },
     {

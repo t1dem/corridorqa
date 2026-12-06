@@ -180,7 +180,7 @@ export function UploadStep({ task, claim, now, linkSecret, claimAccessToken, onR
       const response = await fetch(SAMPLE_VIDEO);
       if (!response.ok) throw new Error("The sample recording didn’t load.");
       const blob = await response.blob();
-      await pick(new File([blob], "feira-boa-checkout.mp4", { type: "video/mp4" }), true);
+      await pick(new File([blob], "feira-boa-pix.mp4", { type: "video/mp4" }), true);
     } catch (failure) {
       setPickError(errorMessage(failure));
     } finally {
