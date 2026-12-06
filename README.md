@@ -65,6 +65,19 @@ pnpm dev                # http://localhost:3000, demo at /app?demo
 
 Wallet scripts: `wallet:init` creates the wallet keys in `.env.local`. `session:grant`, `session:revoke` and `settle` only quote unless you pass `--execute`. `session:check` never sends anything.
 
+### Run a payout on Celo mainnet
+
+Required env names: `ALTANA_ADMIN_PRIVATE_KEY`, `ALTANA_SESSION_PRIVATE_KEY`, `ALTANA_WALLET_ADDRESS`, `TEXTILE_API_KEY`. Optional overrides: `CELO_RPC_URL`, `CELO_ATTRIBUTION_TAG`.
+
+1. `pnpm wallet:init`
+2. Fund the Altana wallet. Use USD₮ for payouts and CELO for the one-time Altana KeyStore fee charged on grant. The grant quote shows the current fee; it was about 11.24 CELO at the time of writing.
+3. `pnpm session:grant` and check the quote.
+4. `pnpm session:grant --execute`
+5. `pnpm session:check`
+6. `pnpm settle --corridor wBRL --amount 1.20 --recipient 0x... --dry-run`
+7. `pnpm settle --corridor wBRL --amount 1.20 --recipient 0x... --execute`
+8. `pnpm verify:tag <hash>`
+
 Stack: Next.js on Cloudflare Workers, Convex, Firebase sign-in, Gemini (`gemini-3.5-flash-lite`), Altana SDK, Textile FX RFQ v2, Celo mainnet.
 
 ## Track requirements

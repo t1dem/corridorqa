@@ -4,7 +4,14 @@ import { toFunctionSelector, type Address, type Hex } from "viem";
 import type { Id } from "../convex/_generated/dataModel";
 import type { QueryCtx } from "../convex/_generated/server";
 import { committedPayoutUnits } from "../convex/lib/policy";
-import { currentWeekSpentAmount, evaluatePolicyPreFlight, validateSettlementCallScope } from "../src/lib/altana-policy";
+import {
+  buildCorridorSessionPermissions,
+  currentWeekSpentAmount,
+  DEFAULT_SESSION_EXPIRY_DAYS,
+  DEFAULT_WEEKLY_CAP_USDT,
+  evaluatePolicyPreFlight,
+  validateSettlementCallScope,
+} from "../src/lib/altana-policy";
 import { ACTIVE_CORRIDORS, CELO_CONTRACTS, CORRIDOR_TOKENS, maxCorridorPayoutRaw } from "../src/lib/celo-config";
 
 const orchestrator = "0x9999999999999999999999999999999999999999" as Address;
@@ -171,4 +178,38 @@ test("failed payouts with send evidence stay committed like settling payouts", a
     { _id: "unsent", ownerId, status: "failed", updatedAt: now, rewardUsdt: 2 },
   ]);
   assert.equal(await committedPayoutUnits({ db }, ownerId, now), 1_500_000);
+});
+
+test("buildCorridorSessionPermissions allows exactly the settlement calls", () => {
+  const permissions = buildCorridorSessionPermissions({ weeklyCapUsdtRaw });
+  const corridors = ["wBRL", "cNGN", "IDRX", "wCOP", "wARS"] as const;
+
+  assert.deepEqual(permissions.calls, [
+    { to: CELO_CONTRACTS.USDT, signature: "approve(address,uint256)" },
+    { to: CELO_CONTRACTS.TEXTILE_REACTOR, signature: "execute((bytes,bytes))" },
+    { to: CELO_CONTRACTS.TEXTILE_REACTOR, signature: "executeBatch((bytes,bytes)[])" },
+    ...corridors.map((corridor) => ({
+      to: CORRIDOR_TOKENS[corridor].address,
+      signature: "transfer(address,uint256)",
+    })),
+  ]);
+});
+
+test("buildCorridorSessionPermissions sets the weekly USD₮ spend limit", () => {
+  const permissions = buildCorridorSessionPermissions({ weeklyCapUsdtRaw });
+
+  assert.ok(permissions.spend);
+  assert.deepEqual(
+    permissions.spend.filter(({ token }) => token === CELO_CONTRACTS.USDT),
+    [{ token: CELO_CONTRACTS.USDT, limit: 10_000_000n, period: "week" }],
+  );
+});
+
+test("session defaults are exported and a zero weekly cap is rejected", () => {
+  assert.equal(DEFAULT_SESSION_EXPIRY_DAYS, 14);
+  assert.equal(DEFAULT_WEEKLY_CAP_USDT, 10);
+  assert.throws(
+    () => buildCorridorSessionPermissions({ weeklyCapUsdtRaw: 0n }),
+    /positive uint256/,
+  );
 });
