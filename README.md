@@ -69,7 +69,9 @@ Transactions so far:
 | First session key granted | [`0xfea492fc…b8a8`](https://celoscan.io/tx/0xfea492fc0e3cbfaa580af6d397b594c4c1fec3f96407868b6bfb9fdbd062b8a8) |
 | First payout: 1 USD₮ → 5.87 wBRL to a tester in Brazil, tagged `celo_15daba53aafd` | [`0x4dbed855…911c`](https://celoscan.io/tx/0x4dbed8551d669c637f2c95f4719311baa3cd7c25cdda4132aaff3627c797911c) |
 | First session key revoked | [`0x159cb20a…990f`](https://celoscan.io/tx/0x159cb20a6413cef3ba2dc9035a203e65f3cb7aee289bfe7c9245e6c52160990f) |
-| New session key granted, in use now | [`0x99e5c2b4…6908`](https://celoscan.io/tx/0x99e5c2b4aca16855874e256b26987c30595b741b6cd67e4cee091b2b550d6908) |
+| Second session key granted | [`0x99e5c2b4…6908`](https://celoscan.io/tx/0x99e5c2b4aca16855874e256b26987c30595b741b6cd67e4cee091b2b550d6908) |
+| Second session key revoked, payout refused after it (`pnpm session:check`) | [`0xf6a04e0c…1a23`](https://celoscan.io/tx/0xf6a04e0c6a493e1a7577d5ea99e02d190aaa57c77c86baee0b5035b93fe81a23) |
+| Third session key granted, in use now | [`0x6f122fff…5c93`](https://celoscan.io/tx/0x6f122ffffd7235367d66cccbcd30b845267feb07ae7b0ff4bab8a17f95d15c93) |
 
 New payouts appear on [/proof](https://corridorqa.neptunescodm.workers.dev/proof) with their Celoscan links.
 

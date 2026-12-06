@@ -6,10 +6,9 @@
   "altanaWalletAddress": "0x62bfeAD13858189E62BFE427b0f0b387eEb25450",
   "erc8004AgentId": "10299",
   "erc8004TxHash": "0x7ed43ad8771005f723d4d0ca00efc91f330c60bb487bce1ec1ce9a9f4109f1e7",
-  "sessionGrantTxHash": "0x99e5c2b4aca16855874e256b26987c30595b741b6cd67e4cee091b2b550d6908",
-  "sessionKeyId": "0xaff8e70e63a082930825daebbb3c9f8819427dd5b7c1772ad7d79d64f85652e5",
-  "sessionKeyHash": "0x9aa4969217b8148a749c65e5dc4c190201e38786faed911488ef4dd992e6cefc",
-  "sessionRevokeTxHash": "0xf6a04e0c6a493e1a7577d5ea99e02d190aaa57c77c86baee0b5035b93fe81a23",
+  "sessionGrantTxHash": "0x6f122ffffd7235367d66cccbcd30b845267feb07ae7b0ff4bab8a17f95d15c93",
+  "sessionKeyId": "0xf7c66ec15bd3d559bda514b5228b09036556ab70a33365437d5048bf2f616c97",
+  "sessionKeyHash": "0x766e2b0bbea9f00ee9f40cfa6e378a84e09f93d30ffc38efd6ca1bb551518cce",
   "namedUser": {
     "projectName": "Proofed",
     "builderHandle": "t1dem",
@@ -40,5 +39,6 @@
     }
   ],
   "x402Calls": [],
-  "updatedAt": "2026-12-06T20:28:36.617Z"
+  "updatedAt": "2026-12-06T20:38:37.754Z",
+  "sessionRevokeTxHash": "0xf6a04e0c6a493e1a7577d5ea99e02d190aaa57c77c86baee0b5035b93fe81a23"
 }
