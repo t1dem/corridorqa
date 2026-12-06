@@ -206,7 +206,7 @@ export async function previewCorridorSwap(params: {
   const sellAmountRaw = usdtToRaw(params.sellAmountUsdt);
   const res = await fetch(`${TEXTILE_API_BASE}/v2/rfq/preview`, {
     method: "POST",
-    redirect: "error",
+    redirect: "manual", // Workers reject "error"; a 3xx then fails the res.ok check below
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
@@ -424,7 +424,7 @@ export async function requestFirmQuote(params: {
 
   const res = await fetch(`${TEXTILE_API_BASE}/v2/rfq/request`, {
     method: "POST",
-    redirect: "error",
+    redirect: "manual", // Workers reject "error"; a 3xx then fails the res.ok check below
     headers,
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(TEXTILE_REQUEST_TIMEOUT_MS),
@@ -462,7 +462,7 @@ export async function submitFirmQuoteTx(params: {
 
   const res = await fetch(`${TEXTILE_API_BASE}/v2/rfq/${encodeURIComponent(params.rfqId)}/submit`, {
     method: "POST",
-    redirect: "error",
+    redirect: "manual", // Workers reject "error"; a 3xx then fails the res.ok check below
     headers,
     body: JSON.stringify({ txHash: params.txHash }),
     signal: AbortSignal.timeout(15_000),
