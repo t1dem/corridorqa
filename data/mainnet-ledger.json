@@ -4,6 +4,11 @@
   "chainId": 42220,
   "attributionTag": "celo_15daba53aafd",
   "altanaWalletAddress": "0x62bfeAD13858189E62BFE427b0f0b387eEb25450",
+  "erc8004AgentId": "10299",
+  "erc8004TxHash": "0x7ed43ad8771005f723d4d0ca00efc91f330c60bb487bce1ec1ce9a9f4109f1e7",
+  "sessionGrantTxHash": "0xfea492fc0e3cbfaa580af6d397b594c4c1fec3f96407868b6bfb9fdbd062b8a8",
+  "sessionKeyId": "0x5a070d65e7153adb77e80465f489b36a6b9fec21af4783784c0af8a7dd1862a0",
+  "sessionKeyHash": "0x3ef5cdcd0d63e6c15a5324cfe209b8cb38c66ac2b0821ef8d44e5d32af685e14",
   "namedUser": {
     "projectName": "MiniPay / Celo Mobile Checkout Pilot",
     "builderHandle": "Pending Named User onboarding",
@@ -13,5 +18,5 @@
   },
   "settlements": [],
   "x402Calls": [],
-  "updatedAt": "2026-11-27T19:50:00.000Z"
+  "updatedAt": "2026-12-06T15:05:26.171Z"
 }

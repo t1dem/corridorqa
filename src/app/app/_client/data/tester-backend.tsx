@@ -10,6 +10,7 @@ import type { CorridorSymbol } from "@/lib/celo-config";
 import type { NetworkStatus } from "@/lib/network-telemetry";
 import { LAST_SEEN_INTERVAL_MS } from "@/lib/tester-product";
 import { useLiveTelegramBackend } from "./backend";
+import { useRememberedQuery } from "./remembered-query";
 import {
   TesterBackendProvider,
   tokenArg,
@@ -71,7 +72,7 @@ function openTasksArgs(filterCountryCode?: CountryCode, networkCountryCode?: Cou
 }
 
 const liveQueries = {
-  useMe: () => useQuery(api.users.me),
+  useMe: () => useRememberedQuery(api.users.me),
   useNetwork,
   useOpenTasks: (filterCountryCode?: CountryCode, networkCountryCode?: CountryCode | null) =>
     useQuery(api.tester.listPublicOpen, openTasksArgs(filterCountryCode, networkCountryCode)),
@@ -88,14 +89,14 @@ const liveQueries = {
     )), [tasks]);
   },
   useTesterProfile: () => useQuery(api.tester.getProfile),
-  useEarnings: (fallbackCorridor?: CorridorSymbol) => useQuery(api.tester.getEarnings, { fallbackCorridor }),
+  useEarnings: (fallbackCorridor?: CorridorSymbol) => useRememberedQuery(api.tester.getEarnings, { fallbackCorridor }),
   // A malformed id in the URL makes Convex throw; the segment's error.tsx catches it.
   useTaskById: (taskId: string, submissionId?: string) => useQuery(api.tester.getPublicTaskById, {
     taskId: taskId as Id<"tasks">, submissionId: submissionId as Id<"submissions"> | undefined,
   }),
   useTaskByLink: (linkSecret: string, access?: ClaimAccess) =>
     useQuery(api.tester.getByLinkSecret, { linkSecret, claimId: access?.claimId, ...tokenArg(access?.claimAccessToken) }),
-  useMyWork: () => useQuery(api.tester.listMyWork),
+  useMyWork: () => useRememberedQuery(api.tester.listMyWork),
 };
 
 /** Works signed out too: /t/[linkSecret] lets a guest claim and submit with the link alone. */
