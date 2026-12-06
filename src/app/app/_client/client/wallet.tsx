@@ -259,8 +259,10 @@ function Deposit({ from, to }: { from: string; to: string | null }) {
 }
 
 const KIND_TEXT: Record<LedgerEntry["kind"], string> = {
-  deposit: "Deposit", payout: "Paid to tester", return: "Returned", withdrawal: "Withdrawn",
+  deposit: "Deposit", payout: "Paid to tester", return: "Returned", withdrawal: "Withdrawn", fee: "Network fee",
 };
+
+const OUTGOING = new Set<LedgerEntry["kind"]>(["payout", "withdrawal", "fee"]);
 
 function kindText(entry: LedgerEntry) {
   if (entry.kind !== "withdrawal") return KIND_TEXT[entry.kind];
@@ -302,8 +304,8 @@ function History() {
                 // The money came back to the balance, so the row nets to nothing.
                 <span className={cx(css.amount, css.amountVoid)}>{formatUsd(entry.amountUsdt)}</span>
               ) : (
-                <span className={cx(css.amount, entry.kind !== "payout" && entry.kind !== "withdrawal" && css.amountIn)}>
-                  {entry.kind === "payout" || entry.kind === "withdrawal" ? "−" : "+"}{formatUsd(entry.amountUsdt)}
+                <span className={cx(css.amount, !OUTGOING.has(entry.kind) && css.amountIn)}>
+                  {OUTGOING.has(entry.kind) ? "−" : "+"}{formatUsd(entry.amountUsdt)}
                 </span>
               )}
             </li>

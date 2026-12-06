@@ -114,7 +114,7 @@ export default async function ProofPage() {
 
         <section className="set-section">
           <h2 className="set-title">
-            Guardrails {revokeTxHash && <span className="tag tag-bad">Revoke recorded</span>}
+            Guardrails {revokeTxHash && <span className="tag tag-ok">Revoke tested</span>}
           </h2>
           <ul className="set-card">
             <Row k="USD₮ balance">

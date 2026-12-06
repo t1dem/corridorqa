@@ -32,7 +32,7 @@ test("committed mainnet ledger is bundled as valid static data", () => {
   assert.equal(ledger.schemaVersion, 1);
   assert.equal(ledger.chainId, 42220);
   assert.equal(ledger.altanaWalletAddress, "0x62bfeAD13858189E62BFE427b0f0b387eEb25450");
-  assert.deepEqual(ledger.settlements, []);
+  assert.ok(ledger.settlements.every((settlement) => settlement.attributionCodes.includes(ledger.attributionTag)));
 });
 
 test("public proof merges product payouts and keeps the richer script record for a duplicate tx", () => {
