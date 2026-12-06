@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "corridorqa",
-  "account_id": "c0f143c145a53cbc87a3a7709d6dfb26",
+  "account_id": "20c3797c6a7de2711ca5cc863d8cbd1d",
   "compatibility_date": "2026-11-15",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "observability": { "enabled": true },

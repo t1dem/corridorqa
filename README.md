@@ -2,7 +2,7 @@
 
 **A person in São Paulo, Lagos or Jakarta opens your site on their own phone and records the screen. An agent checks the recording, and the tester is paid $1–2 in local stablecoin on Celo.**
 
-[Live app](https://corridorqa.neptunescodm.workers.dev) · [Demo, no account](https://corridorqa.neptunescodm.workers.dev/app?demo) · [Onchain proof](https://corridorqa.neptunescodm.workers.dev/proof) · [Security model](docs/SECURITY.md)
+[Live app](https://corridorqa.t1demdev.workers.dev) · [Demo, no account](https://corridorqa.t1demdev.workers.dev/app?demo) · [Onchain proof](https://corridorqa.t1demdev.workers.dev/proof) · [Security model](docs/SECURITY.md)
 
 <img src="docs/review.png" width="700" alt="A finished check in the demo: the tester's phone recording of a Pix checkout on the left, four passed steps with timecodes in the middle, Approve and pay $1.50 on the right">
 
@@ -26,7 +26,7 @@ The first real check: KON, an independent tester in Brazil, ran our own site [Pr
 | New session key: $10 a week, 14 days, allowed to call only `USD₮.approve`, the Textile reactor and `transfer` on the five corridor tokens | [`0x6f122fff…5c93`](https://celoscan.io/tx/0x6f122ffffd7235367d66cccbcd30b845267feb07ae7b0ff4bab8a17f95d15c93) |
 | Agent identity, ERC-8004 #10299 | [8004scan](https://www.8004scan.io/agents/celo/10299) |
 
-New payouts show up on [/proof](https://corridorqa.neptunescodm.workers.dev/proof) with their Celoscan links.
+New payouts show up on [/proof](https://corridorqa.t1demdev.workers.dev/proof) with their Celoscan links.
 
 ## How a check works
 
@@ -72,12 +72,12 @@ Stack: Next.js on Cloudflare Workers, Convex, Firebase sign-in, Gemini (`gemini-
 | Requirement | How CorridorQA meets it | Check it |
 |---|---|---|
 | Textile FX conversion in the product flow | Every payout fills a Textile RFQ v2 order, USD₮ to `wBRL`, `cNGN`, `IDRX`, `wCOP` or `wARS`, inside the transaction that pays the tester | `pnpm fx:preview 1.20`. Code: `src/lib/textile-fx.ts`, `convex/payoutSettlement.ts` |
-| Local stablecoin reaches a recipient outside the team | KON, a tester in Brazil, received 5.87 wBRL | [`0x4dbed855…911c`](https://celoscan.io/tx/0x4dbed8551d669c637f2c95f4719311baa3cd7c25cdda4132aaff3627c797911c), [/proof](https://corridorqa.neptunescodm.workers.dev/proof) |
+| Local stablecoin reaches a recipient outside the team | KON, a tester in Brazil, received 5.87 wBRL | [`0x4dbed855…911c`](https://celoscan.io/tx/0x4dbed8551d669c637f2c95f4719311baa3cd7c25cdda4132aaff3627c797911c), [/proof](https://corridorqa.t1demdev.workers.dev/proof) |
 | Attribution tag on every counted transaction | `celo_15daba53aafd` (ERC-8021: `altana,corridorqa,celo_15daba53aafd`) is appended to every settlement batch | `pnpm verify:tag <tx hash>` or `GET /api/verify-tx?hash=0x…` |
 | ERC-8004 agent identity | Agent #10299, registered from the agent wallet | [8004scan](https://www.8004scan.io/agents/celo/10299) |
 | Altana wallet under a session key with a spend cap, allowlist and expiry | `buildCorridorSessionPermissions()` in `src/lib/altana-policy.ts` | `GET /api/treasury` reads the wallet's balance and registered keys from Celo RPC |
 | Revoke shown, agent stopped | Revoke tx above; `pnpm session:check` before and after | [`0xf6a04e0c…1a23`](https://celoscan.io/tx/0xf6a04e0c6a493e1a7577d5ea99e02d190aaa57c77c86baee0b5035b93fe81a23) |
-| A named user with a real job | Proofed needed its site checked on a real phone in Brazil before launch. KON did the check and was paid | [/proof](https://corridorqa.neptunescodm.workers.dev/proof), "Named user" |
+| A named user with a real job | Proofed needed its site checked on a real phone in Brazil before launch. KON did the check and was paid | [/proof](https://corridorqa.t1demdev.workers.dev/proof), "Named user" |
 
 <details>
 <summary>Contracts and every transaction</summary>
