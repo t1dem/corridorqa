@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { FinishReason, GoogleGenAI } from "@google/genai";
+import { FinishReason, GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { z } from "zod";
 import { checklistSteps, MAX_STEP_NOTE_LENGTH, type RecordingFacts, type StepResult } from "./recording-evidence";
 import type { CorridorSymbol } from "./celo-config";
@@ -423,7 +423,8 @@ async function runGeminiVideoExtraction(params: {
       responseMimeType: "application/json",
       candidateCount: 1,
       maxOutputTokens: 8_192,
-      thinkingConfig: { thinkingBudget: 0 },
+      // gemini-3.5-flash-lite rejects thinkingBudget: 0 with a 400; MINIMAL is its lowest level.
+      thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
       abortSignal: AbortSignal.timeout(30_000),
       temperature: 0,
       automaticContinuation: false,
@@ -474,7 +475,8 @@ async function runGeminiVideoTranscription(params: {
       systemInstruction,
       candidateCount: 1,
       maxOutputTokens: 8_192,
-      thinkingConfig: { thinkingBudget: 0 },
+      // gemini-3.5-flash-lite rejects thinkingBudget: 0 with a 400; MINIMAL is its lowest level.
+      thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
       abortSignal: AbortSignal.timeout(30_000),
       temperature: 0,
       automaticContinuation: false,
