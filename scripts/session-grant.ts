@@ -9,6 +9,8 @@ import { isAddress, type Hex } from "viem";
 import {
   buildCorridorSessionPermissions,
   createCorridorAltanaClient,
+  DEFAULT_SESSION_EXPIRY_DAYS,
+  DEFAULT_WEEKLY_CAP_USDT,
   readOnchainTreasuryProof,
 } from "../src/lib/altana-policy";
 import {
@@ -34,12 +36,12 @@ async function main() {
   if (capIdx !== -1 && (capIdx !== args.lastIndexOf("--weekly-cap") || !args[capIdx + 1])) {
     throw new Error("Provide exactly one value for --weekly-cap.");
   }
-  const weeklyCapUsdt = capIdx === -1 ? "10.00" : args[capIdx + 1];
+  const weeklyCapUsdt = capIdx === -1 ? DEFAULT_WEEKLY_CAP_USDT.toFixed(2) : args[capIdx + 1];
   const expiryIdx = args.indexOf("--expiry-days");
   if (expiryIdx !== -1 && (expiryIdx !== args.lastIndexOf("--expiry-days") || !args[expiryIdx + 1])) {
     throw new Error("Provide exactly one value for --expiry-days.");
   }
-  const expiryDays = Number(expiryIdx === -1 ? "14" : args[expiryIdx + 1]);
+  const expiryDays = Number(expiryIdx === -1 ? DEFAULT_SESSION_EXPIRY_DAYS : args[expiryIdx + 1]);
   if (!Number.isInteger(expiryDays) || expiryDays < 1 || expiryDays > 90) {
     throw new Error("--expiry-days must be an integer between 1 and 90.");
   }

@@ -172,6 +172,9 @@ export async function readSettlementSessionBudget(
   return { weeklyCapUsdtRaw: weekly.limit, spentThisWeekUsdtRaw: currentWeekSpentAmount(weekly), allowedCorridors };
 }
 
+export const DEFAULT_SESSION_EXPIRY_DAYS = 14;
+export const DEFAULT_WEEKLY_CAP_USDT = 10;
+
 export function buildCorridorSessionPermissions(params: {
   weeklyCapUsdtRaw: bigint;
   corridors?: CorridorSymbol[];
