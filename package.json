@@ -15,6 +15,7 @@
     "verify:tag": "tsx scripts/verify-tag.ts",
     "session:grant": "tsx --env-file=.env.local scripts/session-grant.ts",
     "session:revoke": "tsx --env-file=.env.local scripts/session-revoke.ts",
+    "session:check": "tsx --env-file=.env.local scripts/session-check.ts",
     "settle": "tsx --env-file=.env.local scripts/settle-mission.ts",
     "float:sweep": "tsx --env-file=.env.local scripts/float-sweep.ts",
     "x402:check": "tsx --env-file=.env.local scripts/x402-check.ts",

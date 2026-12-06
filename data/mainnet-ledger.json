@@ -9,6 +9,7 @@
   "sessionGrantTxHash": "0x99e5c2b4aca16855874e256b26987c30595b741b6cd67e4cee091b2b550d6908",
   "sessionKeyId": "0xaff8e70e63a082930825daebbb3c9f8819427dd5b7c1772ad7d79d64f85652e5",
   "sessionKeyHash": "0x9aa4969217b8148a749c65e5dc4c190201e38786faed911488ef4dd992e6cefc",
+  "sessionRevokeTxHash": "0xf6a04e0c6a493e1a7577d5ea99e02d190aaa57c77c86baee0b5035b93fe81a23",
   "namedUser": {
     "projectName": "Proofed",
     "builderHandle": "t1dem",
@@ -39,6 +40,5 @@
     }
   ],
   "x402Calls": [],
-  "updatedAt": "2026-12-06T16:13:55.000Z",
-  "sessionRevokeTxHash": "0x159cb20a6413cef3ba2dc9035a203e65f3cb7aee289bfe7c9245e6c52160990f"
+  "updatedAt": "2026-12-06T20:28:36.617Z"
 }
