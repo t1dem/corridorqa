@@ -2,7 +2,7 @@
 
 import { ConvexProviderWithAuth, ConvexReactClient, useConvexAuth, useMutation } from "convex/react";
 import {
-  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode,
+  useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode,
 } from "react";
 import { api } from "../../../convex/_generated/api";
 import { convexConfig } from "@/lib/convex-config";
