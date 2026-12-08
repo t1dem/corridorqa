@@ -54,7 +54,7 @@ export function useRetryPayout() {
   return { pending, retry };
 }
 
-export function useCancelPayout() {
+function useCancelPayout() {
   const backend = useBackend();
   const toast = useToast();
   const [pending, setPending] = useState(false);

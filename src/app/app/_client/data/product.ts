@@ -110,7 +110,7 @@ export function osLabel(os: DeviceOs) {
  * The APP-SPEC matching rule (src/lib/tester-product.ts, the one the backend runs), for the preview's seed tasks.
  * Returns the first reason it fails, because the tester sees one reason only.
  */
-export function matchTask(
+function matchTask(
   task: { _id: string; rewardUsdt: number; targetCountryCode: string },
   meta: TaskMeta | undefined,
   profile: TesterProfile,
@@ -128,7 +128,7 @@ export function matchTask(
  */
 
 /** Kind, time and requirements for many tasks at once (lists). */
-export function useTaskMetas(countryCode?: CountryCode): Record<string, TaskMeta> | undefined {
+function useTaskMetas(countryCode?: CountryCode): Record<string, TaskMeta> | undefined {
   const backend = useTesterBackend();
   return backend.useTaskMetas(countryCode);
 }
@@ -141,7 +141,7 @@ export function useClientTaskMeta(taskId: string): TaskMeta | undefined {
 }
 
 /** Reports for every submission the list shows; one query by owner in live mode. */
-export function useCheckReports(): Record<string, CheckReport> | undefined {
+function useCheckReports(): Record<string, CheckReport> | undefined {
   const backend = useBackend();
   const served = backend.useCheckReports?.();
   const preview = backend.mode === "preview";

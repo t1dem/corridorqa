@@ -16,7 +16,7 @@ import {
 } from "firebase/auth";
 import { firebaseConfig, isFirebaseConfigured } from "./firebase-config";
 
-export { beforeAuthStateChanged, isFirebaseConfigured, onIdTokenChanged };
+export { beforeAuthStateChanged, onIdTokenChanged };
 
 function initializeFirebaseAuth() {
   if (typeof window === "undefined" || !isFirebaseConfigured) return { auth: null, error: null };
@@ -35,8 +35,8 @@ function initializeFirebaseAuth() {
 const initialized = initializeFirebaseAuth();
 export const auth = initialized.auth;
 export const firebaseInitializationError = initialized.error;
-export const googleProvider = new GoogleAuthProvider();
-export const githubProvider = new GithubAuthProvider();
+const googleProvider = new GoogleAuthProvider();
+const githubProvider = new GithubAuthProvider();
 githubProvider.addScope("user:email");
 
 function requireFirebaseAuth() {

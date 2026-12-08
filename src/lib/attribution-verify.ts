@@ -2,7 +2,7 @@ import { verifyTx, type DecodedSuffix, type TxHash, type VerifyTxArgs } from "@c
 import { TransactionReceiptNotFoundError } from "viem";
 
 /** Like verifyTx, but RPC failures propagate instead of becoming a false untagged result. */
-export async function verifyAttributionTx(args: VerifyTxArgs): Promise<DecodedSuffix | null> {
+async function verifyAttributionTx(args: VerifyTxArgs): Promise<DecodedSuffix | null> {
   let upstreamError: unknown;
   const client: VerifyTxArgs["client"] = {
     getTransaction: async (request) => {

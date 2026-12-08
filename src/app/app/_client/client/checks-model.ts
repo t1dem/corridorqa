@@ -11,7 +11,7 @@ export function needsDecision(task: TaskSummary) {
     && (verdict.status === "approved" || verdict.status === "needs_review");
 }
 
-export function payoutFailed(task: Pick<TaskSummary, "latestPayout">) {
+function payoutFailed(task: Pick<TaskSummary, "latestPayout">) {
   return task.latestPayout?.status === "failed";
 }
 

@@ -255,7 +255,7 @@ function readStoredState(): PreviewWorkspace | null {
   }
 }
 
-export function loadState(): PreviewWorkspace {
+function loadState(): PreviewWorkspace {
   // Corrupt or blocked storage: start from the sample data.
   return readStoredState() ?? withPreviewDefaults(createPreviewSeed(Date.now()));
 }
