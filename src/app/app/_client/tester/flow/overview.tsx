@@ -91,7 +91,7 @@ export function ReviewStep({ task, now, access, onClaimed, timedOut }: {
   );
 }
 
-export function Steps({ task }: { task: TesterTask }) {
+function Steps({ task }: { task: TesterTask }) {
   return (
     <ol className={css.steps}>
       {stepsOf(task).map((line, index) => <li key={index}>{line}</li>)}

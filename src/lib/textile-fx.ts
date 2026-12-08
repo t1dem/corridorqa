@@ -17,9 +17,9 @@ import {
   type CorridorSymbol,
 } from "./celo-config";
 
-export const TEXTILE_API_BASE = "https://api.textilecredit.com";
+const TEXTILE_API_BASE = "https://api.textilecredit.com";
 export const TEXTILE_QUOTE_TOO_LOW = "Textile quoted a rate below the amount shown to the tester.";
-export const TEXTILE_REQUEST_TIMEOUT_MS = 75_000;
+const TEXTILE_REQUEST_TIMEOUT_MS = 75_000;
 // Inclusion on Celo takes a few seconds; the rest of a short quote's lifetime is needed for pre-send checks.
 export const TEXTILE_MIN_EXECUTION_BUFFER_MS = 10_000;
 export const TEXTILE_REACTOR_ABI = parseAbi([
@@ -173,7 +173,7 @@ export function formatCorridorAmount(corridor: CorridorSymbol, rawAmount: string
   return frac ? `${whole}.${frac.slice(0, precision)}` : whole;
 }
 
-export function corridorHumanAmountToRaw(corridor: CorridorSymbol, amount: number): bigint {
+function corridorHumanAmountToRaw(corridor: CorridorSymbol, amount: number): bigint {
   const token = CORRIDOR_TOKENS[corridor];
   if (!Number.isFinite(amount) || amount <= 0) throw new Error("Corridor amount must be a positive finite number.");
   try {

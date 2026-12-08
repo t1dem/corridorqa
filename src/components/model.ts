@@ -1,7 +1,5 @@
 import type { CorridorSymbol } from "@/lib/celo-config";
 
-export const REPO_URL = "https://github.com/t1dem/corridorqa";
-
 export interface Market {
   code: "BR" | "NG" | "ID" | "CO" | "AR";
   country: string;

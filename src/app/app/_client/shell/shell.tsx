@@ -147,7 +147,7 @@ const TABS: Record<Role, { href: string; label: string; icon: ReactNode }[]> = {
   tester: NAV.tester,
 };
 
-export const ROLE_HOME: Record<Role, string> = { client: "/app", tester: "/app/tester" };
+const ROLE_HOME: Record<Role, string> = { client: "/app", tester: "/app/tester" };
 
 function isActive(pathname: string, href: string) {
   if (href === "/app") return pathname === "/app" || pathname.startsWith("/app/tasks") || pathname === "/app/new";
@@ -163,7 +163,7 @@ function roleFor(pathname: string, me: Me | null | undefined): Role {
 }
 
 /** Switching role saves it on the profile and lands on that side's home screen. */
-export function useSwitchRole() {
+function useSwitchRole() {
   const backend = useBackend();
   const router = useRouter();
   const action = useAction();
